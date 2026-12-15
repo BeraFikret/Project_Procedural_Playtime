@@ -24,7 +24,7 @@ An infinite, Backrooms-style procedurally generated underground world in Unity. 
 - No per-frame allocations in generation/streaming code.
 - No `Find*` or `GetComponent` inside `Update`; cache references.
 - Chunk loading is spread across frames (budget per frame), never all at once.
-- Chunk views (merged meshes and colliders) are pooled. No GameObject per wall; an empty 3D chunk has no GameObject at all.
+- Chunk views (merged meshes and colliders) are pooled. No GameObject per wall; an empty 3D chunk has no GameObject at all. In Structures, only cells the player can see (or that sit right behind a closed door) are built.
 
 ## Unity safety
 - Never hand-edit `.unity`, `.prefab`, `.mat`, `.meta` or `ProjectSettings/*` files.
@@ -47,15 +47,15 @@ The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovemen
 ## Assembly and test plan
 | Assembly | Status | Contents | References |
 |---|---|---|---|
-| `ProjectProceduralPlaytime.Core` | exists (`Scripts/Core/`) | Pure C#, independent of Unity (`noEngineReferences`): coordinates, hash, ChunkData generation, LRU cache, wall/floor/ceiling geometry, streaming planners, object pool; prism rooms, structure source and clipped room geometry (`Structures/`). No MonoBehaviours. | none |
-| `ProjectProceduralPlaytime.World` | exists (`Scripts/World/`) | Chunk streaming (`ChunkStreamer` = Legacy, `ChunkStreamer3D` = Structures), mode selector, GameObject pools, background collider baking, fog/light, debug HUD, gizmo preview. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
+| `ProjectProceduralPlaytime.Core` | exists (`Scripts/Core/`) | Pure C#, independent of Unity (`noEngineReferences`): coordinates, hash, ChunkData generation, LRU cache, wall/floor/ceiling geometry, streaming planners, object pool; prism rooms, cells, portals, door state, visibility, shafts, structure source and clipped geometry (`Structures/`). No MonoBehaviours. | none |
+| `ProjectProceduralPlaytime.World` | exists (`Scripts/World/`) | Chunk streaming (`ChunkStreamer` = Legacy, `ChunkStreamer3D` = Structures, streams (chunk, cell) parts), sliding doors and `DoorInteractor` (sits on the Player object, but its code stays here), mode selector, GameObject pools, background collider baking, fog/light, debug HUD, gizmo preview. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
 | `ProjectProceduralPlaytime.Tests.EditMode` | exists (`Tests/EditMode/`) | EditMode tests and their helpers (ASCII map, BFS) | Core |
 | `ProjectProceduralPlaytime.Tests.PlayMode` | exists (`Tests/PlayMode/`) | PlayMode smoke tests for streaming and atmosphere | Core, World |
 | `ProjectProceduralPlaytime.Player` | planned | Player code | no project assemblies |
 
 Player code has no `.asmdef` yet and compiles into the default `Assembly-CSharp`; `Assets/_Project/Editor/` compiles into `Assembly-CSharp-Editor`. Both see Core and World automatically (`autoReferenced`). Reference assemblies by name, not by GUID.
 
-Tests use the Unity Test Framework. PlayMode tests cover the 3x3 start area, the per-frame budget, re-centering, cancelled builds, identical walls after returning, and bounded object counts; for Structures also doors, windows, headroom, the F5 room tour and the fall reset. EditMode tests cover:
+Tests use the Unity Test Framework. PlayMode tests cover the 3x3 start area, the per-frame budget, re-centering, cancelled builds, identical walls after returning, and bounded object counts; for Structures also cell visibility, door blocking/closing/state, windows, headroom, walking the spiral ramp, railings, the F5 stops and the fall reset. EditMode tests cover:
 - **Determinism:** same seed + coordinate → exactly identical ChunkData, with and without the cache.
 - **FloorDiv / FloorMod:** including negative values (required cases are in `DESIGN.md`, section 9).
 - **Hash:** golden values, uniqueness and distribution. If a golden value test fails, fix the hash code; never update the expected values, because that changes every existing world.
@@ -63,6 +63,7 @@ Tests use the Unity Test Framework. PlayMode tests cover the 3x3 start area, the
 - **Cache:** eviction order, counters, no allocation on a hit.
 - **Streaming:** wall/floor/ceiling placement, load/unload plan and its order, object pool.
 - **Structures:** room validity and spacing, analytic area and volume of the meshes, watertight shells, clipping conservation across chunk borders, 3D load/unload plan.
+- **Cells:** door ids and state delta, visibility on synthetic graphs, point-to-cell lookup, test complex alignment and exclusion zone, shaft ramp (slope, continuity, railing, area), cell load plan (tiers, grace period).
 - **Diagnostics:** reachable-cell ratio per seed and an ASCII map, written to the test output.
 
 Never change test thresholds or `WorldSettings` defaults just to make a test pass.
