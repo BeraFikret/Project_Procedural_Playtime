@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using ProjectProceduralPlaytime.Core.Coordinates;
+using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using Unity.Collections;
 using Unity.Jobs;
@@ -9,8 +9,8 @@ using UnityEngine.Rendering;
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Dolu bir 3B chunk'ın sahnedeki karşılığı: 2 obje, 2 mesh, 2 MeshCollider (duvar ve döşeme/tavan).
-    /// Bir kez yaratılır, sonra havuzdan hep yeniden kullanılır. Boş chunk'ın görünümü yoktur.
+    /// Bir hücrenin bir chunk'a düşen dolu parçasının sahnedeki karşılığı: 2 obje, 2 mesh, 2 MeshCollider
+    /// (duvar ve döşeme/tavan). Bir kez yaratılır, sonra havuzdan hep yeniden kullanılır.
     /// </summary>
     public sealed class ChunkView3D
     {
@@ -20,6 +20,8 @@ namespace ProjectProceduralPlaytime.World
         private readonly GameObject root;
         private readonly Mesh wallMesh;
         private readonly Mesh plateMesh;
+        private readonly MeshRenderer wallRenderer;
+        private readonly MeshRenderer plateRenderer;
         private readonly MeshCollider wallCollider;
         private readonly MeshCollider plateCollider;
         private readonly Bounds meshBounds;
@@ -27,7 +29,11 @@ namespace ProjectProceduralPlaytime.World
         private NativeArray<long> bakeTicks;
         private JobHandle bakeHandle;
 
-        public Chunk3Coord Coord { get; private set; }
+        public CellPart Part { get; private set; }
+
+        /// <summary>Hücresi görünüyor mu? Değilse mesh'ler hazır durur ama ne çizilir ne de çarpışır.</summary>
+        public bool IsShown { get; private set; }
+
         public ChunkViewState State { get; private set; }
         public bool HasWalls { get; private set; }
         public bool HasPlates { get; private set; }
@@ -59,6 +65,7 @@ namespace ProjectProceduralPlaytime.World
             root.SetActive(false);
             root.transform.SetParent(parent, false);
             wallMesh = ChunkMesh.Create(root, "StructureWalls", ShadowCastingMode.TwoSided, wallMaterial);
+            wallRenderer = root.GetComponent<MeshRenderer>();
             wallCollider = root.AddComponent<MeshCollider>();
             wallCollider.enabled = false;
 
@@ -67,16 +74,39 @@ namespace ProjectProceduralPlaytime.World
             plate.transform.SetParent(root.transform, false);
             plateMesh = ChunkMesh.Create(
                 plate, "StructurePlates", ShadowCastingMode.TwoSided, floorMaterial, ceilingMaterial);
+            plateRenderer = plate.GetComponent<MeshRenderer>();
             plateCollider = plate.AddComponent<MeshCollider>();
             plateCollider.enabled = false;
         }
 
-        internal void Begin(Chunk3Coord coord, Vector3 position)
+        internal void Begin(CellPart part, Vector3 position, bool isShown)
         {
-            Coord = coord;
+            Part = part;
             State = ChunkViewState.Building;
+            IsShown = isShown;
+            ApplyShown();
             root.transform.localPosition = position;
             root.SetActive(true);
+        }
+
+        /// <summary>Çizimi ve çarpışmayı birlikte açar ya da kapatır; mesh'lere dokunmaz.</summary>
+        internal void SetShown(bool isShown)
+        {
+            if (IsShown == isShown) return;
+
+            IsShown = isShown;
+            ApplyShown();
+        }
+
+        private void ApplyShown()
+        {
+            wallRenderer.enabled = IsShown;
+            plateRenderer.enabled = IsShown;
+
+            // Fiziği henüz hazır olmayan mesh'in collider'ını FinishBake açar.
+            bool isReady = State == ChunkViewState.Ready;
+            wallCollider.enabled = IsShown && isReady && HasWalls;
+            plateCollider.enabled = IsShown && isReady && HasPlates;
         }
 
         /// <summary>Mesh'leri doldurur ve fizik hazırlığını arka planda başlatır; geometry bundan sonra serbesttir.</summary>
@@ -109,30 +139,22 @@ namespace ProjectProceduralPlaytime.World
             }.Schedule();
         }
 
-        /// <summary>Collider'ları açar. İş bitmemişse bekler; akış bunu yalnızca senkron kurulumda ister.</summary>
+        /// <summary>Mesh'leri collider'lara verir. İş bitmemişse bekler; akış bunu yalnızca senkron kurulumda ister.</summary>
         internal void FinishBake()
         {
             bakeHandle.Complete();
 
             // Yeniden atama, değişen mesh'i fizik motoruna tanıtır. Önce null yapılmaz (bkz. DESIGN.md, 9).
-            if (HasWalls)
-            {
-                wallCollider.sharedMesh = wallMesh;
-                wallCollider.enabled = true;
-            }
-
-            if (HasPlates)
-            {
-                plateCollider.sharedMesh = plateMesh;
-                plateCollider.enabled = true;
-            }
-
+            if (HasWalls) wallCollider.sharedMesh = wallMesh;
+            if (HasPlates) plateCollider.sharedMesh = plateMesh;
             State = ChunkViewState.Ready;
+            ApplyShown();
         }
 
         internal void BeginRelease()
         {
             State = ChunkViewState.Releasing;
+            SetShown(false);
         }
 
         internal void Release()

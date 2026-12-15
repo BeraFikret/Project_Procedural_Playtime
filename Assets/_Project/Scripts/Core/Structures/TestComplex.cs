@@ -44,6 +44,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         public static Aabb Bounds { get; }
 
+        /// <summary>F5 durakları (zemin noktaları): spawn, koridor ortası, şaftın üst ve en alt platformu.</summary>
+        public static IReadOnlyList<Vec3> Stops { get; }
+
         /// <summary>Rastgele odaların giremediği bölge.</summary>
         public static Aabb ExclusionZone { get; }
 
@@ -87,6 +90,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
             SouthRoom = new StructureCell(5UL, CellKind.Room, south, null, links);
             ObservationRoom = new StructureCell(6UL, CellKind.Room, observation, null, links);
             cells = new[] { Spawn, Corridor, ShaftCell, NorthRoom, SouthRoom, ObservationRoom };
+
+            Stops = new[]
+            {
+                new Vec3(spawn.CenterXMeters, spawn.FloorYMeters, spawn.CenterZMeters),
+                new Vec3(corridor.CenterXMeters, corridor.FloorYMeters, corridor.CenterZMeters),
+                Shaft.GetLandingCenter(0),
+                Shaft.GetLandingCenter(8),
+            };
 
             Bounds = cells[0].Bounds;
             foreach (StructureCell cell in cells) Bounds = Aabb.Union(Bounds, cell.Bounds);

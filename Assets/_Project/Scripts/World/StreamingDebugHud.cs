@@ -7,7 +7,7 @@ using UnityEngine;
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5 ışınlar: yapı hattında sıradaki odaya, eski
+    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5 ışınlar: yapı hattında test kompleksinin sıradaki durağına, eski
     /// hatta en yakın yüksek hacme (rampalar açıksa en yakın rampanın başına). F5 yalnızca Editor'de ve
     /// Development build'de çalışır.
     /// </summary>
@@ -16,12 +16,14 @@ namespace ProjectProceduralPlaytime.World
         private const float TextUpdateInterval = 0.25f;
         private const float FpsSmoothing = 0.05f;
 
-        private static readonly Rect PanelRect = new Rect(10f, 10f, 540f, 245f);
+        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 265f);
 
         [Tooltip("Eski hat (LegacyGrid). Yapı hattında boş bırakılır.")]
         [SerializeField] private ChunkStreamer streamer;
         [Tooltip("Yapı hattı (Structures). Eski hatta boş bırakılır.")]
         [SerializeField] private ChunkStreamer3D structureStreamer;
+        [Tooltip("Bakılan kapının durumu için; boş bırakılabilir.")]
+        [SerializeField] private DoorInteractor doorInteractor;
         [SerializeField] private bool visible;
 
         private readonly StringBuilder builder = new StringBuilder(512);
@@ -37,9 +39,10 @@ namespace ProjectProceduralPlaytime.World
         }
 
         /// <summary>Referansı koddan verir (yapı hattı).</summary>
-        public void Configure(ChunkStreamer3D structureStreamer)
+        public void Configure(ChunkStreamer3D structureStreamer, DoorInteractor doorInteractor)
         {
             this.structureStreamer = structureStreamer;
+            this.doorInteractor = doorInteractor;
         }
 
         private bool HasStreamer => streamer != null || structureStreamer != null;
@@ -77,8 +80,8 @@ namespace ProjectProceduralPlaytime.World
         {
             if (structureStreamer != null)
             {
-                if (structureStreamer.TryTeleportToNextRoom(out _)) nextTextTime = 0f;
-                else Debug.Log("StreamingDebugHud: Yakında oda yok; F5 yok sayıldı.", this);
+                structureStreamer.TeleportToNextStop();
+                nextTextTime = 0f;
                 return;
             }
 
@@ -129,29 +132,63 @@ namespace ProjectProceduralPlaytime.World
             ChunkStreamer3D s = structureStreamer;
             Chunk3Coord center = s.TargetChunk;
             builder.Append("   Chunk: ").Append(center.X).Append(", ").Append(center.Y).Append(", ").Append(center.Z);
-            builder.Append("\nYüklü chunk: ").Append(s.FilledChunkCount).Append(" dolu / ");
-            builder.Append(s.LoadedChunkCount).Append(" toplam");
-            builder.Append("\nKurulan: ").Append(s.BuildingChunkCount);
-            builder.Append("   Kuyruk: ").Append(s.QueuedChunkCount);
-            builder.Append("   Sökülen: ").Append(s.ReleasingChunkCount);
+            builder.Append("\nHücre: ");
+            AppendCell(s.TargetCell);
+            builder.Append("\nRendered: ").Append(s.RenderedCellCount).Append(" hücre");
+            builder.Append("   Prepared: ").Append(s.PreparedCellCount).Append(" hücre");
+            builder.Append("\nYüklü parça: ").Append(s.FilledPartCount).Append(" dolu / ");
+            builder.Append(s.LoadedPartCount).Append(" toplam");
+            builder.Append("\nKurulan: ").Append(s.BuildingPartCount);
+            builder.Append("   Kuyruk: ").Append(s.QueuedPartCount);
+            builder.Append("   Sökülen: ").Append(s.ReleasingPartCount);
             builder.Append("\nGameObject: ").Append(s.GameObjectCount);
-            builder.Append("   Mesh: ").Append(s.CountActiveMeshes());
+            builder.Append("   Mesh: ").Append(s.CountMeshes(true)).Append(" çizilen / ");
+            builder.Append(s.CountMeshes(false)).Append(" kurulu");
             builder.Append("   Collider: ").Append(s.CountActiveColliders());
-            builder.Append("\nHavuz (chunk)  Created: ").Append(s.ViewsCreated);
+            builder.Append("\nHavuz (parça)  Created: ").Append(s.ViewsCreated);
             builder.Append("   Reused: ").Append(s.ViewsReused);
+            builder.Append("   Kapı: ").Append(s.DoorCount);
             builder.Append("\nKurulum: ").Append(s.LastBuildMs.ToString("F2")).Append(" ms");
-            double bakeMs = s.BakedChunkCount > 0 ? s.TotalBakeMs / s.BakedChunkCount : 0.0;
-            builder.Append("   Bake (arka plan): ").Append(bakeMs.ToString("F2")).Append(" ms/chunk, ");
-            builder.Append(s.BakedChunkCount).Append(" chunk");
-            builder.Append("\nOda: ");
-            if (!s.TryGetTargetRoom(out PrismRoom room))
+            double bakeMs = s.BakedPartCount > 0 ? s.TotalBakeMs / s.BakedPartCount : 0.0;
+            builder.Append("   Bake (arka plan): ").Append(bakeMs.ToString("F2")).Append(" ms/parça, ");
+            builder.Append(s.BakedPartCount).Append(" parça");
+            builder.Append("\nBakılan kapı: ").Append(DoorName(doorInteractor != null ? doorInteractor.LookedDoor : null));
+        }
+
+        private void AppendCell(StructureCell cell)
+        {
+            if (cell == null)
             {
-                builder.Append("yok (dışarıdasın)");
+                builder.Append("yok (boşluktasın)");
                 return;
             }
 
-            builder.Append(ShapeName(room)).Append(", yükseklik ").Append(room.HeightMeters.ToString("F2"));
-            builder.Append(" m, zemin y ").Append(room.FloorYMeters.ToString("F2"));
+            PrismRoom room = cell.Rooms[0];
+            builder.Append(KindName(cell.Kind)).Append(" #").Append(cell.Id.ToString("X"));
+            builder.Append(", ").Append(ShapeName(room)).Append(", zemin y ").Append(room.FloorYMeters.ToString("F2"));
+            builder.Append(", yükseklik ").Append(room.HeightMeters.ToString("F2")).Append(" m");
+        }
+
+        private static string KindName(CellKind kind)
+        {
+            switch (kind)
+            {
+                case CellKind.Corridor: return "koridor";
+                case CellKind.Shaft: return "şaft";
+                default: return "oda";
+            }
+        }
+
+        private static string DoorName(DoorView door)
+        {
+            if (door == null) return "yok";
+            if (door.IsClosing) return "kapanıyor";
+            switch (door.State)
+            {
+                case DoorState.Closed: return "kapalı";
+                case DoorState.Opening: return "açılıyor";
+                default: return "açık";
+            }
         }
 
         private static string ShapeName(PrismRoom room)

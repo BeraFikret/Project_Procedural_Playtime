@@ -32,6 +32,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             Material floor = GetOrCreateMaterial("Floor");
             Material ceiling = GetOrCreateMaterial("Ceiling");
             Material topCeiling = GetOrCreateMaterial(TopCeilingName);
+            Material door = GetOrCreateMaterial("Door");
 
             GameObject player = FindRequiredRoot(scene, "Player");
             Camera playerCamera = player.GetComponentInChildren<Camera>(true);
@@ -49,7 +50,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             WorldAtmosphere atmosphere = SetupStreamer(
                 scene, player.transform, sun, playerCamera, wall, floor, ceiling, topCeiling);
-            SetupStructures(scene, player.transform, sun, playerCamera, wall, floor, ceiling);
+            SetupStructures(scene, player, sun, playerCamera, wall, floor, ceiling, door);
             MovePlayerIntoSpawnRoom(player.transform);
             SetupPlayerLight(player.transform);
 
@@ -66,7 +67,7 @@ namespace ProjectProceduralPlaytime.EditorTools
         {
             if (!TryOpenScene(out Scene scene)) return;
 
-            foreach (string name in new[] { "Wall", "Floor", "Ceiling", TopCeilingName })
+            foreach (string name in new[] { "Wall", "Floor", "Ceiling", TopCeilingName, "Door" })
             {
                 Material material = GetOrCreateMaterial(name);
                 MakeNeutral(material, name);
@@ -153,8 +154,8 @@ namespace ProjectProceduralPlaytime.EditorTools
 
         // Yapı hattı kendi objesinde durur; hangisinin açılacağına Play'de WorldModeSelector karar verir.
         private static void SetupStructures(
-            Scene scene, Transform player, Light sun, Camera playerCamera,
-            Material wall, Material floor, Material ceiling)
+            Scene scene, GameObject player, Light sun, Camera playerCamera,
+            Material wall, Material floor, Material ceiling, Material door)
         {
             GameObject world = GetOrCreateRoot(scene, "StructureWorld");
             if (!world.TryGetComponent(out ChunkStreamer3D streamer))
@@ -162,7 +163,15 @@ namespace ProjectProceduralPlaytime.EditorTools
                 // Kapalıyken eklenir; değerler Awake'ten önce verilmiş olur.
                 world.SetActive(false);
                 streamer = world.AddComponent<ChunkStreamer3D>();
-                streamer.Configure(player, 12345, 3, 1, 1, 2f, wall, floor, ceiling);
+                streamer.Configure(player.transform, 12345, 3, 5, 1, 2f, wall, floor, ceiling, door);
+            }
+
+            UpgradeToDoors(streamer, door);
+
+            if (!player.TryGetComponent(out DoorInteractor interactor))
+            {
+                interactor = player.AddComponent<DoorInteractor>();
+                interactor.Configure(playerCamera.transform, streamer);
             }
 
             if (!world.TryGetComponent(out WorldAtmosphere atmosphere))
@@ -174,8 +183,10 @@ namespace ProjectProceduralPlaytime.EditorTools
             if (!world.TryGetComponent(out StreamingDebugHud hud))
             {
                 hud = world.AddComponent<StreamingDebugHud>();
-                hud.Configure(streamer);
+                hud.Configure(streamer, interactor);
             }
+
+            AssignIfEmpty(hud, "doorInteractor", interactor);
 
             GameObject legacy = FindRequiredRoot(scene, "WorldStreamer");
             GameObject selectorObject = GetOrCreateRoot(scene, "WorldMode");
@@ -187,6 +198,29 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             legacy.SetActive(false);
             world.SetActive(false);
+        }
+
+        // M4a'da kurulmuş sahneyi bir kez yükseltir: kapı materyali boşsa hem onu hem yeni dikey yarıçapı yazar.
+        // Sonraki çalıştırmalarda kullanıcının değiştirdiği yarıçapa dokunulmaz.
+        private static void UpgradeToDoors(ChunkStreamer3D streamer, Material door)
+        {
+            if (!AssignIfEmpty(streamer, "doorMaterial", door)) return;
+
+            var serialized = new SerializedObject(streamer);
+            serialized.FindProperty("verticalRadius").intValue = 5;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static bool AssignIfEmpty(UnityEngine.Object component, string field, UnityEngine.Object value)
+        {
+            var serialized = new SerializedObject(component);
+            SerializedProperty property = serialized.FindProperty(field);
+            if (property == null) throw new InvalidOperationException($"{field} alanı bulunamadı.");
+            if (property.objectReferenceValue != null) return false;
+
+            property.objectReferenceValue = value;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+            return true;
         }
 
         // Oyuncu zaten spawn odasının içindeyse yeri değiştirilmez.
@@ -239,7 +273,7 @@ namespace ProjectProceduralPlaytime.EditorTools
         // tavanı hafifçe ışır; kat 0'ın tavanı (CeilingTop) ışımaz.
         private static void MakeNeutral(Material material, string name)
         {
-            float tone = name == "Wall" ? 0.75f : name == "Floor" ? 0.65f : 0.8f;
+            float tone = name == "Wall" ? 0.75f : name == "Floor" ? 0.65f : name == "Door" ? 0.45f : 0.8f;
             float emission = name == "Ceiling" ? 0.25f : 0f;
             var baseColor = new Color(tone, tone, tone);
             material.SetColor("_BaseColor", baseColor);
