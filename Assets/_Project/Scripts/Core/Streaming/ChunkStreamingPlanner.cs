@@ -11,6 +11,12 @@ namespace ProjectProceduralPlaytime.Core.Streaming
     /// </summary>
     public sealed class ChunkStreamingPlanner
     {
+        // Bir kat farkı, sıralamada bu kadar (uzaklık karesi) sayılır. 2'den büyük olduğu için
+        // oyuncunun katındaki 3x3 her zaman komşu katlardan önce gelir.
+        private const double LevelDistanceWeight = 3.0;
+
+        private readonly LevelDistanceComparer nearestLevelFirst = new LevelDistanceComparer(1);
+        private readonly LevelDistanceComparer farthestLevelFirst = new LevelDistanceComparer(-1);
         private readonly DistanceComparer nearestFirst = new DistanceComparer(1);
         private readonly DistanceComparer farthestFirst = new DistanceComparer(-1);
 
@@ -20,7 +26,10 @@ namespace ProjectProceduralPlaytime.Core.Streaming
         /// <summary>LoadRadius + UnloadMargin mesafesinden uzaktaki chunk'lar boşaltılır.</summary>
         public int UnloadMargin { get; }
 
-        public ChunkStreamingPlanner(int loadRadius, int unloadMargin)
+        /// <summary>Bir üst ve bir alt katta yüklenecek yarıçap.</summary>
+        public int AdjacentLevelRadius { get; }
+
+        public ChunkStreamingPlanner(int loadRadius, int unloadMargin, int adjacentLevelRadius = 1)
         {
             if (loadRadius < 1)
             {
@@ -32,7 +41,14 @@ namespace ProjectProceduralPlaytime.Core.Streaming
                 throw new ArgumentOutOfRangeException(nameof(unloadMargin), unloadMargin, "Negatif olamaz.");
             }
 
+            if (adjacentLevelRadius < 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(adjacentLevelRadius), adjacentLevelRadius, "Negatif olamaz.");
+            }
+
             LoadRadius = loadRadius;
+            AdjacentLevelRadius = adjacentLevelRadius;
             UnloadMargin = unloadMargin;
         }
 
@@ -73,10 +89,100 @@ namespace ProjectProceduralPlaytime.Core.Streaming
             toUnload.Sort(farthestFirst);
         }
 
+        /// <summary>
+        /// Çok katlı sürüm: merkezin katında LoadRadius, bir üst ve bir alt katta AdjacentLevelRadius
+        /// yüklenir. UnloadMargin iki yarıçapa da eklenir; iki ve daha uzak katlar hemen boşaltılır.
+        /// Sıra deterministiktir: uzaklık, kat farkı, kat, X, Y.
+        /// </summary>
+        public void Plan(
+            LevelChunkCoord center, HashSet<LevelChunkCoord> isLoaded,
+            List<LevelChunkCoord> toLoad, List<LevelChunkCoord> toUnload)
+        {
+            if (isLoaded == null) throw new ArgumentNullException(nameof(isLoaded));
+            if (toLoad == null) throw new ArgumentNullException(nameof(toLoad));
+            if (toUnload == null) throw new ArgumentNullException(nameof(toUnload));
+
+            toLoad.Clear();
+            toUnload.Clear();
+
+            for (int levelOffset = -1; levelOffset <= 1; levelOffset++)
+            {
+                int level = center.Level + levelOffset;
+                if (level < 0) continue;
+
+                int radius = levelOffset == 0 ? LoadRadius : AdjacentLevelRadius;
+                for (int dy = -radius; dy <= radius; dy++)
+                {
+                    for (int dx = -radius; dx <= radius; dx++)
+                    {
+                        var coord = new LevelChunkCoord(level, center.Chunk.X + dx, center.Chunk.Y + dy);
+                        if (!isLoaded.Contains(coord)) toLoad.Add(coord);
+                    }
+                }
+            }
+
+            foreach (LevelChunkCoord coord in isLoaded)
+            {
+                if (ShouldUnload(center, coord)) toUnload.Add(coord);
+            }
+
+            nearestLevelFirst.Center = center;
+            toLoad.Sort(nearestLevelFirst);
+            farthestLevelFirst.Center = center;
+            toUnload.Sort(farthestLevelFirst);
+        }
+
+        private bool ShouldUnload(LevelChunkCoord center, LevelChunkCoord coord)
+        {
+            int levelDistance = Math.Abs(coord.Level - center.Level);
+            if (levelDistance > 1) return true;
+
+            int radius = levelDistance == 0 ? LoadRadius : AdjacentLevelRadius;
+            return ChebyshevDistance(center.Chunk, coord.Chunk) > (long)radius + UnloadMargin;
+        }
+
         private static long ChebyshevDistance(ChunkCoord a, ChunkCoord b)
         {
             // long: uç koordinatlarda taşma olmasın.
             return Math.Max(Math.Abs((long)a.X - b.X), Math.Abs((long)a.Y - b.Y));
+        }
+
+        private sealed class LevelDistanceComparer : IComparer<LevelChunkCoord>
+        {
+            private readonly int direction;
+
+            public LevelChunkCoord Center { get; set; }
+
+            // direction: 1 = yakından uzağa, -1 = uzaktan yakına.
+            public LevelDistanceComparer(int direction)
+            {
+                this.direction = direction;
+            }
+
+            public int Compare(LevelChunkCoord a, LevelChunkCoord b)
+            {
+                int byDistance = WeightedDistance(a).CompareTo(WeightedDistance(b));
+                if (byDistance != 0) return byDistance * direction;
+
+                int byLevelDistance = LevelDistance(a).CompareTo(LevelDistance(b));
+                if (byLevelDistance != 0) return byLevelDistance * direction;
+
+                int byLevel = a.Level.CompareTo(b.Level);
+                if (byLevel != 0) return byLevel;
+
+                int byX = a.Chunk.X.CompareTo(b.Chunk.X);
+                return byX != 0 ? byX : a.Chunk.Y.CompareTo(b.Chunk.Y);
+            }
+
+            private int LevelDistance(LevelChunkCoord coord) => Math.Abs(coord.Level - Center.Level);
+
+            private double WeightedDistance(LevelChunkCoord coord)
+            {
+                double dx = (double)coord.Chunk.X - Center.Chunk.X;
+                double dy = (double)coord.Chunk.Y - Center.Chunk.Y;
+                double dl = LevelDistance(coord);
+                return dx * dx + dy * dy + dl * dl * LevelDistanceWeight;
+            }
         }
 
         private sealed class DistanceComparer : IComparer<ChunkCoord>

@@ -11,5 +11,9 @@ namespace ProjectProceduralPlaytime.Core.Hashing
     {
         WallNorth = 0,
         WallEast = 1,
+        RampExists = 2,
+        RampDirection = 3,
+        RampAlong = 4,
+        RampAcross = 5,
     }
 }

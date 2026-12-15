@@ -18,48 +18,97 @@ namespace ProjectProceduralPlaytime.Core.Generation
                 throw new ArgumentNullException(nameof(settings));
             }
 
-            CellCoord neighbor;
-            HashChannel channel;
-            switch (axis)
+            return HasRandomWall(settings, worldSeed, cell, NeighborAcross(cell, axis), axis, true);
+        }
+
+        /// <summary>
+        /// Belirli bir katta, hücrenin sahibi olduğu kenarda duvar var mı? Rampa kuralları her şeyi ezer;
+        /// rampaya değmeyen kenarlar kat 0'da tek katlı dünyayla birebir aynıdır.
+        /// </summary>
+        public static bool HasWall(WorldSettings settings, int worldSeed, int level, CellCoord cell, WallAxis axis)
+        {
+            if (settings == null)
             {
-                case WallAxis.North:
-                    neighbor = new CellCoord(cell.X, unchecked(cell.Y + 1));
-                    channel = HashChannel.WallNorth;
-                    break;
-                case WallAxis.East:
-                    neighbor = new CellCoord(unchecked(cell.X + 1), cell.Y);
-                    channel = HashChannel.WallEast;
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(axis), axis, "Bilinmeyen eksen.");
+                throw new ArgumentNullException(nameof(settings));
             }
 
-            // Spawn bloğuna değen her kenar (dış güney ve batı dahil) zorunlu açıktır.
-            int radius = settings.SpawnClearRadiusCells;
-            if (IsInSpawnBlock(cell, radius) || IsInSpawnBlock(neighbor, radius))
-            {
-                return false;
-            }
+            int size = settings.ChunkSizeInCells;
+            ChunkCoord chunk = WorldMath.CellToChunk(cell, size);
+            ChunkCoord neighborChunk = WorldMath.CellToChunk(NeighborAcross(cell, axis), size);
+            ChunkConnectors own = ConnectorRules.GetConnectors(settings, worldSeed, new LevelChunkCoord(level, chunk));
+            ChunkConnectors other = neighborChunk == chunk
+                ? own
+                : ConnectorRules.GetConnectors(settings, worldSeed, new LevelChunkCoord(level, neighborChunk));
+            return HasWall(settings, worldSeed, level, cell, axis, own, other);
+        }
 
-            ulong hash = WorldHash.Hash(worldSeed, cell.X, cell.Y, channel);
-            return WorldHash.ToUnitDouble(hash) < settings.WallProbability;
+        // own: hücrenin chunk'ının, neighborSide: kenarın öbür yanındaki chunk'ın rampaları.
+        internal static bool HasWall(
+            WorldSettings settings, int worldSeed, int level, CellCoord cell, WallAxis axis,
+            in ChunkConnectors own, in ChunkConnectors neighborSide)
+        {
+            CellCoord neighbor = NeighborAcross(cell, axis);
+            if (own.TryGetForcedEdge(cell, neighbor, out bool wall)) return wall;
+            if (neighborSide.TryGetForcedEdge(cell, neighbor, out wall)) return wall;
+
+            // Spawn yalnızca kat 0'dadır.
+            int levelSeed = WorldHash.LevelSeed(worldSeed, level);
+            return HasRandomWall(settings, levelSeed, cell, neighbor, axis, level == 0);
         }
 
         /// <summary>Yan yana iki hücrenin arasında duvar var mı? a ile b'nin sırası fark etmez.</summary>
         /// <exception cref="ArgumentException">Hücreler kenar komşusu değilse (çapraz ve aynı hücre dahil).</exception>
         public static bool HasWallBetween(WorldSettings settings, int worldSeed, CellCoord a, CellCoord b)
         {
+            FindEdgeOwner(a, b, out CellCoord owner, out WallAxis axis);
+            return HasWall(settings, worldSeed, owner, axis);
+        }
+
+        /// <summary>HasWallBetween'in kat farkında sürümü; rampa kuralları dahildir.</summary>
+        /// <exception cref="ArgumentException">Hücreler kenar komşusu değilse (çapraz ve aynı hücre dahil).</exception>
+        public static bool HasWallBetween(WorldSettings settings, int worldSeed, int level, CellCoord a, CellCoord b)
+        {
+            FindEdgeOwner(a, b, out CellCoord owner, out WallAxis axis);
+            return HasWall(settings, worldSeed, level, owner, axis);
+        }
+
+        // Kenarın sahibi, güneydeki ya da batıdaki hücredir.
+        private static void FindEdgeOwner(CellCoord a, CellCoord b, out CellCoord owner, out WallAxis axis)
+        {
             // long: uç koordinatlarda taşma olmasın.
             long dx = (long)b.X - a.X;
             long dy = (long)b.Y - a.Y;
+            if (Math.Abs(dx) + Math.Abs(dy) != 1)
+            {
+                throw new ArgumentException($"{a} ile {b} kenar komşusu değil.");
+            }
 
-            // Kenarın sahibi, güneydeki ya da batıdaki hücredir.
-            if (dx == 0 && dy == 1) return HasWall(settings, worldSeed, a, WallAxis.North);
-            if (dx == 0 && dy == -1) return HasWall(settings, worldSeed, b, WallAxis.North);
-            if (dx == 1 && dy == 0) return HasWall(settings, worldSeed, a, WallAxis.East);
-            if (dx == -1 && dy == 0) return HasWall(settings, worldSeed, b, WallAxis.East);
+            axis = dx == 0 ? WallAxis.North : WallAxis.East;
+            owner = dx + dy > 0 ? a : b;
+        }
 
-            throw new ArgumentException($"{a} ile {b} kenar komşusu değil.");
+        private static bool HasRandomWall(
+            WorldSettings settings, int seed, CellCoord cell, CellCoord neighbor, WallAxis axis, bool clearSpawn)
+        {
+            // Spawn bloğuna değen her kenar (dış güney ve batı dahil) zorunlu açıktır.
+            int radius = settings.SpawnClearRadiusCells;
+            if (clearSpawn && (IsInSpawnBlock(cell, radius) || IsInSpawnBlock(neighbor, radius)))
+            {
+                return false;
+            }
+
+            HashChannel channel = axis == WallAxis.North ? HashChannel.WallNorth : HashChannel.WallEast;
+            return WorldHash.ToUnitDouble(WorldHash.Hash(seed, cell.X, cell.Y, channel)) < settings.WallProbability;
+        }
+
+        private static CellCoord NeighborAcross(CellCoord cell, WallAxis axis)
+        {
+            switch (axis)
+            {
+                case WallAxis.North: return new CellCoord(cell.X, unchecked(cell.Y + 1));
+                case WallAxis.East: return new CellCoord(unchecked(cell.X + 1), cell.Y);
+                default: throw new ArgumentOutOfRangeException(nameof(axis), axis, "Bilinmeyen eksen.");
+            }
         }
 
         private static bool IsInSpawnBlock(CellCoord cell, int radius)
