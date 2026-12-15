@@ -1,6 +1,7 @@
 using UnityEngine;
-using UnityEngine.InputSystem.Utilities;
 
+namespace ProjectProceduralPlaytime.Player
+{
 public class CharacterMovement : MonoBehaviour
 {
     [SerializeField] private float movementSpeed; 
@@ -110,6 +111,7 @@ public class CharacterMovement : MonoBehaviour
                 if (movementDirection.magnitude != 0)
                 {
                     stamina -= staminaDrain * Time.deltaTime;
+                    stamina = Mathf.Clamp(stamina, 0f, maxStamina);
                 }
             }
         }
@@ -117,6 +119,7 @@ public class CharacterMovement : MonoBehaviour
         {
 
             stamina += staminaRegen * Time.deltaTime;
+            stamina = Mathf.Clamp(stamina, 0f, maxStamina);
 
             if (isGrounded)
             {
@@ -131,4 +134,5 @@ public class CharacterMovement : MonoBehaviour
 
     }
 
+}
 }
