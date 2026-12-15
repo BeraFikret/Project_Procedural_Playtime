@@ -8,6 +8,17 @@ namespace ProjectProceduralPlaytime.Core.Generation
         /// <summary>DESIGN.md'deki başlangıç değerleri.</summary>
         public static WorldSettings Default { get; } = new WorldSettings();
 
+        /// <summary>Dünyayı hangi hat üretsin?</summary>
+        public GeneratorMode GeneratorMode { get; }
+
+        /// <summary>Yapı hattında 3 boyutlu chunk'ın yüksekliği (metre).</summary>
+        public double ChunkHeightMeters { get; }
+
+        /// <summary>
+        /// Oyuncu bu yüksekliğin altına düşerse spawn'a döner. GEÇİCİ: düşme kuralı tasarlanınca değişecek.
+        /// </summary>
+        public double FallResetY { get; }
+
         /// <summary>Bir hücrenin kenar uzunluğu (metre).</summary>
         public double CellSizeMeters { get; }
 
@@ -78,7 +89,10 @@ namespace ProjectProceduralPlaytime.Core.Generation
             int maxVolumeLevelSpan = VolumeSpec.MaxSupportedLevelSpan,
             double volumeProbability = 0.5,
             int minVolumeSizeCells = 2,
-            int maxVolumeSizeCells = 5)
+            int maxVolumeSizeCells = 5,
+            GeneratorMode generatorMode = GeneratorMode.Structures,
+            double chunkHeightMeters = 32.0,
+            double fallResetY = -400.0)
         {
             ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
 
@@ -126,6 +140,12 @@ namespace ProjectProceduralPlaytime.Core.Generation
                 throw new ArgumentOutOfRangeException(nameof(spawnClearRadiusCells), spawnClearRadiusCells, "Negatif olamaz.");
             }
 
+            if (double.IsNaN(fallResetY) || double.IsInfinity(fallResetY))
+            {
+                throw new ArgumentOutOfRangeException(nameof(fallResetY), fallResetY, "Sonlu olmalı.");
+            }
+
+            ThrowIfNotPositiveFinite(chunkHeightMeters, nameof(chunkHeightMeters));
             ThrowIfNotPositiveFinite(wallHeightMeters, nameof(wallHeightMeters));
             ThrowIfNotPositiveFinite(wallThicknessMeters, nameof(wallThicknessMeters));
             ThrowIfNotPositiveFinite(floorThicknessMeters, nameof(floorThicknessMeters));
@@ -137,6 +157,9 @@ namespace ProjectProceduralPlaytime.Core.Generation
                     nameof(wallThicknessMeters), wallThicknessMeters, "Hücre boyutundan küçük olmalı.");
             }
 
+            GeneratorMode = generatorMode;
+            ChunkHeightMeters = chunkHeightMeters;
+            FallResetY = fallResetY;
             CellSizeMeters = cellSizeMeters;
             ChunkSizeInCells = chunkSizeInCells;
             WallProbability = wallProbability;
