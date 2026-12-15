@@ -13,6 +13,7 @@ public class CharacterMovement : MonoBehaviour
     [SerializeField] private float maxStamina;
     [SerializeField] private float groundCheckDistance;
     [SerializeField] private float jumpForce;
+    [SerializeField] private float jumpStaminaCost = 5f;
     [SerializeField] private LayerMask groundMask;
     [SerializeField] private Vector3 movementDirection;
 
@@ -61,7 +62,7 @@ public class CharacterMovement : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.Space))
         {
-            if (isGrounded)
+            if (isGrounded && stamina >= jumpStaminaCost)
             {
                 isJumping = true;
             }
@@ -89,6 +90,7 @@ public class CharacterMovement : MonoBehaviour
     void Jumping ()
     {  
         rb.AddForce(Vector3.up * jumpForce, ForceMode.Impulse);
+        stamina = Mathf.Max(stamina - jumpStaminaCost, 0f);
         isJumping = false;
     }
 
