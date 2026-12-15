@@ -71,6 +71,10 @@ Assets/_Project/
 ```
 Create folders only when a file goes into them; no empty folders. Don't move existing assets without asking.
 
-## Git
-- Never push, never force, never rewrite history. The user pushes.
-- Work on a branch, not directly on `main`.
+## Git workflow
+- Each task goes on its own branch (`feature/...`, `fix/...`, `chore/...`, `docs/...`). Never commit directly to `main`.
+- Before starting a branch: `git switch main` and `git pull`. If `main` is not clean, stop and ask.
+- Before touching anything under `Assets/`, `ProjectSettings/` or `Packages/`, check that the Unity Editor is not running (`tasklist | findstr /i Unity.exe`; Unity Hub is fine). If it is running, STOP and ask the user to close it (Unity rewrites scene/settings files while open).
+- When work is done: commit, summarize, give Unity test steps, then WAIT for the user to say the test passed. Exception: if only `.md` files changed, merge without waiting.
+- After approval: `git switch main`, `git pull`, `git merge --no-ff <branch>`, `git push origin main`, then delete the branch locally (`git branch -d`) and on the remote if it exists. No pull requests.
+- Never: force push, `git reset --hard`, rewrite pushed history, delete unmerged branches, or merge with uncommitted changes. On a merge conflict, stop and show it.
