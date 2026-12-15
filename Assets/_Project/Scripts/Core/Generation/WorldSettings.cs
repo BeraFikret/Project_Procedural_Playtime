@@ -20,23 +20,39 @@ namespace ProjectProceduralPlaytime.Core.Generation
         /// <summary>Orijin çevresinde duvarsız tutulan bloğun yarıçapı (1 → 3x3 hücre).</summary>
         public int SpawnClearRadiusCells { get; }
 
+        /// <summary>Duvar yüksekliği; tavanın alt yüzü de bu yüksekliktedir (metre).</summary>
+        public double WallHeightMeters { get; }
+
+        /// <summary>Duvar kalınlığı; duvar, kenar çizgisinin ortasında durur (metre).</summary>
+        public double WallThicknessMeters { get; }
+
+        /// <summary>Zemin kutusunun kalınlığı; üst yüzü y=0'dadır (metre).</summary>
+        public double FloorThicknessMeters { get; }
+
+        /// <summary>Tavan kutusunun kalınlığı (metre).</summary>
+        public double CeilingThicknessMeters { get; }
+
+        /// <summary>Chunk'ın bir kenarının dünyadaki uzunluğu (metre).</summary>
+        public double ChunkWorldSizeMeters => CellSizeMeters * ChunkSizeInCells;
+
         public WorldSettings(
             double cellSizeMeters = 4.0,
             int chunkSizeInCells = 16,
             double wallProbability = 0.35,
-            int spawnClearRadiusCells = 1)
+            int spawnClearRadiusCells = 1,
+            double wallHeightMeters = 3.0,
+            double wallThicknessMeters = 0.2,
+            double floorThicknessMeters = 0.5,
+            double ceilingThicknessMeters = 0.2)
         {
-            // Ters yazılan koşullar NaN'ı da yakalar.
-            if (!(cellSizeMeters > 0.0) || double.IsInfinity(cellSizeMeters))
-            {
-                throw new ArgumentOutOfRangeException(nameof(cellSizeMeters), cellSizeMeters, "Pozitif ve sonlu olmalı.");
-            }
+            ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
 
             if (chunkSizeInCells <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(chunkSizeInCells), chunkSizeInCells, "Pozitif olmalı.");
             }
 
+            // Ters yazılan koşul NaN'ı da yakalar.
             if (!(wallProbability >= 0.0 && wallProbability <= 1.0))
             {
                 throw new ArgumentOutOfRangeException(nameof(wallProbability), wallProbability, "0 ile 1 arasında olmalı.");
@@ -47,10 +63,34 @@ namespace ProjectProceduralPlaytime.Core.Generation
                 throw new ArgumentOutOfRangeException(nameof(spawnClearRadiusCells), spawnClearRadiusCells, "Negatif olamaz.");
             }
 
+            ThrowIfNotPositiveFinite(wallHeightMeters, nameof(wallHeightMeters));
+            ThrowIfNotPositiveFinite(wallThicknessMeters, nameof(wallThicknessMeters));
+            ThrowIfNotPositiveFinite(floorThicknessMeters, nameof(floorThicknessMeters));
+            ThrowIfNotPositiveFinite(ceilingThicknessMeters, nameof(ceilingThicknessMeters));
+
+            if (wallThicknessMeters >= cellSizeMeters)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(wallThicknessMeters), wallThicknessMeters, "Hücre boyutundan küçük olmalı.");
+            }
+
             CellSizeMeters = cellSizeMeters;
             ChunkSizeInCells = chunkSizeInCells;
             WallProbability = wallProbability;
             SpawnClearRadiusCells = spawnClearRadiusCells;
+            WallHeightMeters = wallHeightMeters;
+            WallThicknessMeters = wallThicknessMeters;
+            FloorThicknessMeters = floorThicknessMeters;
+            CeilingThicknessMeters = ceilingThicknessMeters;
+        }
+
+        private static void ThrowIfNotPositiveFinite(double value, string paramName)
+        {
+            // Ters yazılan koşul NaN'ı da yakalar.
+            if (!(value > 0.0) || double.IsInfinity(value))
+            {
+                throw new ArgumentOutOfRangeException(paramName, value, "Pozitif ve sonlu olmalı.");
+            }
         }
     }
 }
