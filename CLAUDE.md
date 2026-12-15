@@ -17,7 +17,7 @@ An infinite, single-floor, Backrooms-style procedurally generated world in Unity
 
 ## Determinism (hard rule)
 - Procedural generation must be a **pure function** of `(worldSeed, chunk/cell coordinate)`. Same input → identical output, always, regardless of load order.
-- Never use `UnityEngine.Random` in generation code. Use a hash, or `System.Random` seeded with a value derived from the coordinates.
+- Generation code uses **only our own hash function** (see `DESIGN.md`, section 9). Never use `UnityEngine.Random` or `System.Random` there.
 
 ## Performance
 - No per-frame allocations in generation/streaming code.
@@ -40,7 +40,23 @@ The user is a beginner learning C# and Unity. At the end of every task, provide:
 Work in small steps. Ask before any large refactor.
 
 ## Existing player code
-The player (Rigidbody capsule + `Assets/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** (`Assets/Character_Controller.cs` is an older, unused version; also leave it alone.)
+The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** `CharacterMovement` is the only current player script; the old `Character_Controller.cs` has been deleted.
+
+## Assembly and test plan
+Planned assemblies. The `.asmdef` files **do not exist yet**; they are created in the first generation milestone, not before.
+
+| Assembly | Contents | References |
+|---|---|---|
+| `ProjectProceduralPlaytime.Core` | Pure C#, independent of Unity: hash, coordinate math, ChunkData generation. No MonoBehaviours. | none |
+| `ProjectProceduralPlaytime.World` | World MonoBehaviours. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
+| `ProjectProceduralPlaytime.Player` | Player code | no project assemblies |
+| `ProjectProceduralPlaytime.Tests.EditMode` | EditMode tests | Core |
+
+Tests use the Unity Test Framework (EditMode) and must cover:
+- **Determinism:** same seed + coordinate → exactly identical ChunkData.
+- **FloorDiv:** including negative values (required cases are in `DESIGN.md`, section 9).
+- **Hash distribution.**
+- **Chunk borders:** neighbouring chunks agree on the wall decision for their shared edge.
 
 ## Folder layout (target)
 ```
