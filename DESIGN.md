@@ -1,7 +1,7 @@
 # Tasarım Kararları — ProjectProceduralPlaytime
 
 ## 1. Dünya
-- Sonsuz, **tek kat**, sadece 90° duvarlar, **hücre ızgarası** üzerine kurulu.
+- Yatayda sonsuz, aşağı doğru **çok katlı** (bkz. 10), sadece 90° duvarlar, **hücre ızgarası** üzerine kurulu.
 - Varsayılan ölçüler (hepsi ayarlanabilir):
 
 | Parametre       | Değer           |
@@ -14,15 +14,15 @@
 ## 2. Duvarlar
 - Her hücre **sadece kendi kuzey ve doğu kenarına** sahiptir. Güney kenarı güneydeki komşunun kuzeyi, batı kenarı batıdaki komşunun doğusudur.
 - Bir kenarda duvar olup olmadığı şöyle belirlenir:
-  `duvarVar = hash(worldSeed, hücreX, hücreZ, eksen) < olasılık` (eksen: Kuzey veya Doğu, başlangıç olasılığı **~0.35**). Tek istisna spawn alanıdır (bkz. 5).
+  `duvarVar = hash(worldSeed, hücreX, hücreZ, eksen) < olasılık` (eksen: Kuzey veya Doğu, başlangıç olasılığı **~0.35**). İstisnalar: spawn alanı (bkz. 5), hacimler ve rampalar (bkz. 10).
 - Sonuçları:
   - Aynı kenara iki duvar konamaz (her kenarın tek sahibi var). Duvarlar yalnızca köşelerde, boşluk kalmasın diye bilerek kalınlık kadar iç içe geçer.
   - Karar sadece hücrenin kendi koordinatına bağlı; **chunk sınırlarında komşu chunk'a bakmak gerekmez.**
 
 ## 3. Veri / görsel ayrımı
-- **ChunkData** saf veridir (GameObject yok), `(worldSeed, chunkKoordinatı)`'ndan üretilir.
-- GameObject'ler ChunkData'dan kurulur (duvar/zemin/tavan objeleri havuzdan alınır).
-- Chunk uzaklaşınca **sadece GameObject'ler** havuza döner; havuz kapasitesi aşılırsa fazlası yok edilir.
+- **ChunkData** saf veridir (GameObject yok), `(worldSeed, kat, chunkKoordinatı)`'ndan üretilir.
+- Sahne ChunkData'dan kurulur: chunk başına birleşik mesh'ler (bkz. 9). Görünümler (`ChunkView`) havuzdan alınır.
+- Chunk uzaklaşınca **sadece görünümü** havuza döner; havuz kapasitesi aşılırsa fazlası yok edilir.
 - Son kullanılan chunk'ların ChunkData'sı **LRU önbellekte** tutulur (geri dönünce yeniden üretmeye gerek kalmaz; kapasite için bkz. 9).
 - **Aynı chunk her zaman birebir aynı çıkmalı** (üretim sırasından bağımsız).
 
@@ -36,8 +36,8 @@
 - Oyuncunun başladığı hücre kapalı bir cepte kalmamalı: spawn çevresindeki 3×3 hücrenin kenarlarında **duvar üretilmez**. Bu kural da deterministiktir (ayrıntı için bkz. 9).
 
 ## 6. Işık
-- **Emissive tavan karoları** (asıl ortam hissi).
-- v1.0'da bunlara ek olarak yalnızca **oyuncuya bağlı tek loş ışık** vardır. Gerçek ışık sistemi (ör. havuzlanan tavan ışıkları) v1.0 sonrasına bırakıldı.
+- Şimdilik görünüm **düz nötr gridir**: doku, renk ve lamba yok (ayrıntı için bkz. 9).
+- Yeraltını ortam ışığı (ambient) aydınlatır. Gerçek ışık sistemi (ör. havuzlanan tavan ışıkları) v1.0 sonrasına bırakıldı.
 
 ## 7. v1.0 kapsamı
 **Kapsamda:**
@@ -52,8 +52,12 @@
 - Dünyayı değiştirme
 - Multiplayer
 - Tema/atmosfer cilası
+- Oda modülleri ve dokular (hacim altyapısı bunlara hazırlıktır, bkz. 10)
 
 ## 8. Bilinen sınırlar
+- Gölge mesafesi 50 m'dir (URP asset'leri), sis ise 144 m'de biter. 50 m'den uzaktaki zemin ve duvarlar güneş alır, biraz daha aydınlık görünür. Bilerek böyle bırakıldı.
+- Kat 0'da duvarların tavana değdiği yerde ince, açık renkli bir güneş sızıntısı görülebilir. Gölge bias'ını değiştirmek bunu gidermedi.
+- Hacimlerin üst kat kenarları açık kalabilir: oyuncu balkondan düşebilir ve rampalar kapalıyken **geri çıkamaz**.
 - Başlangıç noktasından çok uzaklaşınca **float hassasiyeti** nedeniyle titreme olur. Çözüm (**origin shifting**) v1.0 sonrasına bırakıldı.
 
 ## 9. Kesinleşen kararlar
@@ -73,10 +77,12 @@
 - Testlerde `-1, -16, -17, 0, 15, 16` mutlaka bulunur.
 
 **Zemin, tavan ve duvar objeleri**
-- Chunk başına 1 zemin + 1 tavan objesi (64 × 64 m).
-- Duvarlar havuzdan alınan ayrı objelerdir. Mesh birleştirme v1.0 sonrası.
-- Duvar kalınlığı 0.2 m, kenar çizgisinin ortasında. Duvar uzunluğu = `cellSize + kalınlık` (köşelerde boşluk kalmasın).
-- Not: Komşu duvarların 0.2 m bindiği yüzeylerde Z-fighting olabilir; ilk duvar testinde kontrol edilecek. Görünürse dünya-uzayı (triplanar) doku eşlemesi kullanılacak.
+- Her kat-chunk 3 GameObject ve 2 mesh'tir: duvarlar (Default layer), plakalar (Ground layer) ve rampa collider'ı. Duvar başına obje **yoktur**.
+- Duvar mesh'i, bütün duvarların birleşiminin **dış hattıdır**; köşelerde üst üste binen yüz olmadığı için z-fighting de olmaz. Duvar kalınlığı 0.2 m, kenar çizgisinin ortasında.
+- Plaka mesh'i üç bölümdür (submesh): zemin, alt katların tavanı (`Ceiling`, hafif ışır), en üst tavan (`CeilingTop`, ışımaz). Ayrı materyal seçildi, çünkü `MaterialPropertyBlock` URP'nin SRP Batcher'ını devre dışı bırakır; submesh ise yeni GameObject gerektirmez.
+- Her kat kendi tavanının alt yüzünü kendisi çizer (komşu katta daha küçük alan yüklendiği için).
+- **Collider'lar:** duvarlar chunk başına tek `MeshCollider` (`Physics.BakeMesh` ile kendi adımında hazırlanır), plakalar ve hacim tavanları birkaç `BoxCollider`. Ölçüm (58 chunk): 6972 duvar kutusu havuzdan 12-14 ms'de, sıfırdan ~350 ms'de açılıyordu; 58 mesh 7-9 ms'de pişiyor. Işın sonuçları aynı çıktı.
+- Dikkat: havuzdan dönen görünümde `sharedMesh` önce null yapılmaz; aynı mesh'i null'dan sonra geri atamak Unity 6.6'da her ikinci seferde boşa gidiyor ve duvarlar geçirgen kalıyor.
 
 **ChunkData önbelleği**
 - LRU; kapasite Inspector'da, varsayılan **128**.
@@ -91,12 +97,13 @@
 - Varsayılan değerlerle: end = 0.75 × 3 × 64 = 144 m, start = 43.2 m.
 
 **Işık (v1.0)**
-- Yalnızca emissive tavan karoları + oyuncuya bağlı tek loş ışık. Gerçek ışık sistemi v1.0 sonrası.
-- Şimdilik tavanın tamamı düz emissive materyaldir; karo görünümü henüz yapılmadı.
-- Sis ve kamera arka plan rengi: (0.42, 0.39, 0.26); kamera Clear Flags = Solid Color.
-- Ortam ışığı: Flat, (0.50, 0.47, 0.33). Directional Light kapatılır.
-- Oyuncu ışığı (`PlayerLight`): Point, sıcak beyaz, menzil 14 m, şiddet 2, gölgesiz, yerel konum (0, 0.8, 0).
-- Duvar, zemin ve tavan gölge atmaz ve almaz.
+- Materyaller doygunluğu 0 olan gridir: Wall 0.75, Floor 0.65, Ceiling ve CeilingTop 0.80. Metallic 0, Smoothness 0.
+- `Ceiling` (kat ≥ 1) 0.25 gri emission ile hafifçe ışır; `CeilingTop` ışımaz. Kat 0'a uzanan bir hacmin tavanı da `CeilingTop`'tur.
+- Sis ve kamera arka plan rengi: 0.5 gri; kamera Clear Flags = Solid Color.
+- Ortam ışığı: Trilight, gri (sky 0.78, equator 0.58, ground 0.36).
+- Directional Light açıktır: hafif soğuk beyaz (0.92, 0.96, 1), şiddet 0.8, Soft gölge. Plakalar iki yüzlü gölge düşürür; yeraltı böylece yalnızca ortam ışığı alır (sınırı için bkz. 8).
+- Oyuncu ışığı (`PlayerLight`) sahnede durur ama **kapalıdır**.
+- Hepsini `Tools > ProjectProceduralPlaytime > Apply Neutral Look` menüsü uygular; tekrar çalıştırılabilir.
 
 **Yerleşim formülleri** (cs = hücre boyutu, h = duvar yüksekliği, t = duvar kalınlığı; hücre (x, y), y dünyada Z'dir)
 
@@ -105,18 +112,20 @@
 | Kuzey duvarı | ((x+0.5)·cs, h/2, (y+1)·cs) | (cs+t, h, t) |
 | Doğu duvarı | ((x+1)·cs, h/2, (y+0.5)·cs) | (t, h, cs+t) |
 | Zemin | chunk'ın ortası, üst yüzü y = 0 | chunk boyutu × 0.5 m kalınlık |
-| Tavan | chunk'ın ortası, alt yüzü y = h | chunk boyutu × 0.2 m kalınlık |
+| Tavan | üst katın zemin plakası, alt yüzü y = h | chunk boyutu × 0.5 m kalınlık |
 
+- Y değerleri katın zeminine göredir; dünya yüksekliği için katın zemin yüksekliği eklenir (bkz. 10). Kat 0'ın üstünde kat olmadığı için tavan plakası ayrı bir collider'dır.
 - Hesap Core'da `double` ile yapılır; `float`'a dönüşüm yalnızca GameObject yerleştirilirken (World) olur.
 - Zemin "Ground" layer'ındadır (zıplama/yer kontrolü bunu kullanır); duvar ve tavan Default layer'dadır.
 
 **Chunk akışı**
 - Yükleme: Chebyshev mesafesi ≤ yükleme yarıçapı (3). Boşaltma: mesafe > yarıçap + `unloadMargin` (**1**). Aradaki pay (histerezis), sınırda ileri geri yürürken aynı chunk'ın sürekli yıkılıp kurulmasını önler.
-- Kurulum satır satır dilimlenir: 1 adım = zemin + tavan ya da bir hücre satırının duvarları. Sökme de adım adımdır.
+- Anahtar `(kat, chunk)`'tır. Oyuncunun katında yarıçap 3, **ikişer** üst ve alt katta yarıçap 1 yüklenir; 3 katlı bir hacmin dibinden de tepesinden de bütün katları böyle görünür. Daha uzak katlar hemen boşaltılır.
+- Kurulum 6 adıma bölünür: veri + geometri, duvar mesh'i, plaka mesh'i, kutu collider'ları, duvar fiziği (bake), duvar collider'ı. Bir chunk'ı sökmek tek adımdır.
 - Kare başına bütçe **2 ms** (Inspector'da ayarlanır); bütçe dolsa da her karede en az bir adım atılır. Kurma sökmeden önce gelir, yakın chunk uzaktan önce gelir.
 - İstisna: başlangıçta oyuncunun chunk'ı ve 8 komşusu (3×3) `Awake`'te **tek seferde** kurulur; oyuncu ilk fizik adımında boşluğa düşmez.
-- Kurulurken alan dışında kalan chunk iptal edilir, objeleri havuza döner.
-- Duvar havuzunda boşta en fazla **3000** obje tutulur; fazlası yok edilir.
+- Kurulurken alan dışında kalan chunk iptal edilir, görünümü havuza döner.
+- Havuz, aynı anda yüklü kalabilecek en fazla görünüm sayısı kadarını saklar; fazlası yok edilir.
 
 **Sahne kurulumu**
 - Sahne, Editor menüsüyle kurulur: `Tools > ProjectProceduralPlaytime > Setup Streaming Scene` (`ProjectSetupMenu.cs`). Tekrar çalıştırılabilir; var olan obje ve materyalleri ezmez.
@@ -125,3 +134,41 @@
 
 **Kamera**
 - Birinci şahıs; kamera oyuncu kapsülünün child'ı, göz yüksekliği ~1.6 m (duvar 3 m).
+
+## 10. Katlar ve hacimler
+
+**Katlar**
+- Kat 0 ilk yeraltı katıdır; numara aşağı doğru büyür. Kat aralığı 3.5 m (3 m duvar + 0.5 m plaka). Zemin üst yüzü `y = -kat × 3.5`.
+- Her katın kendi seed'i vardır (`WorldHash.LevelSeed`); kat 0'ınki `worldSeed`'in kendisidir.
+
+**Rampalar (yer tutucu, kapalı)**
+- `WorldSettings.EnableRamps` varsayılan olarak **false**'tur. Kod ve testler korunur; testler rampaları açarak çalışır.
+- Açıldığında: rampanın şeridi, girişi ya da inişi bir hacme değiyorsa **hacim kazanır**, o chunk'ın rampası iptal edilir.
+
+**Hacim nedir?**
+- Duvarsız, kendi tavan yüksekliği olan bir oda boşluğu (`VolumeSpec`): zemin katı, kat sayısı (1..3), ayak izi (hücre dikdörtgeni) ve iç yükseklik.
+- Zemininden **yukarı** uzar: `zeminKatı - katSayısı + 1 .. zeminKatı` arasını kaplar. Üst sınır kat 0'dır, bu yüzden kat 0'daki hacimler hep tek katlıdır. (İleride yüzey katı gelirse bu kural gevşetilebilir.)
+- İç yükseklik 0.5 m adımlıdır, en çok `katSayısı × 3.5 - 0.5`. En az: tek katlıda 2.5 m, çok katlıda `(katSayısı - 1) × 3.5` (daha alçağı en üst katı boşuna kaplardı).
+- Tavan plakasının üst yüzü: `y = zeminY + içYükseklik + 0.5`. Yükseklik en büyükse bu, üstteki katın zeminiyle aynı hizadadır.
+
+**Yerleştirme (yer tutucu: `VolumePlacement`)**
+- Her (kat, chunk) için 2 yer vardır; her biri 0.5 olasılıkla doludur. Boyut 2-5 hücre. Her seçim ayrı bir `HashChannel` kullanır.
+- Ayak izi chunk'ın kenar hücrelerine taşmaz (1 hücre pay). Komşu chunk'ların hacimleri bu yüzden hiç değmez ve chunk sınırında komşuya bakmak gerekmez.
+- Spawn bloğuna (3×3, kat 0) ve çevresindeki 1 hücreye hacim konmaz; aşağıdan kat 0'a uzananlar da buna dahildir.
+- **Çakışma:** kat aralıkları kesişen iki öneri arasında en az 1 hücre boşluk yoksa önceliği düşük olan elenir. Öncelik: çok katlı olan, sonra zemini üstte olan, sonra yer sırası. Elenmiş bir rakip de sayılır; böylece karar zincirleme sorgu istemez (bedeli: bazen gereğinden fazla eleme).
+
+**Sahiplik ve duvar kuralı**
+
+| Kenar | Kural |
+|---|---|
+| Hacmin içi (iki yanı da aynı hacim), kapladığı her katta | Açık |
+| Sınır kenarı, zemin katında | Normal rastgele duvar (hacme buradan girilir) |
+| Sınır kenarı, kaplanan üst katlarda | Normal rastgele duvar; açık kalan kenar **balkondur** |
+| Sınır kenarı, en üst katta açıklık 2.5 m'den alçaksa | **Dolu duvar** (geçilemeyecek yarık oluşmasın) |
+
+- Kaplanan üst katlarda o hücrelerin zemin plakası yoktur; plaka sınırdan 0.1 m (yarım duvar) içeride biter.
+- Hacmin tavanı zemin katının chunk'ına aittir ve onunla birlikte yüklenir. Alçak tavanın üstünde kalan boşluk kapalıdır, görünmez.
+- `VolumeRules` saf fonksiyondur: üst kat chunk'ı, aşağıdan uzanan hacmi alttaki chunk yüklü olmadan kendisi hesaplar (`CollectVolumes`, `TryGetVolumeAt`).
+
+**Kapsam sınırı**
+- Modül, doku, lamba, merdiven yoktur. Modüller geldiğinde yalnızca `VolumePlacement` değişmelidir; eleme, sorgu ve geometri aynı kalır. Tek uygulaması olan bir arayüz (`IVolumeProvider`) şimdilik eklenmedi, bu ayrım yeterlidir.
