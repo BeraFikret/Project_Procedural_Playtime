@@ -13,7 +13,7 @@ public class CharacterMovement : MonoBehaviour
     [SerializeField] private float maxStamina;
     [SerializeField] private float groundCheckDistance;
     [SerializeField] private float jumpForce;
-    [SerializeField] private float jumpStaminaCost = 5f;
+    [SerializeField] private float jumpStaminaCost = 10f;
     [SerializeField] private LayerMask groundMask;
     [SerializeField] private Vector3 movementDirection;
 
