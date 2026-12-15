@@ -58,6 +58,35 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             AddTriangle(first, first + 2, first + fourth);
         }
 
+        /// <summary>
+        /// Dışbükey, düzlemsel çokgeni yelpaze (fan) biçiminde üçgenler. Konumlar origin'e göre yazılır.
+        /// UV dünya metresidir: yatay yüzde (x, z), dik yüzde (yüz boyunca uzaklık, y).
+        /// </summary>
+        internal void AddPolygon(Vec3[] points, int count, Vec3 normal, Vec3 origin)
+        {
+            while (VertexCount + count > vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
+            while (IndexCount + (count - 2) * 3 > indices.Length) Array.Resize(ref indices, indices.Length * 2);
+
+            bool horizontal = Math.Abs(normal.Y) > 0.5;
+            int first = VertexCount;
+            Vec3 area = default;
+            for (int i = 0; i < count; i++)
+            {
+                Vec3 p = points[i];
+                double u = horizontal ? p.X : p.Z * normal.X - p.X * normal.Z;
+                AddVertex(p - origin, normal, u, horizontal ? p.Z : p.Y);
+                if (i >= 2) area += Vec3.Cross(points[i - 1] - points[0], p - points[0]);
+            }
+
+            // Unity'de ön yüz saat yönündedir; sol el düzeninde bu, çapraz çarpımın normal yönünde olmasıdır.
+            bool facing = Vec3.Dot(area, normal) > 0.0;
+            for (int i = 2; i < count; i++)
+            {
+                if (facing) AddTriangle(first, first + i - 1, first + i);
+                else AddTriangle(first, first + i, first + i - 1);
+            }
+        }
+
         private void AddVertex(Vec3 position, Vec3 normal, double u, double v)
         {
             vertices[VertexCount++] = new MeshVertex(

@@ -22,5 +22,7 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         VolumeY = 10,
         VolumeSpan = 11,
         VolumeClearHeight = 12,
+        PlaceholderRoomCount = 13,
+        PlaceholderRoom = 14,
     }
 }
