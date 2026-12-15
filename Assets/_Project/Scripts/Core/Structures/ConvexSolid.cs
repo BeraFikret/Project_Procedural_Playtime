@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Geometry;
+
+namespace ProjectProceduralPlaytime.Core.Structures
+{
+    /// <summary>Odaya eklenen dışbükey katı parça (rampa dilimi, korkuluk). Değişmez.</summary>
+    public sealed class ConvexSolid
+    {
+        // Dört köşe bundan az sapıyorsa düzlemsel sayılır (metreküp cinsinden hacim).
+        private const double FlatTolerance = 1e-9;
+
+        private readonly ConvexFace[] faces;
+
+        public IReadOnlyList<ConvexFace> Faces => faces;
+        public Aabb Bounds { get; }
+
+        /// <summary>Üstünde yürünür mü? Öyleyse üst yüzü "Ground" layer'ına gider.</summary>
+        public bool IsWalkable { get; }
+
+        private ConvexSolid(ConvexFace[] faces, Aabb bounds, bool isWalkable)
+        {
+            this.faces = faces;
+            Bounds = bounds;
+            IsWalkable = isWalkable;
+        }
+
+        /// <summary>
+        /// Başlangıç kesiti (startOuter, startInner) ile bitiş kesiti (endOuter, endInner) arasındaki dilim.
+        /// Verilen Y'ler alt yüzündür; kalınlık dikey ölçülür.
+        /// <para>
+        /// Kesitler paralel değilken yükseklikleri farklıysa dört köşe aynı düzleme oturmaz. O zaman üst
+        /// ve alt yüz, katı dışbükey kalacak köşegenden ikişer üçgene bölünür.
+        /// </para>
+        /// </summary>
+        /// <param name="hasStartFace">Kesit yüzü çizilsin mi? Bitişik dilim varsa içeride kalır, gerekmez.</param>
+        public static ConvexSolid CreateSlab(
+            Vec3 startOuter, Vec3 startInner, Vec3 endOuter, Vec3 endInner, double thickness, bool isWalkable,
+            bool hasStartFace = true, bool hasEndFace = true)
+        {
+            if (!(thickness > 0.0)) throw new ArgumentOutOfRangeException(nameof(thickness), thickness, "Pozitif olmalı.");
+
+            var up = new Vec3(0.0, thickness, 0.0);
+            Vec3 inside = (startOuter + startInner + endOuter + endInner) * 0.25 + up * 0.5;
+            var list = new List<ConvexFace>(8);
+            AddCap(list, startOuter + up, startInner + up, endInner + up, endOuter + up, inside, true);
+            AddCap(list, startOuter, startInner, endInner, endOuter, inside, false);
+            list.Add(new ConvexFace(startOuter, endOuter, endOuter + up, startOuter + up, inside));
+            list.Add(new ConvexFace(startInner, endInner, endInner + up, startInner + up, inside));
+            if (hasStartFace) list.Add(new ConvexFace(startOuter, startInner, startInner + up, startOuter + up, inside));
+            if (hasEndFace) list.Add(new ConvexFace(endOuter, endInner, endInner + up, endOuter + up, inside));
+
+            Aabb start = Around(startOuter, startInner);
+            Aabb end = Around(endOuter, endInner);
+            Aabb bottom = Aabb.Union(start, end);
+            return new ConvexSolid(list.ToArray(), new Aabb(bottom.Min, bottom.Max + up), isWalkable);
+        }
+
+        private static Aabb Around(Vec3 a, Vec3 b) => Aabb.Union(new Aabb(a, a), new Aabb(b, b));
+
+        private static void AddCap(List<ConvexFace> list, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 inside, bool isTop)
+        {
+            // d köşesi (a, b, c) düzleminin üstünde mi, altında mı?
+            Vec3 normal = Vec3.Cross(b - a, c - a);
+            double above = Vec3.Dot(d - a, normal) * Math.Sign(normal.Y);
+            if (Math.Abs(above) < FlatTolerance)
+            {
+                list.Add(new ConvexFace(a, b, c, d, inside));
+            }
+            else if ((above < 0.0) == isTop)
+            {
+                list.Add(new ConvexFace(a, b, c, inside));
+                list.Add(new ConvexFace(a, c, d, inside));
+            }
+            else
+            {
+                list.Add(new ConvexFace(a, b, d, inside));
+                list.Add(new ConvexFace(b, c, d, inside));
+            }
+        }
+    }
+}

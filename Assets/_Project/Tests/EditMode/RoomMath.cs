@@ -11,8 +11,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     /// <summary>Bir odanın analitik (formülle bulunan) alan ve hacimleri; mesh bunlarla karşılaştırılır.</summary>
     internal static class RoomMath
     {
-        private const double T = PrismRoom.WallThicknessMeters;
-
         public static double InnerArea(in PrismRoom room)
         {
             double w = room.HalfWidth / 16.0, d = room.HalfDepth / 16.0, c = room.Chamfer / 16.0;
@@ -39,7 +37,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         /// <summary>Kenarın duvar kesiti: iç ve dış kenar arasındaki yamuk.</summary>
-        public static double SectionArea(in PrismRoom room, int edge) => (EdgeLength(room, edge) + T * Math.Tan(Math.PI / room.SideCount)) * T;
+        public static double SectionArea(in PrismRoom room, int edge) => (EdgeLength(room, edge) + room.WallMeters * Math.Tan(Math.PI / room.SideCount)) * room.WallMeters;
 
         /// <summary>Açık kenarı olmayan odanın duvar mesh'i alanı.</summary>
         public static double WallArea(in PrismRoom room)
@@ -50,19 +48,19 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             for (int e = 0; e < room.SideCount; e++)
             {
                 double length = EdgeLength(room, e);
-                sum += length * inner + (length + 2.0 * T * Math.Tan(Math.PI / room.SideCount)) * outer;
+                sum += length * inner + (length + 2.0 * room.WallMeters * Math.Tan(Math.PI / room.SideCount)) * outer;
                 if (!room.HasFloor) sum += SectionArea(room, e);
                 if (!room.HasCeiling) sum += SectionArea(room, e);
 
                 EdgeState state = room.GetEdge(e);
                 if (state == EdgeState.Door)
                 {
-                    sum += -2.0 * 1.8 * 2.4 + (2.0 * 2.4 + 1.8) * T;
-                    if (!room.HasFloor) sum -= 1.8 * T;
+                    sum += -2.0 * 1.8 * 2.4 + (2.0 * 2.4 + 1.8) * room.WallMeters;
+                    if (!room.HasFloor) sum -= 1.8 * room.WallMeters;
                 }
                 else if (state == EdgeState.Window)
                 {
-                    sum += -2.0 * 2.0 * 1.2 + 2.0 * (2.0 + 1.2) * T;
+                    sum += -2.0 * 2.0 * 1.2 + 2.0 * (2.0 + 1.2) * room.WallMeters;
                 }
             }
 
@@ -75,7 +73,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             double sum = 0.0;
             if (room.HasFloor) sum += InnerArea(room) + OuterArea(room);
             if (room.HasCeiling) sum += InnerArea(room) + OuterArea(room);
-            for (int e = 0; e < room.SideCount && room.HasFloor; e++) if (room.GetEdge(e) == EdgeState.Door) sum += 1.8 * T;
+            for (int e = 0; e < room.SideCount && room.HasFloor; e++) if (room.GetEdge(e) == EdgeState.Door) sum += 1.8 * room.WallMeters;
             return sum;
         }
 
@@ -90,8 +88,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 EdgeState state = room.GetEdge(e);
                 if (state == EdgeState.Open) continue;
                 sum += SectionArea(room, e) * room.HeightMeters;
-                if (state == EdgeState.Door) sum -= 1.8 * 2.4 * T;
-                if (state == EdgeState.Window) sum -= 2.0 * 1.2 * T;
+                if (state == EdgeState.Door) sum -= 1.8 * 2.4 * room.WallMeters;
+                if (state == EdgeState.Window) sum -= 2.0 * 1.2 * room.WallMeters;
             }
 
             return sum;
@@ -123,11 +121,26 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             return soup;
         }
 
-        /// <summary>Odanın kutusuna değen bütün chunk'lar (üst sınıra tam değenler de).</summary>
-        public static IEnumerable<Chunk3Coord> ChunksAround(PrismRoom room)
+        /// <summary>Hücrenin, bölgeye düşen bütün yüzleri (ek katılar dahil).</summary>
+        public static TriangleSoup BuildCell(StructureCell cell, Aabb region)
         {
-            Chunk3Coord min = Chunk3Math.FromWorld(WorldSettings.Default, room.Bounds.Min.X, room.Bounds.Min.Y, room.Bounds.Min.Z);
-            Chunk3Coord max = Chunk3Math.FromWorld(WorldSettings.Default, room.Bounds.Max.X, room.Bounds.Max.Y, room.Bounds.Max.Z);
+            var geometry = new StructureGeometry();
+            new StructureGeometryBuilder().Build(cell, region, geometry);
+            var soup = new TriangleSoup();
+            soup.Add(geometry.Walls, region.Min);
+            soup.Add(geometry.Plates, region.Min);
+            return soup;
+        }
+
+        public static TriangleSoup BuildCell(StructureCell cell) => BuildCell(cell, cell.Bounds.Expanded(1.0));
+
+        /// <summary>Odanın kutusuna değen bütün chunk'lar (üst sınıra tam değenler de).</summary>
+        public static IEnumerable<Chunk3Coord> ChunksAround(PrismRoom room) => ChunksAround(room.Bounds);
+
+        public static IEnumerable<Chunk3Coord> ChunksAround(Aabb box)
+        {
+            Chunk3Coord min = Chunk3Math.FromWorld(WorldSettings.Default, box.Min.X, box.Min.Y, box.Min.Z);
+            Chunk3Coord max = Chunk3Math.FromWorld(WorldSettings.Default, box.Max.X, box.Max.Y, box.Max.Z);
             for (int y = min.Y - 1; y <= max.Y; y++)
             {
                 for (int z = min.Z - 1; z <= max.Z; z++)

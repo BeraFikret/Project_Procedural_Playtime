@@ -7,11 +7,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
 {
     /// <summary>
     /// GEÇİCİ oda kaynağı: geometri çekirdeğini denemek için dünyaya rastgele, birbirine bağlı olmayan
-    /// odalar serper. M4b'de site sistemiyle değişecek.
+    /// odalar serper ve TestComplex'i ekler. M4c'de site sistemiyle değişecek.
     /// <para>
     /// Dünya 128 m'lik makro hücrelere bölünür. Hücreler orijine ortalıdır: (0, 0) hücresi -64..+64 m
-    /// arasıdır ve içinde yalnızca spawn odası vardır. Diğer hücrelerde her oda ayrı bir çeyreğe konur
-    /// ve çeyreğinden taşmaz; bu yüzden hiçbir oda başka bir odaya değemez.
+    /// arasıdır ve içine rastgele oda konmaz. Diğer hücrelerde her oda ayrı bir çeyreğe konur
+    /// ve çeyreğinden taşmaz; bu yüzden rastgele odalar birbirine değemez. TestComplex'in dışlama
+    /// bölgesine değen rastgele odalar silinir. Önbelleği olduğu için thread-safe değildir.
     /// </para>
     /// </summary>
     public sealed class PlaceholderStructureSource : IStructureSource
@@ -51,20 +52,74 @@ namespace ProjectProceduralPlaytime.Core.Structures
             FirstEdge = 100,
         }
 
-        /// <summary>
-        /// Orijindeki sabit başlangıç odası. 10 m yarıçapta 24 kenar 2.6 m'dir ve kapıya (en az 2.8 m)
-        /// yetmez; bu yüzden 16 kenarlıdır (3.9 m).
-        /// </summary>
-        public static PrismRoom SpawnRoom { get; } =
-            PrismRoom.CreateRound(1UL, 0, 0, 160, 16, 0, 0, 64)
-                .WithEdge(0, EdgeState.Door).WithEdge(5, EdgeState.Door).WithEdge(10, EdgeState.Door);
+        // Saf bir fonksiyonun sonucu saklanır; silinirse yalnızca yeniden hesaplanır.
+        private const int MaxCachedCells = 1024;
 
+        private readonly Dictionary<ulong, StructureCell> cache = new Dictionary<ulong, StructureCell>();
+        private readonly List<PrismRoom> roomBuffer = new List<PrismRoom>();
+
+        /// <summary>Orijindeki sabit başlangıç odası (bkz. TestComplex).</summary>
+        public static PrismRoom SpawnRoom => TestComplex.Spawn.Rooms[0];
+
+        /// <inheritdoc/>
+        public void Query(int worldSeed, Aabb bounds, List<StructureCell> output)
+        {
+            if (output == null) throw new ArgumentNullException(nameof(output));
+
+            output.Clear();
+            for (int i = 0; i < TestComplex.Cells.Count; i++)
+            {
+                if (TestComplex.Cells[i].Bounds.TouchesRegion(bounds)) output.Add(TestComplex.Cells[i]);
+            }
+
+            roomBuffer.Clear();
+            AddRandomRooms(worldSeed, bounds, roomBuffer);
+            for (int i = 0; i < roomBuffer.Count; i++)
+            {
+                StructureCell cell = GetCell(roomBuffer[i]);
+                if (cell.Bounds.TouchesRegion(bounds)) output.Add(cell);
+            }
+        }
+
+        /// <inheritdoc/>
+        public bool TryGetLinkedCell(int worldSeed, StructureCell from, int portalIndex, out StructureCell linked)
+        {
+            if (from == null) throw new ArgumentNullException(nameof(from));
+
+            // Rastgele odaların bağlantısı yoktur; bütün bağlantılar kompleksin içindedir.
+            CellPortal portal = from.Portals[portalIndex];
+            linked = null;
+            return portal.HasLink && TestComplex.TryGetCell(portal.LinkedCellId, out linked);
+        }
+
+        /// <summary>Hücreler yerine düz oda listesi (M4a uyarlayıcısı; ek katılar içinde yoktur).</summary>
         public void Query(int worldSeed, Aabb bounds, List<PrismRoom> output)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));
 
-            // Odalar makro hücresinden taşmadığı için yalnızca bölgenin değdiği hücrelere bakmak yeter.
             output.Clear();
+            for (int i = 0; i < TestComplex.Cells.Count; i++)
+            {
+                PrismRoom room = TestComplex.Cells[i].Rooms[0];
+                if (room.Bounds.TouchesRegion(bounds)) output.Add(room);
+            }
+
+            AddRandomRooms(worldSeed, bounds, output);
+        }
+
+        private StructureCell GetCell(in PrismRoom room)
+        {
+            if (cache.TryGetValue(room.Id, out StructureCell cell)) return cell;
+
+            if (cache.Count >= MaxCachedCells) cache.Clear();
+            cell = StructureCell.FromRoom(room);
+            cache.Add(room.Id, cell);
+            return cell;
+        }
+
+        private static void AddRandomRooms(int worldSeed, Aabb bounds, List<PrismRoom> output)
+        {
+            // Odalar makro hücresinden taşmadığı için yalnızca bölgenin değdiği hücrelere bakmak yeter.
             int minX = CellOf(bounds.Min.X);
             int maxX = CellOf(bounds.Max.X);
             int minZ = CellOf(bounds.Min.Z);
@@ -77,7 +132,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
                     for (int slot = 0; slot < count; slot++)
                     {
                         PrismRoom room = GetRoom(worldSeed, x, z, slot);
-                        if (room.Bounds.TouchesRegion(bounds)) output.Add(room);
+                        if (room.Bounds.TouchesRegion(bounds) && !TestComplex.Excludes(room)) output.Add(room);
                     }
                 }
             }
@@ -87,17 +142,16 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public static int CellOf(double meters) =>
             checked((int)Math.Floor((meters + MacroCellMeters / 2) / MacroCellMeters));
 
+        /// <summary>Makro hücrenin rastgele oda sayısı (dışlama bölgesine bakılmadan).</summary>
         public static int GetRoomCount(int worldSeed, int cellX, int cellZ)
         {
-            if (cellX == 0 && cellZ == 0) return 1;
+            if (cellX == 0 && cellZ == 0) return 0;
             return Pick(WorldHash.Hash(worldSeed, cellX, cellZ, HashChannel.PlaceholderRoomCount), MaxRoomsPerCell + 1);
         }
 
         /// <param name="slot">[0, GetRoomCount) aralığında.</param>
         public static PrismRoom GetRoom(int worldSeed, int cellX, int cellZ, int slot)
         {
-            if (cellX == 0 && cellZ == 0) return SpawnRoom;
-
             ulong cellHash = WorldHash.Hash(worldSeed, cellX, cellZ, HashChannel.PlaceholderRoom);
             ulong id = WorldHash.Mix64(unchecked(cellHash + (ulong)slot + 1UL));
             PrismRoom room = CreateShape(id);
@@ -148,7 +202,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             int sides = Range(id, Draw.UsesDefaultSides, 0, 1) == 0
                 ? StructureUnits.DefaultSides
-                : Range(id, Draw.Sides, StructureUnits.MinSides, StructureUnits.MaxSides);
+                : Range(id, Draw.Sides, StructureUnits.MinSides, StructureUnits.MaxRoomSides);
             if (kind < 8)
             {
                 return PrismRoom.CreateRound(

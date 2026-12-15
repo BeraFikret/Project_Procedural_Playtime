@@ -20,6 +20,8 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         /// <returns>Kalan köşe sayısı; yüzün bu bölgede payı yoksa 0.</returns>
         public int Clip(Vec3[] polygon, int count, Aabb region)
         {
+            if (IsOutside(polygon, count, region)) return 0;
+
             // Her düzlem en çok bir köşe ekler.
             if (source.Length < count + 6)
             {
@@ -39,6 +41,28 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             }
 
             return count >= 3 && HasArea(count) ? count : 0;
+        }
+
+        // Ucuz ön eleme: çokgenin tamamı bir düzlemin dışında mı?
+        private static bool IsOutside(Vec3[] polygon, int count, Aabb region)
+        {
+            for (int axis = 0; axis < 3; axis++)
+            {
+                double min = Get(region.Min, axis);
+                double max = Get(region.Max, axis);
+                bool allBelow = true;
+                bool allAbove = true;
+                for (int i = 0; i < count; i++)
+                {
+                    double value = Get(polygon[i], axis);
+                    allBelow &= value < min;
+                    allAbove &= value >= max;
+                }
+
+                if (allBelow || allAbove) return true;
+            }
+
+            return false;
         }
 
         private bool LiesOnPlane(int count, int axis, double plane)

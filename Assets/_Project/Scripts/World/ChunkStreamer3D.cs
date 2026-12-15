@@ -40,7 +40,7 @@ namespace ProjectProceduralPlaytime.World
         private readonly WorldSettings settings = WorldSettings.Default;
 
         // GEÇİCİ kaynak; M4b'de site sistemiyle değişecek.
-        private readonly IStructureSource source = new PlaceholderStructureSource();
+        private readonly PlaceholderStructureSource source = new PlaceholderStructureSource();
 
         private readonly HashSet<Chunk3Coord> loadedCoords = new HashSet<Chunk3Coord>();
         private readonly Dictionary<Chunk3Coord, ChunkView3D> views = new Dictionary<Chunk3Coord, ChunkView3D>();
@@ -213,9 +213,9 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Odanın ortasında ayakta duruş noktası.</summary>
         public static Vector3 StandingPosition(PrismRoom room) => new Vector3(
-            (float)StructureUnits.ToMeters(room.CenterX),
+            (float)room.CenterXMeters,
             (float)room.FloorYMeters + TargetHeightAboveFloor,
-            (float)StructureUnits.ToMeters(room.CenterZ));
+            (float)room.CenterZMeters);
 
         private void OnValidate()
         {

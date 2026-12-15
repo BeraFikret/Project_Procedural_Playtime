@@ -66,11 +66,7 @@ namespace ProjectProceduralPlaytime.Core.Streaming
 
             foreach (Chunk3Coord coord in isLoaded)
             {
-                if (HorizontalDistance(center, coord) > (long)LoadRadius + UnloadMargin ||
-                    VerticalDistance(center, coord) > (long)VerticalRadius + UnloadMargin)
-                {
-                    toUnload.Add(coord);
-                }
+                if (!IsInKeepRange(center, coord)) toUnload.Add(coord);
             }
 
             // HashSet'in gezilme sırası garanti değildir; sıralama sonucu deterministik yapar.
@@ -80,11 +76,46 @@ namespace ProjectProceduralPlaytime.Core.Streaming
             toUnload.Sort(farthestFirst);
         }
 
+        /// <summary>Chunk yükleme sınırı artı histerezis payı içinde mi? Değilse boşaltılır.</summary>
+        public bool IsInKeepRange(Chunk3Coord center, Chunk3Coord coord) =>
+            HorizontalDistance(center, coord) <= (long)LoadRadius + UnloadMargin &&
+            VerticalDistance(center, coord) <= (long)VerticalRadius + UnloadMargin;
+
         // long: uç koordinatlarda taşma olmasın.
         private static long HorizontalDistance(Chunk3Coord a, Chunk3Coord b) =>
             Math.Max(Math.Abs((long)a.X - b.X), Math.Abs((long)a.Z - b.Z));
 
         private static long VerticalDistance(Chunk3Coord a, Chunk3Coord b) => Math.Abs((long)a.Y - b.Y);
+
+        /// <summary>Plan'daki yükleme sırası: halka, uzaklık, Y, Z, X.</summary>
+        internal static int CompareNearestFirst(Chunk3Coord center, Chunk3Coord a, Chunk3Coord b)
+        {
+            int byRing = Ring(center, a).CompareTo(Ring(center, b));
+            return byRing != 0 ? byRing : CompareInRing(center, a, b, 1);
+        }
+
+        private static int CompareInRing(Chunk3Coord center, Chunk3Coord a, Chunk3Coord b, int direction)
+        {
+            int byDistance = SquaredDistance(center, a).CompareTo(SquaredDistance(center, b));
+            if (byDistance != 0) return byDistance * direction;
+
+            int byY = a.Y.CompareTo(b.Y);
+            if (byY != 0) return byY;
+
+            int byZ = a.Z.CompareTo(b.Z);
+            return byZ != 0 ? byZ : a.X.CompareTo(b.X);
+        }
+
+        private static long Ring(Chunk3Coord center, Chunk3Coord coord) =>
+            Math.Max(HorizontalDistance(coord, center), VerticalDistance(coord, center));
+
+        private static double SquaredDistance(Chunk3Coord center, Chunk3Coord coord)
+        {
+            double dx = (double)coord.X - center.X;
+            double dy = (double)coord.Y - center.Y;
+            double dz = (double)coord.Z - center.Z;
+            return dx * dx + dy * dy + dz * dz;
+        }
 
         private sealed class RingComparer : IComparer<Chunk3Coord>
         {
@@ -100,28 +131,8 @@ namespace ProjectProceduralPlaytime.Core.Streaming
 
             public int Compare(Chunk3Coord a, Chunk3Coord b)
             {
-                int byRing = Ring(a).CompareTo(Ring(b));
-                if (byRing != 0) return byRing * direction;
-
-                int byDistance = SquaredDistance(a).CompareTo(SquaredDistance(b));
-                if (byDistance != 0) return byDistance * direction;
-
-                int byY = a.Y.CompareTo(b.Y);
-                if (byY != 0) return byY;
-
-                int byZ = a.Z.CompareTo(b.Z);
-                return byZ != 0 ? byZ : a.X.CompareTo(b.X);
-            }
-
-            private long Ring(Chunk3Coord coord) =>
-                Math.Max(HorizontalDistance(coord, Center), VerticalDistance(coord, Center));
-
-            private double SquaredDistance(Chunk3Coord coord)
-            {
-                double dx = (double)coord.X - Center.X;
-                double dy = (double)coord.Y - Center.Y;
-                double dz = (double)coord.Z - Center.Z;
-                return dx * dx + dy * dy + dz * dz;
+                int byRing = Ring(Center, a).CompareTo(Ring(Center, b));
+                return byRing != 0 ? byRing * direction : CompareInRing(Center, a, b, direction);
             }
         }
     }

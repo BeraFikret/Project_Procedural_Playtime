@@ -47,14 +47,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 normals[i] = new Vec3(edge.Z / length, 0.0, -edge.X / length);
             }
 
-            double centerX = StructureUnits.ToMeters(room.CenterX);
-            double centerZ = StructureUnits.ToMeters(room.CenterZ);
+            double centerX = room.CenterXMeters;
+            double centerZ = room.CenterZMeters;
             for (int i = 0; i < Count; i++)
             {
-                // Gönye köşesi: iki komşu kenarın dış çizgilerinin kesişimi.
-                Vec3 a = normals[Previous(i)];
-                Vec3 b = normals[i];
-                Vec3 offset = (a + b) * (PrismRoom.WallThicknessMeters / (1.0 + Vec3.Dot(a, b)));
+                Vec3 offset = MiterOffset(i, room.WallMeters);
                 outer[i] = Snap(centerX + inner[i].X + offset.X, centerZ + inner[i].Z + offset.Z);
             }
 
@@ -64,6 +61,16 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public int Next(int index) => index + 1 < Count ? index + 1 : 0;
 
         public int Previous(int index) => index > 0 ? index - 1 : Count - 1;
+
+        /// <summary>İç çokgenin, bütün kenarları distance kadar içeri çekilmiş halinin köşesi.</summary>
+        public Vec3 InsetCorner(int corner, double distance)
+        {
+            Vec3 offset = MiterOffset(corner, distance);
+            return Snap(inner[corner].X - offset.X, inner[corner].Z - offset.Z);
+        }
+
+        /// <summary>Dış yüzdeki kenarın ortası; bitişik iki oda burada buluşur.</summary>
+        public Vec3 OuterMiddle(int edge) => (outer[edge] + outer[Next(edge)]) * 0.5;
 
         /// <summary>Kenar boyunca, i. köşeden i+1. köşeye giden birim yön.</summary>
         public Vec3 Along(int edge) => new Vec3(-normals[edge].Z, 0.0, normals[edge].X);
@@ -78,14 +85,27 @@ namespace ProjectProceduralPlaytime.Core.Structures
         }
 
         /// <summary>Nokta iç çokgenin içinde mi (kenar dahil)?</summary>
-        public bool ContainsInner(double x, double z)
+        public bool ContainsInner(double x, double z) => Contains(inner, x, z);
+
+        /// <summary>Nokta dış çokgenin içinde mi (duvar kalınlığı ve kenar dahil)?</summary>
+        public bool ContainsOuter(double x, double z) => Contains(outer, x, z);
+
+        private bool Contains(Vec3[] corners, double x, double z)
         {
             for (int i = 0; i < Count; i++)
             {
-                if ((x - inner[i].X) * normals[i].X + (z - inner[i].Z) * normals[i].Z > 0.0) return false;
+                if ((x - corners[i].X) * normals[i].X + (z - corners[i].Z) * normals[i].Z > 0.0) return false;
             }
 
             return true;
+        }
+
+        // Köşeyi iki komşu kenarın distance kadar kaydırılmış çizgilerinin kesişimine (gönyeye) götürür.
+        private Vec3 MiterOffset(int corner, double distance)
+        {
+            Vec3 a = normals[Previous(corner)];
+            Vec3 b = normals[corner];
+            return (a + b) * (distance / (1.0 + Vec3.Dot(a, b)));
         }
 
         private static void SplitEdge(Vec3 a, Vec3 b, double width, out Vec3 left, out Vec3 right)
@@ -108,7 +128,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             double d = StructureUnits.ToMeters(room.HalfDepth);
             if (room.Shape == RoomShape.Round)
             {
-                double angle = 2.0 * Math.PI * i / room.SideCount;
+                double angle = 2.0 * Math.PI * (room.HalfStep ? i - 0.5 : i) / room.SideCount;
                 return new Vec3(w * Math.Cos(angle), 0.0, w * Math.Sin(angle));
             }
 
