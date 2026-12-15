@@ -1,6 +1,7 @@
 using UnityEngine;
-using UnityEngine.InputSystem.Utilities;
 
+namespace ProjectProceduralPlaytime.Player
+{
 public class CharacterMovement : MonoBehaviour
 {
     [SerializeField] private float movementSpeed; 
@@ -12,6 +13,7 @@ public class CharacterMovement : MonoBehaviour
     [SerializeField] private float maxStamina;
     [SerializeField] private float groundCheckDistance;
     [SerializeField] private float jumpForce;
+    [SerializeField] private float jumpStaminaCost = 10f;
     [SerializeField] private LayerMask groundMask;
     [SerializeField] private Vector3 movementDirection;
 
@@ -46,7 +48,7 @@ public class CharacterMovement : MonoBehaviour
             }
         }
 
-        if (stamina < 0)
+        if (stamina <= 0)
         {
             isSprinting = false;
             currentSpeed = movementSpeed;
@@ -60,7 +62,7 @@ public class CharacterMovement : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.Space))
         {
-            if (isGrounded)
+            if (isGrounded && stamina >= jumpStaminaCost)
             {
                 isJumping = true;
             }
@@ -88,6 +90,7 @@ public class CharacterMovement : MonoBehaviour
     void Jumping ()
     {  
         rb.AddForce(Vector3.up * jumpForce, ForceMode.Impulse);
+        stamina = Mathf.Max(stamina - jumpStaminaCost, 0f);
         isJumping = false;
     }
 
@@ -110,6 +113,7 @@ public class CharacterMovement : MonoBehaviour
                 if (movementDirection.magnitude != 0)
                 {
                     stamina -= staminaDrain * Time.deltaTime;
+                    stamina = Mathf.Clamp(stamina, 0f, maxStamina);
                 }
             }
         }
@@ -117,6 +121,7 @@ public class CharacterMovement : MonoBehaviour
         {
 
             stamina += staminaRegen * Time.deltaTime;
+            stamina = Mathf.Clamp(stamina, 0f, maxStamina);
 
             if (isGrounded)
             {
@@ -131,4 +136,5 @@ public class CharacterMovement : MonoBehaviour
 
     }
 
+}
 }
