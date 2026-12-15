@@ -32,7 +32,28 @@ namespace ProjectProceduralPlaytime.Core.Generation
         /// <summary>Tavan kutusunun kalınlığı (metre).</summary>
         public double CeilingThicknessMeters { get; }
 
-        /// <summary>Bir kat-chunk'ta aşağı iniş rampası olma olasılığı, [0, 1].</summary>
+        /// <summary>Katlar arası rampalar üretilsin mi? Rampa şimdilik yer tutucudur ve kapalıdır.</summary>
+        public bool EnableRamps { get; }
+
+        /// <summary>Farklı tavan yüksekliği olan hacimler üretilsin mi?</summary>
+        public bool EnableVolumes { get; }
+
+        /// <summary>Zemini aynı kat-chunk'ta olabilecek en fazla hacim.</summary>
+        public int MaxVolumesPerChunk { get; }
+
+        /// <summary>Bir hacmin kaplayabileceği en fazla kat (1..3).</summary>
+        public int MaxVolumeLevelSpan { get; }
+
+        /// <summary>Her hacim yerinin dolu olma olasılığı, [0, 1] (çakışma elemesinden önce).</summary>
+        public double VolumeProbability { get; }
+
+        /// <summary>Hacmin bir kenarındaki en az hücre sayısı.</summary>
+        public int MinVolumeSizeCells { get; }
+
+        /// <summary>Hacmin bir kenarındaki en çok hücre sayısı.</summary>
+        public int MaxVolumeSizeCells { get; }
+
+        /// <summary>Bir kat-chunk'ta aşağı iniş rampası olma olasılığı, [0, 1]. EnableRamps açıksa geçerlidir.</summary>
         public double RampProbability { get; }
 
         /// <summary>İki katın zemini arasındaki yükseklik farkı: duvar + aradaki plaka (metre).</summary>
@@ -50,7 +71,14 @@ namespace ProjectProceduralPlaytime.Core.Generation
             double wallThicknessMeters = 0.2,
             double floorThicknessMeters = 0.5,
             double ceilingThicknessMeters = 0.2,
-            double rampProbability = 0.5)
+            double rampProbability = 0.5,
+            bool enableRamps = false,
+            bool enableVolumes = true,
+            int maxVolumesPerChunk = 2,
+            int maxVolumeLevelSpan = VolumeSpec.MaxSupportedLevelSpan,
+            double volumeProbability = 0.5,
+            int minVolumeSizeCells = 2,
+            int maxVolumeSizeCells = 5)
         {
             ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
 
@@ -68,6 +96,29 @@ namespace ProjectProceduralPlaytime.Core.Generation
             if (!(rampProbability >= 0.0 && rampProbability <= 1.0))
             {
                 throw new ArgumentOutOfRangeException(nameof(rampProbability), rampProbability, "0 ile 1 arasında olmalı.");
+            }
+
+            if (!(volumeProbability >= 0.0 && volumeProbability <= 1.0))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(volumeProbability), volumeProbability, "0 ile 1 arasında olmalı.");
+            }
+
+            if (maxVolumesPerChunk < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxVolumesPerChunk), maxVolumesPerChunk, "Negatif olamaz.");
+            }
+
+            if (maxVolumeLevelSpan < 1 || maxVolumeLevelSpan > VolumeSpec.MaxSupportedLevelSpan)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(maxVolumeLevelSpan), maxVolumeLevelSpan, "1 ile 3 arasında olmalı.");
+            }
+
+            if (minVolumeSizeCells < 1 || maxVolumeSizeCells < minVolumeSizeCells)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(minVolumeSizeCells), minVolumeSizeCells, "En az 1 ve en çok maxVolumeSizeCells olmalı.");
             }
 
             if (spawnClearRadiusCells < 0)
@@ -95,6 +146,13 @@ namespace ProjectProceduralPlaytime.Core.Generation
             FloorThicknessMeters = floorThicknessMeters;
             CeilingThicknessMeters = ceilingThicknessMeters;
             RampProbability = rampProbability;
+            EnableRamps = enableRamps;
+            EnableVolumes = enableVolumes;
+            MaxVolumesPerChunk = maxVolumesPerChunk;
+            MaxVolumeLevelSpan = maxVolumeLevelSpan;
+            VolumeProbability = volumeProbability;
+            MinVolumeSizeCells = minVolumeSizeCells;
+            MaxVolumeSizeCells = maxVolumeSizeCells;
         }
 
         private static void ThrowIfNotPositiveFinite(double value, string paramName)

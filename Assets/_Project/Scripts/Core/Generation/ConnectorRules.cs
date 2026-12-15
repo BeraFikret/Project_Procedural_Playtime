@@ -35,6 +35,7 @@ namespace ProjectProceduralPlaytime.Core.Generation
         public static bool TryGetDownRamp(WorldSettings settings, int worldSeed, LevelChunkCoord coord, out Ramp ramp)
         {
             if (!TryGetCandidate(settings, worldSeed, coord, out ramp)) return false;
+            if (TouchesVolume(settings, worldSeed, ramp)) return false; // Çakışmada hacim kazanır.
 
             if (coord.Level == 0)
             {
@@ -54,6 +55,8 @@ namespace ProjectProceduralPlaytime.Core.Generation
             if (settings == null) throw new ArgumentNullException(nameof(settings));
 
             ramp = default;
+            if (!settings.EnableRamps) return false;
+
             int size = settings.ChunkSizeInCells;
             int inner = size - 2 * EdgeMarginCells;
             if (inner < Ramp.LengthInCells) return false; // Rampa sığmıyor.
@@ -120,6 +123,28 @@ namespace ProjectProceduralPlaytime.Core.Generation
             }
 
             return found;
+        }
+
+        // Şerit, giriş hücresi ve iniş alanı; iki katta da hacimlerin en az 1 hücre uzağında olmalı.
+        private static bool TouchesVolume(WorldSettings settings, int worldSeed, Ramp ramp)
+        {
+            if (!settings.EnableVolumes) return false;
+
+            for (int along = -2; along <= Ramp.LengthInCells + 1; along++)
+            {
+                CellCoord middle = ramp.CellAlong(along);
+                for (int across = -2; across <= 2; across++)
+                {
+                    var cell = new CellCoord(middle.X + ramp.StepY * across, middle.Y + ramp.StepX * across);
+                    if (VolumeRules.TryGetVolumeAt(settings, worldSeed, ramp.UpperLevel, cell, out _) ||
+                        VolumeRules.TryGetVolumeAt(settings, worldSeed, ramp.UpperLevel + 1, cell, out _))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         // Alttaki şeridin hücreleri ya da kenar komşuları, üstteki rampanın hücrelerine denk geliyor mu?

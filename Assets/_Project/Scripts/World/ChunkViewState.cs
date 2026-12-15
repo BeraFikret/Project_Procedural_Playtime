@@ -3,13 +3,13 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Bir chunk'ın sahnedeki durumu.</summary>
     public enum ChunkViewState
     {
-        /// <summary>Objeleri satır satır yerleştiriliyor.</summary>
+        /// <summary>Mesh'leri ve collider'ları adım adım hazırlanıyor.</summary>
         Building,
 
-        /// <summary>Bütün objeleri sahnede.</summary>
+        /// <summary>Tamamen kurulu.</summary>
         Ready,
 
-        /// <summary>Objeleri parça parça havuza dönüyor.</summary>
+        /// <summary>Collider'ları parça parça kapatılıyor; bitince havuza döner.</summary>
         Releasing,
     }
 }

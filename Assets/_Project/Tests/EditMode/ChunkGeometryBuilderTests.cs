@@ -17,7 +17,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         private const double Half = 0.1;          // Yarım duvar kalınlığı.
         private const double Side = Size * Cell;
         private const double Epsilon = 1e-4;      // Mesh float olduğu için.
-        private static readonly WorldSettings Settings = WorldSettings.Default;
+        private static readonly WorldSettings Settings = new WorldSettings(enableRamps: true, enableVolumes: false);
 
         private readonly ChunkGeometryBuilder builder = new ChunkGeometryBuilder(Settings, Seed);
 

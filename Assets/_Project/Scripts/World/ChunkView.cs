@@ -1,111 +1,310 @@
 using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Coordinates;
-using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Bir chunk'ın sahnedeki karşılığı: kökü, zemini, tavanı ve duvarları. Küçük adımlarla kurulur ve
-    /// sökülür; adımların ne zaman atılacağına ChunkStreamer karar verir.
+    /// Bir kat-chunk'ın sahnedeki karşılığı: duvar mesh'i, plaka mesh'i, rampa ve collider'lar.
+    /// Objeleri, mesh'leri ve collider'ları bir kez yaratılır, sonra hep yeniden kullanılır.
+    /// Küçük adımlarla kurulur ve sökülür; ne zaman adım atılacağına ChunkStreamer karar verir.
     /// </summary>
     public sealed class ChunkView
     {
-        // Bir sökme adımında havuza dönecek duvar sayısı.
-        private const int WallsPerReleaseStep = 32;
+        /// <summary>Bir görünümün toplam GameObject sayısı: kök (duvarlar), plaka, rampa.</summary>
+        public const int GameObjectsPerView = 3;
 
-        private readonly List<GameObject> walls = new List<GameObject>();
-        private GameObject root;
-        private GameObject floor;
-        private GameObject ceiling;
+        /// <summary>Bir görünümün mesh sayısı: duvar ve plaka.</summary>
+        public const int MeshesPerView = 2;
 
-        public ChunkCoord Coord { get; private set; }
-        public ChunkData Data { get; private set; }
-        public ChunkViewState State { get; private set; }
+        private const MeshUpdateFlags UploadFlags =
+            MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds |
+            MeshUpdateFlags.DontResetBoneBounds;
 
-        /// <summary>Duvarları yerleştirilmiş hücre satırı sayısı (kurulum ilerlemesi).</summary>
-        public int BuiltRowCount { get; private set; }
-
-        /// <summary>Şu an sahnede olan duvarlar.</summary>
-        public IReadOnlyList<GameObject> Walls => walls;
-
-        /// <summary>İlk adım: zemin ve tavanı koyar. Duvarlar BuildNextRow ile gelir.</summary>
-        internal void Begin(WorldSettings settings, ChunkData data, ChunkObjectPools pools)
+        // Core'daki MeshVertex'in alanlarıyla aynı sırada olmalı.
+        private static readonly VertexAttributeDescriptor[] VertexLayout =
         {
-            Coord = data.Coord;
-            Data = data;
-            State = ChunkViewState.Building;
-            BuiltRowCount = 0;
+            new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
+            new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
+            new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
+        };
 
-            SurfaceBox floorBox = ChunkSurfaces.Floor(settings, data.Coord);
-            SurfaceBox ceilingBox = ChunkSurfaces.Ceiling(settings, data.Coord);
+        private readonly ChunkViewPool pool;
+        private readonly GameObject root;
+        private readonly GameObject plate;
+        private readonly MeshCollider wallCollider;
+        private readonly BoxCollider rampCollider;
+        private readonly Mesh wallMesh;
+        private readonly Mesh plateMesh;
 
-            root = pools.Roots.Get(pools.ChunkRoot, Vector3.zero, Vector3.one);
-            floor = pools.Floors.Get(root.transform, CenterOf(floorBox), SizeOf(floorBox));
-            ceiling = pools.Ceilings.Get(root.transform, CenterOf(ceilingBox), SizeOf(ceilingBox));
+        // Listeler yalnızca büyür; ilk N tanesi (ActivePlateColliderCount vb.) açıktır.
+        private readonly List<BoxCollider> plateColliders = new List<BoxCollider>();
+        private readonly List<BoxCollider> ceilingColliders = new List<BoxCollider>();
+
+        private ChunkGeometry geometry;
+        private BuildStage stage;
+
+        private enum BuildStage
+        {
+            WallMesh,
+            PlateMesh,
+            PlateColliders,
+            WallBake,
+            WallCollider,
+            Done,
         }
 
-        /// <summary>Bir hücre satırının duvarlarını koyar; son satırda chunk Ready olur.</summary>
-        internal void BuildNextRow(WorldSettings settings, ChunkObjectPools pools)
-        {
-            CellCoord origin = WorldMath.ChunkOriginCell(Coord, Data.SizeInCells);
-            int localY = BuiltRowCount;
+        public LevelChunkCoord Coord { get; private set; }
+        public ChunkViewState State { get; private set; }
 
-            for (int localX = 0; localX < Data.SizeInCells; localX++)
+        public int ActivePlateColliderCount { get; private set; }
+
+        /// <summary>Hacim tavanları ve kat 0'da üst tavan.</summary>
+        public int ActiveCeilingColliderCount { get; private set; }
+
+        /// <summary>Bu chunk'tan aşağı inen bir rampa var mı?</summary>
+        public bool HasRamp => rampCollider.enabled;
+
+        /// <summary>Bütün duvarların tek collider'ı; WallMesh'i kullanır.</summary>
+        public MeshCollider WallCollider => wallCollider;
+
+        /// <summary>İlk ActivePlateColliderCount tanesi kullanımdadır.</summary>
+        public IReadOnlyList<BoxCollider> PlateColliders => plateColliders;
+
+        /// <summary>İlk ActiveCeilingColliderCount tanesi kullanımdadır.</summary>
+        public IReadOnlyList<BoxCollider> CeilingColliders => ceilingColliders;
+
+        public Mesh WallMesh => wallMesh;
+        public Mesh PlateMesh => plateMesh;
+
+        internal ChunkView(
+            ChunkViewPool pool, Transform parent,
+            Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Material topCeilingMaterial,
+            int groundLayer)
+        {
+            this.pool = pool;
+
+            root = new GameObject("Chunk");
+            root.SetActive(false);
+            root.transform.SetParent(parent, false);
+            wallMesh = CreateMesh(root, "ChunkWalls", ShadowCastingMode.Off, wallMaterial);
+            wallCollider = root.AddComponent<MeshCollider>();
+            wallCollider.enabled = false;
+            pool.OnColliderCreated();
+
+            // Zemin ve rampa "Ground" layer'ında olmalı; layer GameObject başına tek olduğu için ayrı obje.
+            plate = new GameObject("Plate") { layer = groundLayer };
+            plate.transform.SetParent(root.transform, false);
+
+            // Tavan yalnızca aşağı bakan yüzdür; güneşi kesmesi için gölgeye iki yüzü de girmeli.
+            plateMesh = CreateMesh(
+                plate, "ChunkPlates", ShadowCastingMode.TwoSided, floorMaterial, ceilingMaterial, topCeilingMaterial);
+
+            // BoxCollider objesiyle birlikte döner; eğik kutu bu yüzden kendi objesini ister.
+            var ramp = new GameObject("Ramp") { layer = groundLayer };
+            ramp.transform.SetParent(root.transform, false);
+            rampCollider = ramp.AddComponent<BoxCollider>();
+            rampCollider.enabled = false;
+            pool.OnColliderCreated();
+        }
+
+        /// <summary>Kurulumu başlatır. geometry, kurulum bitene kadar değişmemelidir.</summary>
+        internal void Begin(LevelChunkCoord coord, Vector3 position, ChunkGeometry geometry)
+        {
+            Coord = coord;
+            State = ChunkViewState.Building;
+            stage = BuildStage.WallMesh;
+            this.geometry = geometry;
+            root.transform.localPosition = position;
+            root.SetActive(true);
+        }
+
+        /// <summary>Kurulumun bir adımını yapar; son adımda chunk Ready olur.</summary>
+        internal void BuildStep()
+        {
+            switch (stage)
             {
-                var cell = new CellCoord(origin.X + localX, origin.Y + localY);
-                if (Data.HasNorthWall(localX, localY)) AddWall(settings, pools, cell, WallAxis.North);
-                if (Data.HasEastWall(localX, localY)) AddWall(settings, pools, cell, WallAxis.East);
+                case BuildStage.WallMesh:
+                    UploadWalls();
+                    stage = BuildStage.PlateMesh;
+                    break;
+                case BuildStage.PlateMesh:
+                    UploadPlates();
+                    stage = BuildStage.PlateColliders;
+                    break;
+                case BuildStage.PlateColliders:
+                    EnableBoxColliders();
+                    stage = geometry.Walls.IndexCount > 0 ? BuildStage.WallBake : BuildStage.Done;
+                    break;
+                case BuildStage.WallBake:
+                    // Fizik verisi ayrı adımda hazırlanır; sonraki adımda mesh'i atamak neredeyse bedavadır.
+                    Physics.BakeMesh(wallMesh.GetEntityId(), false);
+                    stage = BuildStage.WallCollider;
+                    break;
+                case BuildStage.WallCollider:
+                    // Yeniden atama, değişen mesh'i fizik motoruna tanıtır. Önce null yapma: aynı mesh'i null'dan
+                    // sonra geri atamak Unity 6.6'da her ikinci seferde boşa gidiyor ve duvarlar geçirgen kalıyor.
+                    wallCollider.sharedMesh = wallMesh;
+                    wallCollider.enabled = true;
+                    pool.OnColliderEnabled();
+                    stage = BuildStage.Done;
+                    break;
             }
 
-            BuiltRowCount++;
-            if (BuiltRowCount == Data.SizeInCells) State = ChunkViewState.Ready;
+            if (stage != BuildStage.Done) return;
+            geometry = null;
+            State = ChunkViewState.Ready;
         }
 
         /// <summary>Sökmeyi başlatır. Yarım kalmış kurulumda da çağrılabilir.</summary>
         internal void BeginRelease()
         {
+            geometry = null;
             State = ChunkViewState.Releasing;
         }
 
-        /// <summary>Bir grup objeyi havuza döndürür.</summary>
-        /// <returns>Chunk tamamen söküldüyse true.</returns>
-        internal bool ReleaseStep(ChunkObjectPools pools)
+        /// <summary>Collider'ları kapatır, mesh'leri boşaltır ve objeyi kapatır.</summary>
+        internal void Release()
         {
-            int keepCount = Mathf.Max(0, walls.Count - WallsPerReleaseStep);
-            for (int i = walls.Count - 1; i >= keepCount; i--)
+            if (wallCollider.enabled) Disable(wallCollider);
+            while (ActivePlateColliderCount > 0) Disable(plateColliders[--ActivePlateColliderCount]);
+            while (ActiveCeilingColliderCount > 0) Disable(ceilingColliders[--ActiveCeilingColliderCount]);
+            if (rampCollider.enabled) Disable(rampCollider);
+
+            wallMesh.Clear();
+            plateMesh.Clear();
+            root.SetActive(false);
+        }
+
+        /// <summary>Mesh'ler GameObject ile birlikte silinmez; elle yok edilmelidir.</summary>
+        internal void Destroy()
+        {
+            Object.Destroy(wallMesh);
+            Object.Destroy(plateMesh);
+            if (root != null) Object.Destroy(root);
+        }
+
+        private void EnableBoxColliders()
+        {
+            for (int i = 0; i < geometry.PlateBoxes.Count; i++)
             {
-                pools.Walls.Release(walls[i]);
-                walls.RemoveAt(i);
+                Enable(GetOrAdd(plateColliders, i, plate), geometry.PlateBoxes[i]);
+                ActivePlateColliderCount++;
             }
 
-            if (walls.Count > 0) return false;
+            // Tavanlar "Ground" sayılmaz; duvarlarla aynı (Default) objede durur.
+            for (int i = 0; i < geometry.VolumeCeilingBoxes.Count; i++) EnableCeiling(geometry.VolumeCeilingBoxes[i]);
+            if (geometry.TopCeilingBox.HasValue) EnableCeiling(geometry.TopCeilingBox.Value);
 
-            pools.Floors.Release(floor);
-            pools.Ceilings.Release(ceiling);
-            pools.Roots.Release(root);
-            floor = null;
-            ceiling = null;
-            root = null;
-            Data = null;
-            return true;
+            if (geometry.Ramp.HasValue)
+            {
+                RampBox ramp = geometry.Ramp.Value;
+                rampCollider.transform.localPosition = ToVector3(ramp.Center);
+                rampCollider.transform.localRotation =
+                    Quaternion.Euler((float)ramp.PitchDegrees, (float)ramp.YawDegrees, 0f);
+                rampCollider.size = ToVector3(ramp.Size);
+                rampCollider.enabled = true;
+                pool.OnColliderEnabled();
+            }
         }
 
-        private void AddWall(WorldSettings settings, ChunkObjectPools pools, CellCoord cell, WallAxis axis)
+        private void EnableCeiling(SurfaceBox box)
         {
-            WallPlacement wall = WallGeometry.ForEdge(settings, cell, axis);
-
-            // Core double kullanır; yerleşimin float'a dönüşümü yalnızca bu dosyada yapılır.
-            var center = new Vector3((float)wall.CenterX, (float)wall.CenterY, (float)wall.CenterZ);
-            var size = new Vector3((float)wall.SizeX, (float)wall.SizeY, (float)wall.SizeZ);
-            walls.Add(pools.Walls.Get(root.transform, center, size));
+            Enable(GetOrAdd(ceilingColliders, ActiveCeilingColliderCount, root), box);
+            ActiveCeilingColliderCount++;
         }
 
-        private static Vector3 CenterOf(SurfaceBox box) =>
-            new Vector3((float)box.CenterX, (float)box.CenterY, (float)box.CenterZ);
+        private BoxCollider GetOrAdd(List<BoxCollider> colliders, int index, GameObject owner)
+        {
+            if (index == colliders.Count) colliders.Add(AddCollider(owner));
+            return colliders[index];
+        }
 
-        private static Vector3 SizeOf(SurfaceBox box) =>
-            new Vector3((float)box.SizeX, (float)box.SizeY, (float)box.SizeZ);
+        private BoxCollider AddCollider(GameObject owner)
+        {
+            var added = owner.AddComponent<BoxCollider>();
+            added.enabled = false;
+            pool.OnColliderCreated();
+            return added;
+        }
+
+        private void Enable(BoxCollider target, SurfaceBox box)
+        {
+            // Core double kullanır; float'a dönüşüm yalnızca burada, sahneye koyarken yapılır.
+            target.center = new Vector3((float)box.CenterX, (float)box.CenterY, (float)box.CenterZ);
+            target.size = new Vector3((float)box.SizeX, (float)box.SizeY, (float)box.SizeZ);
+
+            // En son açılır; fizik dünyasına doğrudan doğru yer ve boyutla girer.
+            target.enabled = true;
+            pool.OnColliderEnabled();
+        }
+
+        private void Disable(Collider target)
+        {
+            target.enabled = false;
+            pool.OnColliderDisabled();
+        }
+
+        private static Mesh CreateMesh(
+            GameObject owner, string name, ShadowCastingMode shadows, params Material[] materials)
+        {
+            var mesh = new Mesh { name = name, hideFlags = HideFlags.DontSave };
+            owner.AddComponent<MeshFilter>().sharedMesh = mesh;
+
+            var renderer = owner.AddComponent<MeshRenderer>();
+            renderer.sharedMaterials = materials;
+            renderer.shadowCastingMode = shadows;
+            renderer.receiveShadows = true;
+            return mesh;
+        }
+
+        private void UploadWalls()
+        {
+            UploadBuffers(wallMesh, geometry.Walls, 1);
+            SetSubMesh(wallMesh, 0, 0, geometry.Walls.IndexCount, geometry.Walls.VertexCount);
+        }
+
+        // Üç materyal: zemin, ışıyan alt kat tavanı, ışımayan en üst tavan. Boş parça çizilmez.
+        private void UploadPlates()
+        {
+            int floorEnd = geometry.PlateFloorIndexCount;
+            int topStart = geometry.PlateTopCeilingIndexStart;
+            int vertexCount = geometry.Plates.VertexCount;
+            UploadBuffers(plateMesh, geometry.Plates, 3);
+            SetSubMesh(plateMesh, 0, 0, floorEnd, vertexCount);
+            SetSubMesh(plateMesh, 1, floorEnd, topStart - floorEnd, vertexCount);
+            SetSubMesh(plateMesh, 2, topStart, geometry.Plates.IndexCount - topStart, vertexCount);
+        }
+
+        private void UploadBuffers(Mesh mesh, MeshBuffer buffer, int subMeshCount)
+        {
+            mesh.Clear();
+            mesh.SetVertexBufferParams(buffer.VertexCount, VertexLayout);
+            mesh.SetVertexBufferData(buffer.Vertices, 0, 0, buffer.VertexCount, 0, UploadFlags);
+            mesh.SetIndexBufferParams(buffer.IndexCount, IndexFormat.UInt32);
+            mesh.SetIndexBufferData(buffer.Indices, 0, 0, buffer.IndexCount, UploadFlags);
+
+            mesh.subMeshCount = subMeshCount;
+
+            // Sınırları köşelerden hesaplatmak yerine chunk'ın bilinen kutusu verilir.
+            mesh.bounds = pool.MeshBounds;
+        }
+
+        private void SetSubMesh(Mesh mesh, int index, int indexStart, int indexCount, int vertexCount)
+        {
+            mesh.SetSubMesh(
+                index,
+                new SubMeshDescriptor(indexStart, indexCount)
+                {
+                    bounds = pool.MeshBounds,
+                    firstVertex = 0,
+                    vertexCount = vertexCount,
+                },
+                UploadFlags);
+        }
+
+        private static Vector3 ToVector3(Vec3 value) => new Vector3((float)value.X, (float)value.Y, (float)value.Z);
     }
 }

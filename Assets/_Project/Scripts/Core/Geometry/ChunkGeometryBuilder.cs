@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 
@@ -28,7 +29,18 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         private readonly int stride;
         private readonly bool[] northWalls;
         private readonly bool[] eastWalls;
-        private readonly bool[] coveredCells;
+
+        // Zemin ve tavan yüzü çizilmeyecek hücreler (rampa delikleri ve hacimler).
+        private readonly bool[] floorHoles;
+        private readonly bool[] ceilingHoles;
+        private readonly List<VolumeSpec> volumes = new List<VolumeSpec>(8);
+
+        // Plaka kutuları için: deliklerin dikdörtgenleri, kenar çizgileri ve dolan gözler.
+        private readonly List<(double MinX, double MinZ, double MaxX, double MaxZ)> holes =
+            new List<(double MinX, double MinZ, double MaxX, double MaxZ)>(8);
+        private readonly List<double> linesX = new List<double>(16);
+        private readonly List<double> linesZ = new List<double>(16);
+        private readonly List<bool> covered = new List<bool>(256);
 
         // Yalnızca Build süresince geçerli olan değerler.
         private ChunkGeometry output;
@@ -47,7 +59,8 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             stride = size + 2;
             northWalls = new bool[stride * stride];
             eastWalls = new bool[stride * stride];
-            coveredCells = new bool[size * size];
+            floorHoles = new bool[size * size];
+            ceilingHoles = new bool[size * size];
         }
 
         /// <summary>geometry'yi temizleyip bu kat-chunk'ın geometrisiyle doldurur.</summary>
@@ -63,6 +76,8 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             worldY = LevelMath.FloorYOfLevel(settings, level);
             worldZ = originCell.Y * cellSize;
 
+            VolumeRules.CollectVolumes(settings, worldSeed, new LevelChunkCoord(level, data.Coord), volumes);
+            FillHoleGrids(level, connectors);
             FillWallGrid(data, level);
             for (int line = 0; line <= size; line++)
             {
@@ -78,15 +93,35 @@ namespace ProjectProceduralPlaytime.Core.Geometry
                 AddWallRunBoxes(WallAxis.East, line);
             }
 
-            AddCellQuads(connectors.Down, 0.0, 1.0);
+            AddCellQuads(floorHoles, 0.0, 1.0);
             if (connectors.Down.HasValue) AddRamp(connectors.Down.Value);
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                if (volumes[i].FloorLevel == level) AddVolumeFascia(volumes[i]);
+                else AddVolumeHoleRim(volumes[i], level);
+            }
+
             output.PlateFloorIndexCount = output.Plates.IndexCount;
 
             // Her kat kendi tavanının alt yüzünü çizer. Üst katın plakasına bırakılsaydı, üst katta daha
             // küçük yarıçap yüklendiği için uzaktaki tavan görünmezdi.
-            AddCellQuads(connectors.FromAbove, settings.WallHeightMeters, -1.0);
+            if (level > 0) AddCellQuads(ceilingHoles, settings.WallHeightMeters, -1.0);
             if (connectors.Down.HasValue) AddHoleLip(connectors.Down.Value);
-            AddPlateBoxes(connectors.Down);
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                if (volumes[i].FloorLevel != level) AddRimStrips(volumes[i], -settings.FloorThicknessMeters, -1.0);
+                else if (volumes[i].TopLevel > 0) AddVolumeCeiling(volumes[i]);
+            }
+
+            // En üst katın tavanı (kat 0'a uzanan hacimlerinki dahil) ayrı materyalle çizilir.
+            output.PlateTopCeilingIndexStart = output.Plates.IndexCount;
+            if (level == 0) AddCellQuads(ceilingHoles, settings.WallHeightMeters, -1.0);
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                if (volumes[i].FloorLevel == level && volumes[i].TopLevel == 0) AddVolumeCeiling(volumes[i]);
+            }
+
+            AddPlateBoxes(level, connectors);
 
             if (level == 0)
             {
@@ -97,6 +132,30 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             }
 
             output = null;
+        }
+
+        private void FillHoleGrids(int level, ChunkConnectors connectors)
+        {
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    var cell = new CellCoord(originCell.X + x, originCell.Y + y);
+                    bool floorHole = connectors.Down.HasValue && connectors.Down.Value.ContainsCell(cell);
+                    bool ceilingHole = connectors.FromAbove.HasValue && connectors.FromAbove.Value.ContainsCell(cell);
+                    for (int i = 0; i < volumes.Count; i++)
+                    {
+                        if (!volumes[i].ContainsCell(cell)) continue;
+
+                        // Hacmin zemini normaldir; üstte kapladığı katlarda plaka yoktur. Tavanı hep kendisi çizer.
+                        ceilingHole = true;
+                        if (volumes[i].FloorLevel != level) floorHole = true;
+                    }
+
+                    floorHoles[y * size + x] = floorHole;
+                    ceilingHoles[y * size + x] = ceilingHole;
+                }
+            }
         }
 
         private void FillWallGrid(ChunkData data, int level)
@@ -218,26 +277,118 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         }
 
         // Delik dışındaki her hücre için bir yatay yüz.
-        private void AddCellQuads(Ramp? hole, double height, double normalY)
+        private void AddCellQuads(bool[] holeCells, double height, double normalY)
         {
             for (int y = 0; y < size; y++)
             {
                 for (int x = 0; x < size; x++)
                 {
-                    if (IsHole(hole, x, y)) continue;
-
-                    double localX = x * cellSize;
-                    double localZ = y * cellSize;
-                    output.Plates.AddQuad(
-                        new Vec3(localX, height, localZ),
-                        new Vec3(cellSize, 0.0, 0.0), new Vec3(0.0, 0.0, cellSize), new Vec3(0.0, normalY, 0.0),
-                        worldX + localX, worldZ + localZ, worldX + localX + cellSize, worldZ + localZ + cellSize);
+                    if (holeCells[y * size + x]) continue;
+                    AddHorizontalQuad(x * cellSize, y * cellSize, cellSize, cellSize, height, normalY);
                 }
             }
         }
 
-        private bool IsHole(Ramp? ramp, int x, int y) =>
-            ramp.HasValue && ramp.Value.ContainsCell(new CellCoord(originCell.X + x, originCell.Y + y));
+        private void AddHorizontalQuad(double x, double z, double sizeX, double sizeZ, double height, double normalY)
+        {
+            output.Plates.AddQuad(
+                new Vec3(x, height, z),
+                new Vec3(sizeX, 0.0, 0.0), new Vec3(0.0, 0.0, sizeZ), new Vec3(0.0, normalY, 0.0),
+                worldX + x, worldZ + z, worldX + x + sizeX, worldZ + z + sizeZ);
+        }
+
+        private void GetVolumeRect(VolumeSpec volume, out double x, out double z, out double width, out double depth)
+        {
+            x = (volume.MinCell.X - originCell.X) * cellSize;
+            z = (volume.MinCell.Y - originCell.Y) * cellSize;
+            width = volume.SizeX * cellSize;
+            depth = volume.SizeY * cellSize;
+        }
+
+        // Hacmin kendi tavanı: hücre başına yüzey ve tek çarpışma kutusu.
+        private void AddVolumeCeiling(VolumeSpec volume)
+        {
+            GetVolumeRect(volume, out double x, out double z, out double width, out double depth);
+            double height = volume.ClearHeightMeters;
+            double thickness = settings.FloorThicknessMeters;
+            for (int cellY = 0; cellY < volume.SizeY; cellY++)
+            {
+                for (int cellX = 0; cellX < volume.SizeX; cellX++)
+                {
+                    AddHorizontalQuad(x + cellX * cellSize, z + cellY * cellSize, cellSize, cellSize, height, -1.0);
+                }
+            }
+
+            output.AddVolumeCeilingBox(new SurfaceBox(
+                x + width * 0.5, height + thickness * 0.5, z + depth * 0.5, width, thickness, depth));
+        }
+
+        // Hacmin tavanı en üst katın tavanından alçaksa, açık sınır kenarlarında plakanın dışa bakan kenarı.
+        private void AddVolumeFascia(VolumeSpec volume)
+        {
+            double opening = volume.TopOpeningMeters(settings);
+            double height = settings.WallHeightMeters - opening;
+            if (height <= 1e-6 || VolumeRules.HasClosedTop(settings, volume)) return; // Hizalı ya da duvarla kapalı.
+
+            int minX = volume.MinCell.X;
+            int minY = volume.MinCell.Y;
+            for (int i = 0; i < volume.SizeX; i++)
+            {
+                AddFasciaIfOpen(volume, new CellCoord(minX + i, minY - 1), WallAxis.North, -1);
+                AddFasciaIfOpen(volume, new CellCoord(minX + i, minY + volume.SizeY - 1), WallAxis.North, 1);
+            }
+
+            for (int i = 0; i < volume.SizeY; i++)
+            {
+                AddFasciaIfOpen(volume, new CellCoord(minX - 1, minY + i), WallAxis.East, -1);
+                AddFasciaIfOpen(volume, new CellCoord(minX + volume.SizeX - 1, minY + i), WallAxis.East, 1);
+            }
+        }
+
+        private void AddFasciaIfOpen(VolumeSpec volume, CellCoord owner, WallAxis axis, int outward)
+        {
+            if (WallRules.HasWall(settings, worldSeed, volume.TopLevel, owner, axis)) return;
+
+            double x = (owner.X - originCell.X) * cellSize;
+            double z = (owner.Y - originCell.Y) * cellSize;
+            double bottom = volume.ClearHeightMeters;
+            double height = settings.WallHeightMeters - volume.TopOpeningMeters(settings);
+            bool alongX = axis == WallAxis.North;
+            double u = alongX ? worldX + x : worldZ + z;
+            output.Plates.AddQuad(
+                alongX ? new Vec3(x, bottom, z + cellSize) : new Vec3(x + cellSize, bottom, z),
+                alongX ? new Vec3(cellSize, 0.0, 0.0) : new Vec3(0.0, 0.0, cellSize),
+                new Vec3(0.0, height, 0.0),
+                alongX ? new Vec3(0.0, 0.0, outward) : new Vec3(outward, 0.0, 0.0),
+                u, worldY + bottom, u + cellSize, worldY + bottom + height);
+        }
+
+        // Kaplanan üst katta zemin deliğinin çevresi. Plaka, sınır çizgisinden yarım duvar kalınlığı içeri
+        // taşar; böylece kenarı, altındaki ve üstündeki duvarların iç yüzüyle aynı hizada kalır.
+        private void AddVolumeHoleRim(VolumeSpec volume, int level)
+        {
+            GetVolumeRect(volume, out double x, out double z, out double width, out double depth);
+            double t = halfThickness;
+            var alongX = new Vec3(1.0, 0.0, 0.0);
+            var alongZ = new Vec3(0.0, 0.0, 1.0);
+
+            // Kapalı sınırda şerit bütünüyle duvarın altındadır; hacmin tavanıyla aynı düzleme de düşebilirdi.
+            if (level != volume.TopLevel || !VolumeRules.HasClosedTop(settings, volume)) AddRimStrips(volume, 0.0, 1.0);
+            AddHoleSide(new Vec3(x + t, 0.0, z + t), alongX, width - 2.0 * t, alongZ);
+            AddHoleSide(new Vec3(x + t, 0.0, z + depth - t), alongX, width - 2.0 * t, alongZ * -1.0);
+            AddHoleSide(new Vec3(x + t, 0.0, z + t), alongZ, depth - 2.0 * t, alongX);
+            AddHoleSide(new Vec3(x + width - t, 0.0, z + t), alongZ, depth - 2.0 * t, alongX * -1.0);
+        }
+
+        private void AddRimStrips(VolumeSpec volume, double height, double normalY)
+        {
+            GetVolumeRect(volume, out double x, out double z, out double width, out double depth);
+            double t = halfThickness;
+            AddHorizontalQuad(x, z, width, t, height, normalY);
+            AddHorizontalQuad(x, z + depth - t, width, t, height, normalY);
+            AddHorizontalQuad(x, z + t, t, depth - 2.0 * t, height, normalY);
+            AddHorizontalQuad(x + width - t, z + t, t, depth - 2.0 * t, height, normalY);
+        }
 
         // Eğik yüzey, çarpışma kutusu ve deliğin yan yüzleri.
         private void AddRamp(Ramp ramp)
@@ -309,44 +460,106 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         private double WorldAlong(Vec3 local, Vec3 direction) =>
             (worldX + local.X) * direction.X + (worldZ + local.Z) * direction.Z;
 
-        // Açgözlü birleştirme: her dikdörtgen önce X, sonra Z boyunca olabildiğince genişler.
-        private void AddPlateBoxes(Ramp? hole)
+        // Plakayı, deliklerin kenarlarından geçen çizgilerle kaba bir ızgaraya böler ve dolu gözleri açgözlü
+        // birleştirir: her dikdörtgen önce X, sonra Z boyunca olabildiğince genişler.
+        private void AddPlateBoxes(int level, ChunkConnectors connectors)
         {
-            double thickness = settings.FloorThicknessMeters;
-            for (int y = 0; y < size; y++)
+            holes.Clear();
+            double side = size * cellSize;
+            if (connectors.Down.HasValue)
             {
-                for (int x = 0; x < size; x++) coveredCells[y * size + x] = IsHole(hole, x, y);
+                GetRampFrame(connectors.Down.Value, out Vec3 topCenter, out Vec3 along, out Vec3 across);
+                Vec3 a = topCenter - across * (cellSize * 0.5);
+                Vec3 b = topCenter + across * (cellSize * 0.5) + along * (Ramp.LengthInCells * cellSize);
+                holes.Add((Math.Min(a.X, b.X), Math.Min(a.Z, b.Z), Math.Max(a.X, b.X), Math.Max(a.Z, b.Z)));
             }
 
-            for (int y = 0; y < size; y++)
+            for (int i = 0; i < volumes.Count; i++)
             {
-                for (int x = 0; x < size; x++)
+                if (volumes[i].FloorLevel == level) continue;
+
+                GetVolumeRect(volumes[i], out double x, out double z, out double width, out double depth);
+                double t = halfThickness;
+                holes.Add((x + t, z + t, x + width - t, z + depth - t));
+            }
+
+            linesX.Clear();
+            linesZ.Clear();
+            AddLines(0.0, 0.0, side, side);
+            for (int i = 0; i < holes.Count; i++) AddLines(holes[i].MinX, holes[i].MinZ, holes[i].MaxX, holes[i].MaxZ);
+
+            int columns = linesX.Count - 1;
+            int rows = linesZ.Count - 1;
+            covered.Clear();
+            for (int y = 0; y < rows; y++)
+            {
+                for (int x = 0; x < columns; x++)
                 {
-                    if (coveredCells[y * size + x]) continue;
+                    covered.Add(IsInHole((linesX[x] + linesX[x + 1]) * 0.5, (linesZ[y] + linesZ[y + 1]) * 0.5));
+                }
+            }
 
-                    int width = 1;
-                    while (x + width < size && !coveredCells[y * size + x + width]) width++;
+            for (int y = 0; y < rows; y++)
+            {
+                for (int x = 0; x < columns; x++)
+                {
+                    if (covered[y * columns + x]) continue;
 
-                    int depth = 1;
-                    while (y + depth < size && IsRowFree(x, y + depth, width)) depth++;
+                    int endX = x + 1;
+                    while (endX < columns && !covered[y * columns + endX]) endX++;
 
-                    for (int row = y; row < y + depth; row++)
+                    int endY = y + 1;
+                    while (endY < rows && IsRowFree(endY * columns + x, endX - x)) endY++;
+
+                    for (int row = y; row < endY; row++)
                     {
-                        for (int i = x; i < x + width; i++) coveredCells[row * size + i] = true;
+                        for (int i = x; i < endX; i++) covered[row * columns + i] = true;
                     }
 
-                    output.AddPlateBox(new SurfaceBox(
-                        (x + width * 0.5) * cellSize, -thickness * 0.5, (y + depth * 0.5) * cellSize,
-                        width * cellSize, thickness, depth * cellSize));
+                    AddPlateBox(linesX[x], linesZ[y], linesX[endX], linesZ[endY]);
                 }
             }
         }
 
-        private bool IsRowFree(int x, int y, int width)
+        private void AddPlateBox(double minX, double minZ, double maxX, double maxZ)
         {
-            for (int i = x; i < x + width; i++)
+            double thickness = settings.FloorThicknessMeters;
+            output.AddPlateBox(new SurfaceBox(
+                (minX + maxX) * 0.5, -thickness * 0.5, (minZ + maxZ) * 0.5, maxX - minX, thickness, maxZ - minZ));
+        }
+
+        private void AddLines(double minX, double minZ, double maxX, double maxZ)
+        {
+            AddLine(linesX, minX);
+            AddLine(linesX, maxX);
+            AddLine(linesZ, minZ);
+            AddLine(linesZ, maxZ);
+        }
+
+        // Sıralı ekler (List.Sort bellek ayırıyor). Aynı hizadaki iki delik tek çizgi sayılır; yoksa sıfır
+        // genişlikte kutu çıkardı.
+        private static void AddLine(List<double> lines, double value)
+        {
+            int index = 0;
+            while (index < lines.Count && lines[index] < value - 1e-6) index++;
+            if (index == lines.Count || lines[index] > value + 1e-6) lines.Insert(index, value);
+        }
+
+        private bool IsInHole(double x, double z)
+        {
+            for (int i = 0; i < holes.Count; i++)
             {
-                if (coveredCells[y * size + i]) return false;
+                if (x > holes[i].MinX && x < holes[i].MaxX && z > holes[i].MinZ && z < holes[i].MaxZ) return true;
+            }
+
+            return false;
+        }
+
+        private bool IsRowFree(int first, int count)
+        {
+            for (int i = first; i < first + count; i++)
+            {
+                if (covered[i]) return false;
             }
 
             return true;

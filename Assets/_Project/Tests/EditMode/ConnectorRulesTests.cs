@@ -11,7 +11,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     {
         private const int Seed = 12345;
         private const int Size = 16;
-        private static readonly WorldSettings Settings = WorldSettings.Default;
+        private static readonly WorldSettings Settings = new WorldSettings(enableRamps: true, enableVolumes: false);
 
         [Test]
         public void AyniGirdi_AyniRampa_FarkliSeedYaDaKat_FarkliRampalar()
@@ -80,7 +80,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [TestCase(1.0, 1680)] // Yalnızca spawn chunk'ı iptal olabilir.
         public void Olasilik_UcDegerler(double probability, int minimum)
         {
-            var settings = new WorldSettings(rampProbability: probability);
+            var settings = new WorldSettings(rampProbability: probability, enableRamps: true, enableVolumes: false);
             int count = 0;
             foreach (ChunkCoord chunk in Chunks())
             {
@@ -225,7 +225,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void RampasizDunya_KatSifirChunklari_EskisiyleBirebirAynidir()
         {
-            var settings = new WorldSettings(rampProbability: 0.0);
+            var settings = new WorldSettings(rampProbability: 0.0, enableRamps: true, enableVolumes: false);
             for (int y = -4; y <= 4; y++)
             {
                 for (int x = -4; x <= 4; x++)
@@ -282,7 +282,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void EnYakinRampa_HicYoksaFalse()
         {
-            var settings = new WorldSettings(rampProbability: 0.0);
+            var settings = new WorldSettings(rampProbability: 0.0, enableRamps: true, enableVolumes: false);
             Assert.IsFalse(ConnectorRules.TryFindNearestDownRamp(settings, Seed, 0, new CellCoord(0, 0), 3, out _));
         }
 

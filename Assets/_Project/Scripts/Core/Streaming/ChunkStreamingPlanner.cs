@@ -26,10 +26,13 @@ namespace ProjectProceduralPlaytime.Core.Streaming
         /// <summary>LoadRadius + UnloadMargin mesafesinden uzaktaki chunk'lar boşaltılır.</summary>
         public int UnloadMargin { get; }
 
-        /// <summary>Bir üst ve bir alt katta yüklenecek yarıçap.</summary>
+        /// <summary>Komşu katlarda yüklenecek yarıçap.</summary>
         public int AdjacentLevelRadius { get; }
 
-        public ChunkStreamingPlanner(int loadRadius, int unloadMargin, int adjacentLevelRadius = 1)
+        /// <summary>Yukarıda ve aşağıda kaç katın "komşu" sayılacağı.</summary>
+        public int LevelReach { get; }
+
+        public ChunkStreamingPlanner(int loadRadius, int unloadMargin, int adjacentLevelRadius = 1, int levelReach = 1)
         {
             if (loadRadius < 1)
             {
@@ -47,7 +50,13 @@ namespace ProjectProceduralPlaytime.Core.Streaming
                     nameof(adjacentLevelRadius), adjacentLevelRadius, "Negatif olamaz.");
             }
 
+            if (levelReach < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(levelReach), levelReach, "Negatif olamaz.");
+            }
+
             LoadRadius = loadRadius;
+            LevelReach = levelReach;
             AdjacentLevelRadius = adjacentLevelRadius;
             UnloadMargin = unloadMargin;
         }
@@ -90,8 +99,8 @@ namespace ProjectProceduralPlaytime.Core.Streaming
         }
 
         /// <summary>
-        /// Çok katlı sürüm: merkezin katında LoadRadius, bir üst ve bir alt katta AdjacentLevelRadius
-        /// yüklenir. UnloadMargin iki yarıçapa da eklenir; iki ve daha uzak katlar hemen boşaltılır.
+        /// Çok katlı sürüm: merkezin katında LoadRadius, LevelReach kadar üst ve alt katta
+        /// AdjacentLevelRadius yüklenir. UnloadMargin iki yarıçapa da eklenir; daha uzak katlar hemen boşaltılır.
         /// Sıra deterministiktir: uzaklık, kat farkı, kat, X, Y.
         /// </summary>
         public void Plan(
@@ -105,7 +114,7 @@ namespace ProjectProceduralPlaytime.Core.Streaming
             toLoad.Clear();
             toUnload.Clear();
 
-            for (int levelOffset = -1; levelOffset <= 1; levelOffset++)
+            for (int levelOffset = -LevelReach; levelOffset <= LevelReach; levelOffset++)
             {
                 int level = center.Level + levelOffset;
                 if (level < 0) continue;
@@ -135,7 +144,7 @@ namespace ProjectProceduralPlaytime.Core.Streaming
         private bool ShouldUnload(LevelChunkCoord center, LevelChunkCoord coord)
         {
             int levelDistance = Math.Abs(coord.Level - center.Level);
-            if (levelDistance > 1) return true;
+            if (levelDistance > LevelReach) return true;
 
             int radius = levelDistance == 0 ? LoadRadius : AdjacentLevelRadius;
             return ChebyshevDistance(center.Chunk, coord.Chunk) > (long)radius + UnloadMargin;

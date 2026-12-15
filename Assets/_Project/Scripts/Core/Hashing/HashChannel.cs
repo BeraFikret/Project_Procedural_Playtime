@@ -15,5 +15,12 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         RampDirection = 3,
         RampAlong = 4,
         RampAcross = 5,
+        VolumeExists = 6,
+        VolumeSizeX = 7,
+        VolumeSizeY = 8,
+        VolumeX = 9,
+        VolumeY = 10,
+        VolumeSpan = 11,
+        VolumeClearHeight = 12,
     }
 }

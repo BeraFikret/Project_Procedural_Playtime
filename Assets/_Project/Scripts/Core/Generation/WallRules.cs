@@ -22,8 +22,8 @@ namespace ProjectProceduralPlaytime.Core.Generation
         }
 
         /// <summary>
-        /// Belirli bir katta, hücrenin sahibi olduğu kenarda duvar var mı? Rampa kuralları her şeyi ezer;
-        /// rampaya değmeyen kenarlar kat 0'da tek katlı dünyayla birebir aynıdır.
+        /// Belirli bir katta, hücrenin sahibi olduğu kenarda duvar var mı? Sıra: hacim, rampa, rastgele kural.
+        /// Hacme ve rampaya değmeyen kenarlar kat 0'da tek katlı dünyayla birebir aynıdır.
         /// </summary>
         public static bool HasWall(WorldSettings settings, int worldSeed, int level, CellCoord cell, WallAxis axis)
         {
@@ -34,21 +34,28 @@ namespace ProjectProceduralPlaytime.Core.Generation
 
             int size = settings.ChunkSizeInCells;
             ChunkCoord chunk = WorldMath.CellToChunk(cell, size);
-            ChunkCoord neighborChunk = WorldMath.CellToChunk(NeighborAcross(cell, axis), size);
+            CellCoord neighbor = NeighborAcross(cell, axis);
+            ChunkCoord neighborChunk = WorldMath.CellToChunk(neighbor, size);
             ChunkConnectors own = ConnectorRules.GetConnectors(settings, worldSeed, new LevelChunkCoord(level, chunk));
             ChunkConnectors other = neighborChunk == chunk
                 ? own
                 : ConnectorRules.GetConnectors(settings, worldSeed, new LevelChunkCoord(level, neighborChunk));
-            return HasWall(settings, worldSeed, level, cell, axis, own, other);
+            VolumeSpec? volume = VolumeRules.TryGetVolumeAt(settings, worldSeed, level, cell, out VolumeSpec a)
+                ? a : (VolumeSpec?)null;
+            VolumeSpec? neighborVolume = VolumeRules.TryGetVolumeAt(settings, worldSeed, level, neighbor, out VolumeSpec b)
+                ? b : (VolumeSpec?)null;
+            return HasWall(settings, worldSeed, level, cell, axis, own, other, volume, neighborVolume);
         }
 
         // own: hücrenin chunk'ının, neighborSide: kenarın öbür yanındaki chunk'ın rampaları.
+        // volume / neighborVolume: kenarın iki yanındaki hücreyi bu katta kaplayan hacimler.
         internal static bool HasWall(
             WorldSettings settings, int worldSeed, int level, CellCoord cell, WallAxis axis,
-            in ChunkConnectors own, in ChunkConnectors neighborSide)
+            in ChunkConnectors own, in ChunkConnectors neighborSide, VolumeSpec? volume, VolumeSpec? neighborVolume)
         {
             CellCoord neighbor = NeighborAcross(cell, axis);
-            if (own.TryGetForcedEdge(cell, neighbor, out bool wall)) return wall;
+            if (VolumeRules.TryGetForcedEdge(settings, level, volume, neighborVolume, out bool wall)) return wall;
+            if (own.TryGetForcedEdge(cell, neighbor, out wall)) return wall;
             if (neighborSide.TryGetForcedEdge(cell, neighbor, out wall)) return wall;
 
             // Spawn yalnızca kat 0'dadır.
@@ -101,7 +108,7 @@ namespace ProjectProceduralPlaytime.Core.Generation
             return WorldHash.ToUnitDouble(WorldHash.Hash(seed, cell.X, cell.Y, channel)) < settings.WallProbability;
         }
 
-        private static CellCoord NeighborAcross(CellCoord cell, WallAxis axis)
+        internal static CellCoord NeighborAcross(CellCoord cell, WallAxis axis)
         {
             switch (axis)
             {
