@@ -43,20 +43,37 @@ Work in small steps. Ask before any large refactor.
 The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** `CharacterMovement` is the only current player script; the old `Character_Controller.cs` has been deleted.
 
 ## Assembly and test plan
-Planned assemblies. The `.asmdef` files **do not exist yet**; they are created in the first generation milestone, not before.
+| Assembly | Status | Contents | References |
+|---|---|---|---|
+| `ProjectProceduralPlaytime.Core` | exists (`Scripts/Core/`) | Pure C#, independent of Unity (`noEngineReferences`): coordinates, hash, ChunkData generation, LRU cache. No MonoBehaviours. | none |
+| `ProjectProceduralPlaytime.Tests.EditMode` | exists (`Tests/EditMode/`) | EditMode tests and their helpers (ASCII map, BFS) | Core |
+| `ProjectProceduralPlaytime.World` | planned | World MonoBehaviours. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
+| `ProjectProceduralPlaytime.Player` | planned | Player code | no project assemblies |
 
-| Assembly | Contents | References |
-|---|---|---|
-| `ProjectProceduralPlaytime.Core` | Pure C#, independent of Unity: hash, coordinate math, ChunkData generation. No MonoBehaviours. | none |
-| `ProjectProceduralPlaytime.World` | World MonoBehaviours. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
-| `ProjectProceduralPlaytime.Player` | Player code | no project assemblies |
-| `ProjectProceduralPlaytime.Tests.EditMode` | EditMode tests | Core |
+Until the World and Player `.asmdef` files exist, that code compiles into the default `Assembly-CSharp`, which sees Core automatically (`autoReferenced`). Reference assemblies by name, not by GUID.
 
-Tests use the Unity Test Framework (EditMode) and must cover:
-- **Determinism:** same seed + coordinate → exactly identical ChunkData.
-- **FloorDiv:** including negative values (required cases are in `DESIGN.md`, section 9).
-- **Hash distribution.**
+Tests use the Unity Test Framework (EditMode). They cover:
+- **Determinism:** same seed + coordinate → exactly identical ChunkData, with and without the cache.
+- **FloorDiv / FloorMod:** including negative values (required cases are in `DESIGN.md`, section 9).
+- **Hash:** golden values, uniqueness and distribution. If a golden value test fails, fix the hash code; never update the expected values, because that changes every existing world.
 - **Chunk borders:** neighbouring chunks agree on the wall decision for their shared edge.
+- **Cache:** eviction order, counters, no allocation on a hit.
+- **Diagnostics:** reachable-cell ratio per seed and an ASCII map, written to the test output.
+
+Never change test thresholds or `WorldSettings` defaults just to make a test pass.
+
+### Running the tests (batchmode)
+The Unity Editor must be closed. In PowerShell, from the project root:
+```powershell
+$unity = "C:\Program Files\Unity\Hub\Editor\6000.6.7f1\Editor\Unity.exe"
+$testArgs = "-batchmode -nographics -projectPath `"$PWD`" -runTests -testPlatform EditMode -testResults `"$env:TEMP\ppp-test-results.xml`" -logFile `"$env:TEMP\ppp-unity.log`""
+$process = Start-Process $unity -ArgumentList $testArgs -PassThru -Wait
+$process.ExitCode
+```
+- Exit code 0 = all passed, 2 = test failures; anything else = it did not run properly (read the log).
+- Do not add `-quit` to a test run; Unity may exit before the tests finish.
+- Compile check only: replace the `-runTests ... -testResults ...` part with `-quit` and search the log for `error CS`.
+- Run `git status` afterwards. Only `.meta` files of newly added files may appear; if anything else changed, ask before committing.
 
 ## Folder layout (target)
 ```
@@ -65,9 +82,12 @@ Assets/_Project/
     Player/
     World/
     Core/
+  Tests/
+    EditMode/
   Prefabs/
   Materials/
   Scenes/
+docs/learning/      (Turkish notes for the user)
 ```
 Create folders only when a file goes into them; no empty folders. Don't move existing assets without asking.
 
