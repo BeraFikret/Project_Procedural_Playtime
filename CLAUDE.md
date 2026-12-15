@@ -40,7 +40,23 @@ The user is a beginner learning C# and Unity. At the end of every task, provide:
 Work in small steps. Ask before any large refactor.
 
 ## Existing player code
-The player (Rigidbody capsule + `Assets/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** (`Assets/Character_Controller.cs` is an older, unused version; also leave it alone.)
+The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** `CharacterMovement` is the only current player script; the old `Character_Controller.cs` has been deleted.
+
+## Assembly and test plan
+Planned assemblies. The `.asmdef` files **do not exist yet**; they are created in the first generation milestone, not before.
+
+| Assembly | Contents | References |
+|---|---|---|
+| `ProjectProceduralPlaytime.Core` | Pure C#, independent of Unity: hash, coordinate math, ChunkData generation. No MonoBehaviours. | none |
+| `ProjectProceduralPlaytime.World` | World MonoBehaviours | Core |
+| `ProjectProceduralPlaytime.Player` | Player code | not decided yet |
+| `ProjectProceduralPlaytime.Tests.EditMode` | EditMode tests | Core |
+
+Tests use the Unity Test Framework (EditMode) and must cover:
+- **Determinism:** same seed + coordinate → exactly identical ChunkData.
+- **FloorDiv:** including negative values (required cases are in `DESIGN.md`, section 9).
+- **Hash distribution.**
+- **Chunk borders:** neighbouring chunks agree on the wall decision for their shared edge.
 
 ## Folder layout (target)
 ```
