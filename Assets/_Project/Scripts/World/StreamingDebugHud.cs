@@ -1,13 +1,15 @@
 using System.Text;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine;
 
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5, en yakın yüksek hacmin içine (rampalar
-    /// açıksa en yakın rampanın başına) ışınlar; yalnızca Editor'de ve Development build'de çalışır.
+    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5 ışınlar: yapı hattında sıradaki odaya, eski
+    /// hatta en yakın yüksek hacme (rampalar açıksa en yakın rampanın başına). F5 yalnızca Editor'de ve
+    /// Development build'de çalışır.
     /// </summary>
     public class StreamingDebugHud : MonoBehaviour
     {
@@ -16,7 +18,10 @@ namespace ProjectProceduralPlaytime.World
 
         private static readonly Rect PanelRect = new Rect(10f, 10f, 540f, 245f);
 
+        [Tooltip("Eski hat (LegacyGrid). Yapı hattında boş bırakılır.")]
         [SerializeField] private ChunkStreamer streamer;
+        [Tooltip("Yapı hattı (Structures). Eski hatta boş bırakılır.")]
+        [SerializeField] private ChunkStreamer3D structureStreamer;
         [SerializeField] private bool visible;
 
         private readonly StringBuilder builder = new StringBuilder(512);
@@ -30,6 +35,14 @@ namespace ProjectProceduralPlaytime.World
         {
             this.streamer = streamer;
         }
+
+        /// <summary>Referansı koddan verir (yapı hattı).</summary>
+        public void Configure(ChunkStreamer3D structureStreamer)
+        {
+            this.structureStreamer = structureStreamer;
+        }
+
+        private bool HasStreamer => streamer != null || structureStreamer != null;
 
         private void Awake()
         {
@@ -53,7 +66,7 @@ namespace ProjectProceduralPlaytime.World
             if (Debug.isDebugBuild && Input.GetKeyDown(KeyCode.F5)) Teleport();
 
             // Metin her karede değil, saniyede ~4 kez yenilenir.
-            if (visible && streamer != null && Time.unscaledTime >= nextTextTime)
+            if (visible && HasStreamer && Time.unscaledTime >= nextTextTime)
             {
                 nextTextTime = Time.unscaledTime + TextUpdateInterval;
                 RebuildText();
@@ -62,6 +75,13 @@ namespace ProjectProceduralPlaytime.World
 
         private void Teleport()
         {
+            if (structureStreamer != null)
+            {
+                if (structureStreamer.TryTeleportToNextRoom(out _)) nextTextTime = 0f;
+                else Debug.Log("StreamingDebugHud: Yakında oda yok; F5 yok sayıldı.", this);
+                return;
+            }
+
             if (streamer == null) return;
 
             bool found = streamer.RampsEnabled
@@ -80,7 +100,7 @@ namespace ProjectProceduralPlaytime.World
 
         private void OnGUI()
         {
-            if (!visible || streamer == null) return;
+            if (!visible || !HasStreamer) return;
 
             if (style == null)
             {
@@ -97,9 +117,58 @@ namespace ProjectProceduralPlaytime.World
 
             builder.Clear();
             builder.Append("FPS: ").Append(Mathf.RoundToInt(fps));
+            if (structureStreamer != null) AppendStructures();
+            else if (!TryAppendLegacy()) return; // Streamer kurulamamış.
+
+            if (Debug.isDebugBuild) builder.Append("\nF5: ışınlan");
+            content.text = builder.ToString();
+        }
+
+        private void AppendStructures()
+        {
+            ChunkStreamer3D s = structureStreamer;
+            Chunk3Coord center = s.TargetChunk;
+            builder.Append("   Chunk: ").Append(center.X).Append(", ").Append(center.Y).Append(", ").Append(center.Z);
+            builder.Append("\nYüklü chunk: ").Append(s.FilledChunkCount).Append(" dolu / ");
+            builder.Append(s.LoadedChunkCount).Append(" toplam");
+            builder.Append("\nKurulan: ").Append(s.BuildingChunkCount);
+            builder.Append("   Kuyruk: ").Append(s.QueuedChunkCount);
+            builder.Append("   Sökülen: ").Append(s.ReleasingChunkCount);
+            builder.Append("\nGameObject: ").Append(s.GameObjectCount);
+            builder.Append("   Mesh: ").Append(s.CountActiveMeshes());
+            builder.Append("   Collider: ").Append(s.CountActiveColliders());
+            builder.Append("\nHavuz (chunk)  Created: ").Append(s.ViewsCreated);
+            builder.Append("   Reused: ").Append(s.ViewsReused);
+            builder.Append("\nKurulum: ").Append(s.LastBuildMs.ToString("F2")).Append(" ms");
+            double bakeMs = s.BakedChunkCount > 0 ? s.TotalBakeMs / s.BakedChunkCount : 0.0;
+            builder.Append("   Bake (arka plan): ").Append(bakeMs.ToString("F2")).Append(" ms/chunk, ");
+            builder.Append(s.BakedChunkCount).Append(" chunk");
+            builder.Append("\nOda: ");
+            if (!s.TryGetTargetRoom(out PrismRoom room))
+            {
+                builder.Append("yok (dışarıdasın)");
+                return;
+            }
+
+            builder.Append(ShapeName(room)).Append(", yükseklik ").Append(room.HeightMeters.ToString("F2"));
+            builder.Append(" m, zemin y ").Append(room.FloorYMeters.ToString("F2"));
+        }
+
+        private static string ShapeName(PrismRoom room)
+        {
+            switch (room.Shape)
+            {
+                case RoomShape.Rectangle: return "dikdörtgen";
+                case RoomShape.Octagon: return "sekizgen";
+                default: return room.SideCount + " kenarlı yuvarlak";
+            }
+        }
+
+        private bool TryAppendLegacy()
+        {
             LevelChunkCoord center = streamer.TargetChunk;
             ChunkViewPool pool = streamer.Pool;
-            if (pool == null) return; // Streamer kurulamamış.
+            if (pool == null) return false;
 
             builder.Append("   Kat: ").Append(center.Level);
             builder.Append("\nHücre: ").Append(streamer.TargetCell.X).Append(", ").Append(streamer.TargetCell.Y);
@@ -128,8 +197,7 @@ namespace ProjectProceduralPlaytime.World
 
             AppendVolumes();
             if (streamer.RampsEnabled) AppendNearestRamp();
-            if (Debug.isDebugBuild) builder.Append("\nF5: ışınlan");
-            content.text = builder.ToString();
+            return true;
         }
 
         private void AppendVolumes()

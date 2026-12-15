@@ -19,18 +19,6 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Bir görünümün mesh sayısı: duvar ve plaka.</summary>
         public const int MeshesPerView = 2;
 
-        private const MeshUpdateFlags UploadFlags =
-            MeshUpdateFlags.DontValidateIndices | MeshUpdateFlags.DontRecalculateBounds |
-            MeshUpdateFlags.DontResetBoneBounds;
-
-        // Core'daki MeshVertex'in alanlarıyla aynı sırada olmalı.
-        private static readonly VertexAttributeDescriptor[] VertexLayout =
-        {
-            new VertexAttributeDescriptor(VertexAttribute.Position, VertexAttributeFormat.Float32, 3),
-            new VertexAttributeDescriptor(VertexAttribute.Normal, VertexAttributeFormat.Float32, 3),
-            new VertexAttributeDescriptor(VertexAttribute.TexCoord0, VertexAttributeFormat.Float32, 2),
-        };
-
         private readonly ChunkViewPool pool;
         private readonly GameObject root;
         private readonly GameObject plate;
@@ -89,7 +77,7 @@ namespace ProjectProceduralPlaytime.World
             root = new GameObject("Chunk");
             root.SetActive(false);
             root.transform.SetParent(parent, false);
-            wallMesh = CreateMesh(root, "ChunkWalls", ShadowCastingMode.Off, wallMaterial);
+            wallMesh = ChunkMesh.Create(root, "ChunkWalls", ShadowCastingMode.Off, wallMaterial);
             wallCollider = root.AddComponent<MeshCollider>();
             wallCollider.enabled = false;
             pool.OnColliderCreated();
@@ -99,7 +87,7 @@ namespace ProjectProceduralPlaytime.World
             plate.transform.SetParent(root.transform, false);
 
             // Tavan yalnızca aşağı bakan yüzdür; güneşi kesmesi için gölgeye iki yüzü de girmeli.
-            plateMesh = CreateMesh(
+            plateMesh = ChunkMesh.Create(
                 plate, "ChunkPlates", ShadowCastingMode.TwoSided, floorMaterial, ceilingMaterial, topCeilingMaterial);
 
             // BoxCollider objesiyle birlikte döner; eğik kutu bu yüzden kendi objesini ister.
@@ -247,23 +235,10 @@ namespace ProjectProceduralPlaytime.World
             pool.OnColliderDisabled();
         }
 
-        private static Mesh CreateMesh(
-            GameObject owner, string name, ShadowCastingMode shadows, params Material[] materials)
-        {
-            var mesh = new Mesh { name = name, hideFlags = HideFlags.DontSave };
-            owner.AddComponent<MeshFilter>().sharedMesh = mesh;
-
-            var renderer = owner.AddComponent<MeshRenderer>();
-            renderer.sharedMaterials = materials;
-            renderer.shadowCastingMode = shadows;
-            renderer.receiveShadows = true;
-            return mesh;
-        }
-
         private void UploadWalls()
         {
-            UploadBuffers(wallMesh, geometry.Walls, 1);
-            SetSubMesh(wallMesh, 0, 0, geometry.Walls.IndexCount, geometry.Walls.VertexCount);
+            ChunkMesh.Upload(wallMesh, geometry.Walls, 1, pool.MeshBounds);
+            ChunkMesh.SetSubMesh(wallMesh, 0, 0, geometry.Walls.IndexCount, geometry.Walls.VertexCount, pool.MeshBounds);
         }
 
         // Üç materyal: zemin, ışıyan alt kat tavanı, ışımayan en üst tavan. Boş parça çizilmez.
@@ -272,37 +247,10 @@ namespace ProjectProceduralPlaytime.World
             int floorEnd = geometry.PlateFloorIndexCount;
             int topStart = geometry.PlateTopCeilingIndexStart;
             int vertexCount = geometry.Plates.VertexCount;
-            UploadBuffers(plateMesh, geometry.Plates, 3);
-            SetSubMesh(plateMesh, 0, 0, floorEnd, vertexCount);
-            SetSubMesh(plateMesh, 1, floorEnd, topStart - floorEnd, vertexCount);
-            SetSubMesh(plateMesh, 2, topStart, geometry.Plates.IndexCount - topStart, vertexCount);
-        }
-
-        private void UploadBuffers(Mesh mesh, MeshBuffer buffer, int subMeshCount)
-        {
-            mesh.Clear();
-            mesh.SetVertexBufferParams(buffer.VertexCount, VertexLayout);
-            mesh.SetVertexBufferData(buffer.Vertices, 0, 0, buffer.VertexCount, 0, UploadFlags);
-            mesh.SetIndexBufferParams(buffer.IndexCount, IndexFormat.UInt32);
-            mesh.SetIndexBufferData(buffer.Indices, 0, 0, buffer.IndexCount, UploadFlags);
-
-            mesh.subMeshCount = subMeshCount;
-
-            // Sınırları köşelerden hesaplatmak yerine chunk'ın bilinen kutusu verilir.
-            mesh.bounds = pool.MeshBounds;
-        }
-
-        private void SetSubMesh(Mesh mesh, int index, int indexStart, int indexCount, int vertexCount)
-        {
-            mesh.SetSubMesh(
-                index,
-                new SubMeshDescriptor(indexStart, indexCount)
-                {
-                    bounds = pool.MeshBounds,
-                    firstVertex = 0,
-                    vertexCount = vertexCount,
-                },
-                UploadFlags);
+            ChunkMesh.Upload(plateMesh, geometry.Plates, 3, pool.MeshBounds);
+            ChunkMesh.SetSubMesh(plateMesh, 0, 0, floorEnd, vertexCount, pool.MeshBounds);
+            ChunkMesh.SetSubMesh(plateMesh, 1, floorEnd, topStart - floorEnd, vertexCount, pool.MeshBounds);
+            ChunkMesh.SetSubMesh(plateMesh, 2, topStart, geometry.Plates.IndexCount - topStart, vertexCount, pool.MeshBounds);
         }
 
         private static Vector3 ToVector3(Vec3 value) => new Vector3((float)value.X, (float)value.Y, (float)value.Z);

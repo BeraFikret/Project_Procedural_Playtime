@@ -15,10 +15,8 @@ namespace ProjectProceduralPlaytime.World
     /// İş küçük adımlara bölünür ve kare başına süre bütçesiyle sınırlanır.
     /// </summary>
     [DefaultExecutionOrder(-100)]
-    public class ChunkStreamer : MonoBehaviour
+    public class ChunkStreamer : WorldStreamerBase
     {
-        private const string GroundLayerName = "Ground";
-
         // Oyuncunun chunk'ı + 8 komşusu. Planlayıcı bunları her zaman kuyruğun başına koyar.
         private const int InitialChunkCount = 9;
 
@@ -27,9 +25,6 @@ namespace ProjectProceduralPlaytime.World
 
         // Yüksek hacim aranacak en uzak chunk halkası.
         private const int VolumeSearchRadius = 8;
-
-        // Oyuncu kapsülünün merkezi, durduğu zeminden bu kadar yukarıdadır (bkz. DESIGN.md, spawn).
-        private const float TargetHeightAboveFloor = 1.1f;
 
         [SerializeField] private Transform target;
         [SerializeField] private int worldSeed = 12345;
@@ -68,7 +63,7 @@ namespace ProjectProceduralPlaytime.World
         private ChunkView buildingView;
         private int nextLoadIndex;
 
-        public int LoadRadius => loadRadius;
+        public override int LoadRadius => loadRadius;
         public int UnloadMargin => unloadMargin;
         public int AdjacentLevelRadius => adjacentLevelRadius;
 
@@ -80,7 +75,7 @@ namespace ProjectProceduralPlaytime.World
         public bool RampsEnabled => settings.EnableRamps;
 
         /// <summary>Chunk'ın bir kenarının uzunluğu (metre).</summary>
-        public float ChunkWorldSize => (float)settings.ChunkWorldSizeMeters;
+        public override float ChunkWorldSize => (float)settings.ChunkWorldSizeMeters;
 
         /// <summary>Tamamen kurulmuş chunk sayısı (bütün katlar).</summary>
         public int LoadedChunkCount { get; private set; }
@@ -208,14 +203,7 @@ namespace ProjectProceduralPlaytime.World
         {
             if (pool == null || target == null) return;
 
-            target.position = position;
-            if (target.TryGetComponent(out Rigidbody body))
-            {
-                body.position = position;
-                body.linearVelocity = Vector3.zero;
-                body.angularVelocity = Vector3.zero;
-            }
-
+            Move(target, position);
             UpdateTargetCoords();
             Replan();
             while (!IsIdle && !IsNeighborhoodReady()) DoOneStep();
@@ -396,15 +384,6 @@ namespace ProjectProceduralPlaytime.World
             int ownSide = 2 * (loadRadius + unloadMargin) + 1;
             int adjacentSide = 2 * (adjacentLevelRadius + unloadMargin) + 1;
             return ownSide * ownSide + 2 * LevelReach * adjacentSide * adjacentSide;
-        }
-
-        private int FindGroundLayer()
-        {
-            int layer = LayerMask.NameToLayer(GroundLayerName);
-            if (layer >= 0) return layer;
-
-            Debug.LogError($"ChunkStreamer: \"{GroundLayerName}\" layer'ı yok; zemin Default layer'a konacak.", this);
-            return 0;
         }
 
         private void ClampSettings()

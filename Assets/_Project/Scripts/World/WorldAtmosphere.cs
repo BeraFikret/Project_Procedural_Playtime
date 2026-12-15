@@ -22,14 +22,14 @@ namespace ProjectProceduralPlaytime.World
         private static readonly Color SunColor = new Color(0.92f, 0.96f, 1f);
         private const float SunIntensity = 0.8f;
 
-        [SerializeField] private ChunkStreamer streamer;
+        [SerializeField] private WorldStreamerBase streamer;
         [Tooltip("Gökyüzü ışığı (Directional Light). Yeraltına girmesini tavan plakalarının gölgesi engeller.")]
         [SerializeField] private Light sun;
         [Tooltip("Boşsa Camera.main kullanılır.")]
         [SerializeField] private Camera targetCamera;
 
         /// <summary>Referansları koddan verir (testler ve sahne kurulum script'i için).</summary>
-        public void Configure(ChunkStreamer streamer, Light sun, Camera targetCamera)
+        public void Configure(WorldStreamerBase streamer, Light sun, Camera targetCamera)
         {
             this.streamer = streamer;
             this.sun = sun;
