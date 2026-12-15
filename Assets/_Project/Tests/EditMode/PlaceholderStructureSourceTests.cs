@@ -253,12 +253,15 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         private static double Distance(Vec3 a, Vec3 b) => Math.Sqrt(Vec3.Dot(b - a, b - a));
 
         [Test]
-        public void SpawnRoom_IsFixed_AndAlone()
+        public void SpawnRoom_IsFixed_AndOnlyTheComplexIsNearby()
         {
             foreach (int seed in new[] { 0, 1, -1, Seed })
             {
+                // M4b: spawn artık yalnız değil; çevresinde yalnızca test kompleksi var.
                 List<PrismRoom> rooms = Query(seed, Box(-63, -500, -63, 63, 500, 63));
-                Assert.That(rooms, Is.EqualTo(new[] { PlaceholderStructureSource.SpawnRoom }));
+                Assert.That(rooms[0], Is.EqualTo(PlaceholderStructureSource.SpawnRoom));
+                Assert.That(rooms, Is.SubsetOf(System.Linq.Enumerable.Select(TestComplex.Cells, c => c.Rooms[0])));
+                Assert.That(rooms.Count, Is.EqualTo(5), "spawn, koridor, iki yan oda ve gözlem odası");
             }
 
             PrismRoom spawn = PlaceholderStructureSource.SpawnRoom;

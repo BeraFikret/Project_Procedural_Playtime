@@ -310,7 +310,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var rooms = new List<PrismRoom>();
             new PlaceholderStructureSource().Query(
                 Seed, new Aabb(new Vec3(-700, -300, -700), new Vec3(700, 100, 700)), rooms);
-            return rooms.FindAll(match);
+
+            // Test kompleksi ayrı testlerde yürünür; burada rastgele odalar denenir.
+            return rooms.FindAll(r => match(r) && !TestComplex.TryGetCell(r.Id, out _));
         }
 
         private static void AssertHeadroom(PrismRoom room)

@@ -75,12 +75,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         /// <summary>Aynı düzlemde üst üste binen ilk üçgen çifti; yoksa null. Yönleri ters olanlar da sayılır.</summary>
-        public string FindCoplanarOverlap()
+        /// <param name="sameDirectionOnly">Yalnızca aynı yöne bakanlar (z-fighting yapabilecekler) sayılsın.</param>
+        public string FindCoplanarOverlap(bool sameDirectionOnly = false)
         {
             for (int i = 0; i < Triangles.Count; i++)
             {
                 for (int j = i + 1; j < Triangles.Count; j++)
                 {
+                    if (sameDirectionOnly && Vec3.Dot(Triangles[i].Normal, Triangles[j].Normal) < 0.0) continue;
                     if (OverlapArea(Triangles[i], Triangles[j]) > 1e-4) return $"{i}-{j}: {Triangles[i].Center.X:F2} {Triangles[i].Center.Y:F2} {Triangles[i].Center.Z:F2}";
                 }
             }
