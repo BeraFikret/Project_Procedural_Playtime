@@ -7,6 +7,8 @@
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
 /[Mm]emoryCaptures/
+/[Mm]emory[ ][Cc]aptures/
+.utmp/
 /[Rr]ecordings/
 
 # IDE ve araç dosyaları
@@ -41,6 +43,7 @@ ExportedObj/
 # Crash / sistem dosyaları
 crashlytics-build.properties
 sysinfo.txt
+mono_crash.*
 .DS_Store
 Thumbs.db
 
