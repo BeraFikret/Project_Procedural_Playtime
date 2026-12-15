@@ -40,7 +40,7 @@ The user is a beginner learning C# and Unity. At the end of every task, provide:
 Work in small steps. Ask before any large refactor.
 
 ## Existing player code
-The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** `CharacterMovement` is the only current player script; the old `Character_Controller.cs` has been deleted.
+The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovement.cs`) was written by the user. **Do not rewrite it without asking.** Mouse look lives separately in `PlayerLook.cs`. The old `Character_Controller.cs` has been deleted.
 
 ## Assembly and test plan
 | Assembly | Status | Contents | References |
