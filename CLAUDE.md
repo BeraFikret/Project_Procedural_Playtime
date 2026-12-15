@@ -17,7 +17,7 @@ An infinite, single-floor, Backrooms-style procedurally generated world in Unity
 
 ## Determinism (hard rule)
 - Procedural generation must be a **pure function** of `(worldSeed, chunk/cell coordinate)`. Same input → identical output, always, regardless of load order.
-- Never use `UnityEngine.Random` in generation code. Use a hash, or `System.Random` seeded with a value derived from the coordinates.
+- Generation code uses **only our own hash function** (see `DESIGN.md`, section 9). Never use `UnityEngine.Random` or `System.Random` there.
 
 ## Performance
 - No per-frame allocations in generation/streaming code.
@@ -48,8 +48,8 @@ Planned assemblies. The `.asmdef` files **do not exist yet**; they are created i
 | Assembly | Contents | References |
 |---|---|---|
 | `ProjectProceduralPlaytime.Core` | Pure C#, independent of Unity: hash, coordinate math, ChunkData generation. No MonoBehaviours. | none |
-| `ProjectProceduralPlaytime.World` | World MonoBehaviours | Core |
-| `ProjectProceduralPlaytime.Player` | Player code | not decided yet |
+| `ProjectProceduralPlaytime.World` | World MonoBehaviours. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
+| `ProjectProceduralPlaytime.Player` | Player code | no project assemblies |
 | `ProjectProceduralPlaytime.Tests.EditMode` | EditMode tests | Core |
 
 Tests use the Unity Test Framework (EditMode) and must cover:

@@ -62,7 +62,7 @@
 - Kendi kodumuzda 64-bit tamsayı karıştırma fonksiyonu (SplitMix64 tarzı finalizer, `unchecked` aritmetik).
 - Girdi: `worldSeed`, `x`, `y`, `kanal` (eksen/amaç). `x`, `y` ızgara koordinatıdır; ızgaradaki `y`, dünyadaki Z eksenine karşılık gelir.
 - Sonuç [0,1) aralığına çevrilir.
-- **YASAK:** `string.GetHashCode`, `object.GetHashCode`, `System.HashCode`, `UnityEngine.Random` (sürüm/süreç arası değişir veya global durum tutar).
+- **YASAK:** `string.GetHashCode`, `object.GetHashCode`, `System.HashCode`, `System.Random`, `UnityEngine.Random` (sürüm/süreç arası değişir veya global durum tutar).
 
 **Seed**
 - Inspector'da `int worldSeed`; hash içinde `ulong`'a genişletilir.
@@ -76,6 +76,7 @@
 - Chunk başına 1 zemin + 1 tavan objesi (64 × 64 m).
 - Duvarlar havuzdan alınan ayrı objelerdir. Mesh birleştirme v1.0 sonrası.
 - Duvar kalınlığı 0.2 m, kenar çizgisinin ortasında. Duvar uzunluğu = `cellSize + kalınlık` (köşelerde boşluk kalmasın).
+- Not: Komşu duvarların 0.2 m bindiği yüzeylerde Z-fighting olabilir; ilk duvar testinde kontrol edilecek. Görünürse dünya-uzayı (triplanar) doku eşlemesi kullanılacak.
 
 **ChunkData önbelleği**
 - LRU; kapasite Inspector'da, varsayılan **128**.
