@@ -12,8 +12,11 @@ namespace ProjectProceduralPlaytime.World
         private const float FogEndRatio = 0.75f;
         private const float FogStartRatio = 0.3f;
 
-        private static readonly Color FogColor = new Color(0.42f, 0.39f, 0.26f);
-        private static readonly Color AmbientColor = new Color(0.50f, 0.47f, 0.33f);
+        // Nötr gri görünüm: yön farkını yalnızca üç tonlu ortam ışığı verir.
+        private static readonly Color FogColor = Gray(0.5f);
+        private static readonly Color AmbientSky = Gray(0.78f);     // Yukarı bakan yüzler (zemin).
+        private static readonly Color AmbientEquator = Gray(0.58f); // Yana bakan yüzler (duvar).
+        private static readonly Color AmbientGround = Gray(0.36f);  // Aşağı bakan yüzler (tavan).
 
         [SerializeField] private ChunkStreamer streamer;
         [Tooltip("Varsa kapatılır; kapalı mekânda güneş ışığı yoktur.")]
@@ -50,8 +53,10 @@ namespace ProjectProceduralPlaytime.World
             RenderSettings.fogEndDistance = fogEnd;
             RenderSettings.fogStartDistance = fogEnd * FogStartRatio;
 
-            RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = AmbientColor;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = AmbientSky;
+            RenderSettings.ambientEquatorColor = AmbientEquator;
+            RenderSettings.ambientGroundColor = AmbientGround;
 
             if (sun != null) sun.enabled = false;
 
@@ -62,5 +67,7 @@ namespace ProjectProceduralPlaytime.World
                 cameraToSet.backgroundColor = FogColor;
             }
         }
+
+        private static Color Gray(float value) => new Color(value, value, value);
     }
 }

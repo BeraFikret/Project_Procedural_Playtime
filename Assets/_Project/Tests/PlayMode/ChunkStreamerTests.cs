@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.World;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -13,8 +14,16 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
     {
         private const int Seed = 12345;
         private const int LoadRadius = 3;
+        private const int AdjacentRadius = 1;
         private const int UnloadMargin = 1;
         private const int MaxFramesToSettle = 20000;
+        private const int OwnLevelChunks = 49;
+        private const int AdjacentLevelChunks = 9;
+
+        // Havuzun sınırı: kendi katında 9x9, iki komşu katta 5x5.
+        private const int MaxViews = 81 + 2 * 25;
+
+        private static readonly WorldSettings Settings = WorldSettings.Default;
 
         private GameObject targetObject;
         private GameObject streamerObject;
@@ -31,24 +40,20 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         [UnityTest]
         public IEnumerator IlkKare_YakinCevreHazirVeZeminVar()
         {
-            CreateStreamer(2f, 3000);
+            CreateStreamer(0f);
+
+            // Senkron kurulum: daha hiç kare geçmeden hazır olmalı.
+            AssertReady(0, 0, 0, 1);
+            Assert.AreEqual(9, streamer.LoadedChunkCount);
             yield return null;
 
-            for (int y = -1; y <= 1; y++)
-            {
-                for (int x = -1; x <= 1; x++)
-                {
-                    Assert.IsTrue(streamer.TryGetChunkView(new ChunkCoord(x, y), out ChunkView view), $"({x}, {y})");
-                    Assert.AreEqual(ChunkViewState.Ready, view.State, $"({x}, {y})");
-                }
-            }
-
             Physics.SyncTransforms();
-            Assert.IsTrue(Physics.Raycast(targetObject.transform.position, Vector3.down, out RaycastHit hit, 10f));
+            Vector3 position = targetObject.transform.position;
+            Assert.IsTrue(Physics.Raycast(position, Vector3.down, out RaycastHit hit, 10f));
             Assert.AreEqual(LayerMask.NameToLayer("Ground"), hit.collider.gameObject.layer);
             Assert.AreEqual(0f, hit.point.y, 0.001f);
 
-            Assert.IsTrue(Physics.Raycast(targetObject.transform.position, Vector3.up, out RaycastHit ceilingHit, 10f));
+            Assert.IsTrue(Physics.Raycast(position, Vector3.up, out RaycastHit ceilingHit, 10f));
             Assert.AreEqual(3f, ceilingHit.point.y, 0.001f);
             Assert.AreEqual(0, ceilingHit.collider.gameObject.layer);
         }
@@ -57,135 +62,179 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator Yukleme_KarelereYayilirVeTamamlanir()
         {
             // Bütçe 0: her karede tam bir adım atılmalı.
-            CreateStreamer(0f, 3000);
-            Assert.AreEqual(9, streamer.LoadedChunkCount);
+            CreateStreamer(0f);
             Assert.IsFalse(streamer.IsIdle);
 
-            // Bir chunk 1 (zemin + tavan) + 16 (satır) = 17 adımdır; kalan 40 chunk 680 kare sürer.
+            // Chunk başına: veri+geometri, duvar mesh'i, plaka mesh'i, plaka collider'ları, 32'lik duvar grupları.
+            int expectedFrames = 0;
+            foreach (LevelChunkCoord coord in ExpectedChunks(new LevelChunkCoord(0, 0, 0), LoadRadius, AdjacentRadius))
+            {
+                bool isInitial = coord.Level == 0 && Mathf.Abs(coord.Chunk.X) <= 1 && Mathf.Abs(coord.Chunk.Y) <= 1;
+                if (!isInitial) expectedFrames += 4 + (BuildGeometry(coord).WallBoxes.Count + 31) / 32;
+            }
+
             int frames = 0;
             while (!streamer.IsIdle)
             {
                 yield return null;
                 frames++;
-                Assert.Less(frames, 700);
+                Assert.LessOrEqual(frames, expectedFrames + 1);
             }
 
-            Assert.That(frames, Is.InRange(679, 681));
-            Assert.AreEqual(49, streamer.LoadedChunkCount);
-            AssertWallsMatchLoadedChunks();
+            Assert.That(frames, Is.InRange(expectedFrames - 1, expectedFrames + 1));
+            Assert.AreEqual(OwnLevelChunks + AdjacentLevelChunks, streamer.LoadedChunkCount);
+            AssertViewsMatchWorld();
         }
 
         [UnityTest]
-        public IEnumerator HedefTasininca_YenidenMerkezlenirVeDesenAyniKalir()
+        public IEnumerator YuruGeriDon_ChunkBirebirAynidir()
         {
-            CreateStreamer(8f, 3000);
+            CreateStreamer(8f);
             yield return WaitUntilIdle();
-            Assert.AreEqual(49, streamer.LoadedChunkCount);
-            AssertWallsMatchLoadedChunks();
-            List<Vector3> originalWalls = SortedWallCenters(new ChunkCoord(0, 0));
-            Assert.Greater(originalWalls.Count, 0);
+            var origin = new LevelChunkCoord(0, 0, 0);
+            List<Vector3> originalBoxes = BoxesOf(origin);
+            Vector3[] originalVertices = VerticesOf(origin);
+            Assert.Greater(originalBoxes.Count, 0);
 
             // 3 chunk doğu: x = -3 ve -2 sütunları pay sınırının (4) ötesinde kalır.
-            MoveTargetToChunk(3);
+            MoveTargetTo(3, 0);
             yield return WaitUntilIdle();
-            Assert.AreEqual(new ChunkCoord(3, 0), streamer.TargetChunk);
-            Assert.AreEqual(8 * 7, streamer.LoadedChunkCount); // x: -1..6, y: -3..3
-            Assert.IsFalse(streamer.TryGetChunkView(new ChunkCoord(-2, 0), out _));
-            Assert.IsTrue(streamer.TryGetChunkView(new ChunkCoord(-1, 0), out _));
-            AssertWallsMatchLoadedChunks();
+            Assert.AreEqual(8 * 7, streamer.CountChunksOnLevel(0)); // x: -1..6, y: -3..3
+            Assert.AreEqual(4 * 3, streamer.CountChunksOnLevel(1)); // Yarıçap 1 + pay 1; x: 1..4, y: -1..1
+            Assert.IsFalse(streamer.TryGetChunkView(new LevelChunkCoord(0, -2, 0), out _));
+            Assert.IsTrue(streamer.TryGetChunkView(new LevelChunkCoord(0, -1, 0), out _));
+            AssertViewsMatchWorld();
 
-            MoveTargetToChunk(0);
+            // (0,0)'ın gerçekten sökülüp yeniden kurulması için daha uzağa git.
+            MoveTargetTo(10, 0);
             yield return WaitUntilIdle();
-            AssertSameCenters(originalWalls, SortedWallCenters(new ChunkCoord(0, 0)));
+            Assert.IsFalse(streamer.TryGetChunkView(origin, out _));
+            MoveTargetTo(0, 0);
+            yield return WaitUntilIdle();
 
-            // 3 chunk'ta (0,0) hiç sökülmez; gerçekten yeniden kurulduğunu görmek için daha uzağa git.
-            MoveTargetToChunk(10);
-            yield return WaitUntilIdle();
-            Assert.IsFalse(streamer.TryGetChunkView(new ChunkCoord(0, 0), out _));
-            MoveTargetToChunk(0);
-            yield return WaitUntilIdle();
-            AssertSameCenters(originalWalls, SortedWallCenters(new ChunkCoord(0, 0)));
-            AssertWallsMatchLoadedChunks();
+            AssertSameVectors(originalBoxes, BoxesOf(origin));
+            AssertSameVectors(originalVertices, VerticesOf(origin));
+            AssertViewsMatchWorld();
         }
 
         [UnityTest]
         public IEnumerator KurulumYaridayken_UzaklasincaIptalEdilir()
         {
-            CreateStreamer(0f, 3000);
+            CreateStreamer(0f);
 
-            // Kurulumun ortasında dur (zemin + birkaç satır).
-            for (int i = 0; i < 6; i++) yield return null;
-            Assert.AreEqual(1, streamer.BuildingChunkCount);
+            // Duvar collider'larının bir kısmı açıkken dur.
+            ChunkView building = null;
+            for (int i = 0; i < 100 && building == null; i++)
+            {
+                yield return null;
+                foreach (LevelChunkCoord coord in ExpectedChunks(streamer.TargetChunk, LoadRadius, AdjacentRadius))
+                {
+                    if (streamer.TryGetChunkView(coord, out ChunkView view) &&
+                        view.State == ChunkViewState.Building && view.ActiveWallColliderCount > 0)
+                    {
+                        building = view;
+                    }
+                }
+            }
 
-            MoveTargetToChunk(20);
+            Assert.IsNotNull(building);
+            MoveTargetTo(20, 0);
             yield return WaitUntilIdle();
 
-            Assert.AreEqual(49, streamer.LoadedChunkCount);
-            AssertWallsMatchLoadedChunks();
+            Assert.AreEqual(OwnLevelChunks + AdjacentLevelChunks, streamer.LoadedChunkCount);
+            AssertViewsMatchWorld();
         }
 
         [UnityTest]
-        public IEnumerator UzunYuruyus_ObjeSayisiSinirliKalir()
+        public IEnumerator YirmiChunkYuruGeri_ObjeSayisiSinirliVeHavuzYenidenKullanilir()
         {
-            // Varsayılan 3000'de adım adım yürüyüş sınıra ulaşmaz (adım başına ~1250 duvar).
-            // Yok etme yolunu da denemek için havuz burada bilerek küçük tutulur.
-            const int maxRetained = 500;
-            CreateStreamer(8f, maxRetained);
+            CreateStreamer(8f);
             yield return WaitUntilIdle();
 
-            // Chunk başına tek olan parçalar: kök, zemin, tavan (aktif + boşta), artı şablonlar ve kökler.
-            int maxSide = 2 * (LoadRadius + UnloadMargin) + 1;
-            int smallConstant = 2 * 3 * maxSide * maxSide + 10;
+            // İlk tur ısınmadır; ikinci turda hiçbir şey yaratılmamalıdır.
+            yield return WalkAndReturn();
+            ChunkViewPool pool = streamer.Pool;
+            long views = pool.ViewsCreated;
+            long meshes = pool.MeshesCreated;
+            long colliders = pool.CollidersCreated;
+            long reused = pool.ViewsReused;
 
-            for (int step = 1; step <= 40; step++)
-            {
-                MoveTargetToChunk(step <= 20 ? step : 40 - step);
-                yield return WaitUntilIdle();
-                yield return null; // Object.Destroy kare sonunda gerçekleşir.
-
-                Assert.LessOrEqual(streamer.InactiveWallCount, maxRetained);
-                int objectCount = streamerObject.GetComponentsInChildren<Transform>(true).Length;
-                Assert.LessOrEqual(objectCount, streamer.ActiveWallCount + maxRetained + smallConstant, $"adım {step}");
-            }
-
-            Assert.Greater(streamer.WallsDestroyed, 0);
-            Assert.AreEqual(
-                streamer.WallsCreated,
-                streamer.ActiveWallCount + streamer.InactiveWallCount + streamer.WallsDestroyed);
-            AssertWallsMatchLoadedChunks();
+            yield return WalkAndReturn();
             TestContext.WriteLine(
-                $"Sınır 500: created={streamer.WallsCreated} reused={streamer.WallsReused} " +
-                $"destroyed={streamer.WallsDestroyed} active={streamer.ActiveWallCount}");
+                $"1. tur: chunk={views} mesh={meshes} collider={colliders}; 2. tur: chunk={pool.ViewsCreated} " +
+                $"mesh={pool.MeshesCreated} collider={pool.CollidersCreated} reused={pool.ViewsReused}");
+            Assert.AreEqual(views, pool.ViewsCreated);
+            Assert.AreEqual(meshes, pool.MeshesCreated);
+            Assert.Greater(pool.ViewsReused, reused);
+
+            // Duvar sayısı chunk'tan chunk'a değişir; bir görünüm ilk kez kalabalık bir chunk alırsa
+            // birkaç collider eklenebilir.
+            Assert.Less(pool.CollidersCreated - colliders, colliders * 0.05);
+            AssertViewsMatchWorld();
         }
 
         [UnityTest]
-        public IEnumerator VarsayilanHavuz_YuruyusteYeniDuvarUretimiDurur()
+        public IEnumerator KatDegisince_YeniKatYuklenirUzakKatBosaltilir()
         {
-            CreateStreamer(8f, 3000);
+            CreateStreamer(8f);
+            yield return WaitUntilIdle();
+            Assert.AreEqual(new LevelChunkCoord(0, 0, 0), streamer.TargetChunk);
+
+            targetObject.transform.position = new Vector3(2f, -7f + 1.1f, 2f);
             yield return WaitUntilIdle();
 
-            for (int step = 1; step <= 5; step++)
-            {
-                MoveTargetToChunk(step);
-                yield return WaitUntilIdle();
-            }
-
-            long createdAfterWarmup = streamer.WallsCreated;
-            for (int step = 6; step <= 20; step++)
-            {
-                MoveTargetToChunk(step);
-                yield return WaitUntilIdle();
-            }
-
-            TestContext.WriteLine(
-                $"Sınır 3000: ısınma sonrası created={createdAfterWarmup}, 15 chunk sonra={streamer.WallsCreated}, " +
-                $"destroyed={streamer.WallsDestroyed}, active={streamer.ActiveWallCount}");
-
-            // Chunk'ların duvar sayısı biraz değişir; bir sütunluk (~1250) artıştan azı "sabit" sayılır.
-            Assert.Less(streamer.WallsCreated - createdAfterWarmup, 1250);
+            Assert.AreEqual(new LevelChunkCoord(2, 0, 0), streamer.TargetChunk);
+            Assert.AreEqual(0, streamer.CountChunksOnLevel(0));
+            Assert.AreEqual(AdjacentLevelChunks, streamer.CountChunksOnLevel(1));
+            Assert.AreEqual(OwnLevelChunks, streamer.CountChunksOnLevel(2));
+            Assert.AreEqual(AdjacentLevelChunks, streamer.CountChunksOnLevel(3));
+            AssertViewsMatchWorld();
         }
 
-        private void CreateStreamer(float buildBudgetMs, int wallPoolMaxRetained)
+        [UnityTest]
+        public IEnumerator Isinlanma_AltKatHemenHazirVeHizSifir()
+        {
+            CreateStreamer(0f);
+            var body = targetObject.AddComponent<Rigidbody>();
+            body.useGravity = false;
+            body.linearVelocity = new Vector3(3f, -4f, 5f);
+
+            Assert.IsTrue(streamer.TryFindNearestDownRamp(out Ramp ramp, out Vector3 entry));
+            streamer.TeleportTarget(entry);
+
+            // Aynı karede: iki katta da 3x3 hazır.
+            ChunkCoord chunk = WorldMath.CellToChunk(ramp.TopCell, Settings.ChunkSizeInCells);
+            Assert.AreEqual(new LevelChunkCoord(0, chunk), streamer.TargetChunk);
+            AssertReady(0, chunk.X, chunk.Y, 1);
+            AssertReady(1, chunk.X, chunk.Y, 1);
+            Assert.AreEqual(Vector3.zero, body.linearVelocity);
+            Assert.AreEqual(ramp.EntryCell, streamer.TargetCell);
+
+            // Rampanın ortasında yüzey gerçekten iki katın arasında.
+            Physics.SyncTransforms();
+            CellCoord middle = ramp.CellAlong(1);
+            var above = new Vector3((middle.X + 0.5f) * 4f, 1f, (middle.Y + 0.5f) * 4f);
+            Assert.IsTrue(Physics.Raycast(above, Vector3.down, out RaycastHit hit, 10f));
+            Assert.AreEqual(-1.75f, hit.point.y, 0.001f);
+            Assert.AreEqual(LayerMask.NameToLayer("Ground"), hit.collider.gameObject.layer);
+            yield return null;
+        }
+
+        private IEnumerator WalkAndReturn()
+        {
+            const int steps = 20;
+            for (int step = 1; step <= 2 * steps; step++)
+            {
+                MoveTargetTo(step <= steps ? step : 2 * steps - step, 0);
+                yield return WaitUntilIdle();
+
+                int objectCount = streamerObject.GetComponentsInChildren<Transform>(true).Length - 1;
+                Assert.AreEqual(streamer.GameObjectCount, objectCount);
+                Assert.LessOrEqual(objectCount, 1 + MaxViews * ChunkView.GameObjectsPerView, $"adım {step}");
+            }
+        }
+
+        private void CreateStreamer(float buildBudgetMs)
         {
             targetObject = new GameObject("Target");
             targetObject.transform.position = new Vector3(2f, 1.1f, 2f);
@@ -195,14 +244,14 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject.SetActive(false);
             streamer = streamerObject.AddComponent<ChunkStreamer>();
             streamer.Configure(
-                targetObject.transform, Seed, LoadRadius, UnloadMargin, buildBudgetMs,
-                null, null, null, wallPoolMaxRetained, 128);
+                targetObject.transform, Seed, LoadRadius, AdjacentRadius, UnloadMargin, buildBudgetMs,
+                null, null, null, 128);
             streamerObject.SetActive(true);
         }
 
-        private void MoveTargetToChunk(int chunkX)
+        private void MoveTargetTo(int chunkX, int chunkY)
         {
-            targetObject.transform.position = new Vector3(chunkX * 64f + 2f, 1.1f, 2f);
+            targetObject.transform.position = new Vector3(chunkX * 64f + 2f, 1.1f, chunkY * 64f + 2f);
         }
 
         private IEnumerator WaitUntilIdle()
@@ -217,45 +266,122 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
-        private void AssertWallsMatchLoadedChunks()
+        private void AssertReady(int level, int chunkX, int chunkY, int radius)
+        {
+            for (int y = chunkY - radius; y <= chunkY + radius; y++)
+            {
+                for (int x = chunkX - radius; x <= chunkX + radius; x++)
+                {
+                    var coord = new LevelChunkCoord(level, x, y);
+                    Assert.IsTrue(streamer.TryGetChunkView(coord, out ChunkView view), $"{coord}");
+                    Assert.AreEqual(ChunkViewState.Ready, view.State, $"{coord}");
+                }
+            }
+        }
+
+        // Yüklü her chunk'ın sahnedeki hali, sıfırdan hesaplanan geometriyle birebir aynı olmalı.
+        private void AssertViewsMatchWorld()
         {
             int chunkCount = 0;
-            int expectedWalls = 0;
-            ChunkCoord center = streamer.TargetChunk;
-            const int range = LoadRadius + UnloadMargin;
-            for (int y = center.Y - range; y <= center.Y + range; y++)
+            int colliderCount = 0;
+            foreach (LevelChunkCoord coord in ExpectedChunks(
+                streamer.TargetChunk, LoadRadius + UnloadMargin, AdjacentRadius + UnloadMargin))
             {
-                for (int x = center.X - range; x <= center.X + range; x++)
-                {
-                    if (!streamer.TryGetChunkView(new ChunkCoord(x, y), out ChunkView view)) continue;
+                if (!streamer.TryGetChunkView(coord, out ChunkView view)) continue;
 
-                    chunkCount++;
-                    int wallCount = ChunkGenerator.Generate(WorldSettings.Default, Seed, view.Coord).WallCount;
-                    Assert.AreEqual(wallCount, view.Walls.Count, $"{view.Coord}");
-                    expectedWalls += wallCount;
-                }
+                ChunkGeometry expected = BuildGeometry(coord);
+                chunkCount++;
+                colliderCount += expected.WallBoxes.Count + expected.PlateBoxes.Count +
+                    (expected.Ramp.HasValue ? 1 : 0) + (expected.TopCeilingBox.HasValue ? 1 : 0);
+
+                Assert.AreEqual(coord, view.Coord);
+                Assert.AreEqual(ChunkViewState.Ready, view.State);
+                AssertBoxes(expected.WallBoxes, view.WallColliders, view.ActiveWallColliderCount, coord);
+                AssertBoxes(expected.PlateBoxes, view.PlateColliders, view.ActivePlateColliderCount, coord);
+                Assert.AreEqual(expected.Ramp.HasValue, view.HasRamp, $"{coord}");
+                Assert.AreEqual(expected.Walls.VertexCount, view.WallMesh.vertexCount, $"{coord}");
+                Assert.AreEqual(expected.Plates.VertexCount, view.PlateMesh.vertexCount, $"{coord}");
+                Assert.AreEqual(expected.Walls.IndexCount, view.WallMesh.GetIndexCount(0), $"{coord}");
+                Assert.AreEqual(expected.PlateFloorIndexCount, view.PlateMesh.GetIndexCount(0), $"{coord}");
             }
 
             Assert.AreEqual(streamer.LoadedChunkCount, chunkCount);
-            Assert.AreEqual(expectedWalls, streamer.ActiveWallCount);
-        }
+            Assert.AreEqual(chunkCount, streamer.Pool.ActiveViewCount);
+            Assert.AreEqual(colliderCount, streamer.Pool.ActiveColliderCount);
 
-        private List<Vector3> SortedWallCenters(ChunkCoord coord)
-        {
-            Assert.IsTrue(streamer.TryGetChunkView(coord, out ChunkView view));
-            var centers = new List<Vector3>();
-            foreach (GameObject wall in view.Walls)
+            // Sayaçlara değil, gerçek bileşenlere de bak: eski chunk'tan açık kalan collider olmamalı.
+            int enabledCount = 0;
+            foreach (Collider item in streamerObject.GetComponentsInChildren<Collider>())
             {
-                Assert.IsTrue(wall.activeInHierarchy);
-                centers.Add(wall.transform.position);
+                if (item.enabled) enabledCount++;
             }
 
-            centers.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.z.CompareTo(b.z));
-            return centers;
+            Assert.AreEqual(colliderCount, enabledCount);
+        }
+
+        private static void AssertBoxes(
+            IReadOnlyList<SurfaceBox> expected, IReadOnlyList<BoxCollider> actual, int activeCount, LevelChunkCoord coord)
+        {
+            Assert.AreEqual(expected.Count, activeCount, $"{coord}");
+            var chunkOrigin = new Vector3(coord.Chunk.X * 64f, coord.Level * -3.5f, coord.Chunk.Y * 64f);
+            for (int i = 0; i < activeCount; i++)
+            {
+                SurfaceBox box = expected[i];
+                Assert.IsTrue(actual[i].enabled && actual[i].gameObject.activeInHierarchy);
+                Assert.IsTrue(actual[i].transform.position.Equals(chunkOrigin), $"{coord}");
+                Assert.IsTrue(actual[i].center.Equals(
+                    new Vector3((float)box.CenterX, (float)box.CenterY, (float)box.CenterZ)), $"{coord} {i}");
+                Assert.IsTrue(actual[i].size.Equals(
+                    new Vector3((float)box.SizeX, (float)box.SizeY, (float)box.SizeZ)), $"{coord} {i}");
+            }
+        }
+
+        private static IEnumerable<LevelChunkCoord> ExpectedChunks(LevelChunkCoord center, int ownRadius, int adjacentRadius)
+        {
+            for (int level = Mathf.Max(0, center.Level - 1); level <= center.Level + 1; level++)
+            {
+                int radius = level == center.Level ? ownRadius : adjacentRadius;
+                for (int y = -radius; y <= radius; y++)
+                {
+                    for (int x = -radius; x <= radius; x++)
+                    {
+                        yield return new LevelChunkCoord(level, center.Chunk.X + x, center.Chunk.Y + y);
+                    }
+                }
+            }
+        }
+
+        private static ChunkGeometry BuildGeometry(LevelChunkCoord coord)
+        {
+            var geometry = new ChunkGeometry();
+            new ChunkGeometryBuilder(Settings, Seed).Build(
+                LevelChunkGenerator.Generate(Settings, Seed, coord), coord.Level,
+                ConnectorRules.GetConnectors(Settings, Seed, coord), geometry);
+            return geometry;
+        }
+
+        // Duvar kutularının merkez ve boyutları, sahnedeki sırasıyla.
+        private List<Vector3> BoxesOf(LevelChunkCoord coord)
+        {
+            Assert.IsTrue(streamer.TryGetChunkView(coord, out ChunkView view));
+            var values = new List<Vector3>();
+            for (int i = 0; i < view.ActiveWallColliderCount; i++)
+            {
+                values.Add(view.WallColliders[i].center);
+                values.Add(view.WallColliders[i].size);
+            }
+
+            return values;
+        }
+
+        private Vector3[] VerticesOf(LevelChunkCoord coord)
+        {
+            Assert.IsTrue(streamer.TryGetChunkView(coord, out ChunkView view));
+            return view.WallMesh.vertices;
         }
 
         // Vector3'ün == işleci yaklaşık karşılaştırır; Equals birebir karşılaştırır.
-        private static void AssertSameCenters(List<Vector3> expected, List<Vector3> actual)
+        private static void AssertSameVectors(IReadOnlyList<Vector3> expected, IReadOnlyList<Vector3> actual)
         {
             Assert.AreEqual(expected.Count, actual.Count);
             for (int i = 0; i < expected.Count; i++)
