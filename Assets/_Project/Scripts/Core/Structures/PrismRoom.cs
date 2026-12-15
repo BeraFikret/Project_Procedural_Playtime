@@ -9,7 +9,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
     /// </summary>
     public readonly struct PrismRoom : IEquatable<PrismRoom>
     {
+        /// <summary>Sıradan odaların duvar kalınlığı; odanın kendi değeri WallMeters'tır.</summary>
         public const double WallThicknessMeters = 0.3;
+
         public const double FloorThicknessMeters = 0.5;
         public const double CeilingThicknessMeters = 0.2;
 
@@ -22,17 +24,29 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         public const int MinHeight = 40;    // 2.5 m
         public const int MaxHeight = 640;   // 40 m
+        public const int MaxShaftHeight = 4800; // 300 m
         public const int VerticalStep = 4;  // 0.25 m
+
+        /// <summary>Merkezin ince kaydırması bu birimdedir (köşelerin oturduğu ızgara).</summary>
+        public const int FinePerMeter = 65536;
 
         // Açıklık + iki köşe payı, birime yukarı yuvarlanmış: 2.8 m ve 3.0 m.
         private const int MinDoorEdge = 45;
         private const int MinWindowEdge = 48;
 
-        // Duvar ve köşe gönyesi payı; gerçek dış yarıçap bundan hep küçüktür (0.3 m x kök 2 < 0.5 m).
-        private const int OuterMargin = 8;
+        private const int StandardWallCentimeters = 30;
+        private const int EdgesPerWord = 32;
 
-        // Her kenar 2 bit; en çok 32 kenar 64 bite sığar.
-        private readonly ulong edges;
+        // Her kenar 2 bit; 64 kenar iki sayıya sığar.
+        private readonly ulong lowEdges;
+        private readonly ulong highEdges;
+
+        // Kenar başına kapı eşiğinin zeminden yüksekliği. Hepsi 0 ise null'dır; asla yerinde değiştirilmez.
+        private readonly int[] sills;
+
+        // Merkezin 1/16 m'den ince payı (1/65536 m). Yalnızca iki odayı tam hizalamak içindir, karara girmez.
+        private readonly int fineX;
+        private readonly int fineZ;
 
         public ulong Id { get; }
         public RoomShape Shape { get; }
@@ -57,15 +71,27 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Zemin üstünden tavan altına net yükseklik.</summary>
         public int Height { get; }
 
+        public int WallCentimeters { get; }
+
+        /// <summary>
+        /// Yuvarlak odada köşeler yarım adım kaydırılır: 0. kenar tam +X'e, N 4'ün katıysa çeyrek
+        /// turdaki kenarlar da tam eksenlere bakar.
+        /// </summary>
+        public bool HalfStep { get; }
+
         public bool HasFloor { get; }
         public bool HasCeiling { get; }
 
         public double FloorYMeters => StructureUnits.ToMeters(FloorY);
         public double HeightMeters => StructureUnits.ToMeters(Height);
+        public double WallMeters => StructureUnits.CentimetersToMeters(WallCentimeters);
+        public double CenterXMeters => StructureUnits.ToMeters(CenterX) + fineX / (double)FinePerMeter;
+        public double CenterZMeters => StructureUnits.ToMeters(CenterZ) + fineZ / (double)FinePerMeter;
 
         private PrismRoom(
             ulong id, RoomShape shape, int centerX, int centerZ, int halfWidth, int halfDepth, int chamfer,
-            int sideCount, int yawDegrees, int floorY, int height, bool hasFloor, bool hasCeiling, ulong edges)
+            int sideCount, int yawDegrees, int floorY, int height, bool hasFloor, bool hasCeiling,
+            int wallCentimeters = StandardWallCentimeters, bool halfStep = false, int maxHeight = MaxHeight)
         {
             if (halfWidth <= 0) throw new ArgumentOutOfRangeException(nameof(halfWidth), halfWidth, "Pozitif olmalı.");
             if (halfDepth <= 0) throw new ArgumentOutOfRangeException(nameof(halfDepth), halfDepth, "Pozitif olmalı.");
@@ -74,9 +100,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 throw new ArgumentOutOfRangeException(nameof(yawDegrees), yawDegrees, "0 ile 359 arasında olmalı.");
             }
 
-            if (height < MinHeight || height > MaxHeight || height % VerticalStep != 0)
+            if (height < MinHeight || height > maxHeight || height % VerticalStep != 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(height), height, "2.5-40 m, 0.25 m adımlı olmalı.");
+                throw new ArgumentOutOfRangeException(nameof(height), height, "En az 2.5 m, en çok 40 m (şaftta 300 m), 0.25 m adımlı olmalı.");
             }
 
             if (floorY % VerticalStep != 0)
@@ -97,26 +123,69 @@ namespace ProjectProceduralPlaytime.Core.Structures
             Height = height;
             HasFloor = hasFloor;
             HasCeiling = hasCeiling;
-            this.edges = edges;
+            WallCentimeters = wallCentimeters;
+            HalfStep = halfStep;
+            lowEdges = 0UL;
+            highEdges = 0UL;
+            sills = null;
+            fineX = 0;
+            fineZ = 0;
+        }
+
+        // Kenarları değişmiş kopya.
+        private PrismRoom(in PrismRoom source, ulong lowEdges, ulong highEdges, int[] sills)
+        {
+            this = source;
+            this.lowEdges = lowEdges;
+            this.highEdges = highEdges;
+            this.sills = sills;
+        }
+
+        // Yeri değişmiş kopya.
+        private PrismRoom(in PrismRoom source, int centerX, int centerZ, int fineX, int fineZ)
+        {
+            this = source;
+            CenterX = centerX;
+            CenterZ = centerZ;
+            this.fineX = fineX;
+            this.fineZ = fineZ;
         }
 
         public static PrismRoom CreateRectangle(
             ulong id, int centerX, int centerZ, int halfWidth, int halfDepth, int yawDegrees, int floorY, int height,
             bool hasFloor = true, bool hasCeiling = true) =>
             new PrismRoom(id, RoomShape.Rectangle, centerX, centerZ, halfWidth, halfDepth, 0, 4,
-                yawDegrees, floorY, height, hasFloor, hasCeiling, 0UL);
+                yawDegrees, floorY, height, hasFloor, hasCeiling);
 
         public static PrismRoom CreateRound(
             ulong id, int centerX, int centerZ, int radius, int sides, int yawDegrees, int floorY, int height,
-            bool hasFloor = true, bool hasCeiling = true)
+            bool hasFloor = true, bool hasCeiling = true, bool halfStep = false)
         {
-            if (sides < StructureUnits.MinSides || sides > StructureUnits.MaxSides)
+            if (sides < StructureUnits.MinSides || sides > StructureUnits.MaxRoomSides)
             {
                 throw new ArgumentOutOfRangeException(nameof(sides), sides, "12 ile 32 arasında olmalı.");
             }
 
             return new PrismRoom(id, RoomShape.Round, centerX, centerZ, radius, radius, 0, sides,
-                yawDegrees, floorY, height, hasFloor, hasCeiling, 0UL);
+                yawDegrees, floorY, height, hasFloor, hasCeiling, StandardWallCentimeters, halfStep);
+        }
+
+        /// <summary>Dev şaft: çok kenarlı, kalın duvarlı, zeminli, üstü açık boru. Kenarlar eksenlere hizalıdır.</summary>
+        public static PrismRoom CreateShaft(
+            ulong id, int centerX, int centerZ, int radius, int sides, int wallCentimeters, int floorY, int height)
+        {
+            if (sides < StructureUnits.MinSides || sides > StructureUnits.MaxSides)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sides), sides, "12 ile 64 arasında olmalı.");
+            }
+
+            if (wallCentimeters <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(wallCentimeters), wallCentimeters, "Pozitif olmalı.");
+            }
+
+            return new PrismRoom(id, RoomShape.Round, centerX, centerZ, radius, radius, 0, sides,
+                0, floorY, height, true, false, wallCentimeters, true, MaxShaftHeight);
         }
 
         public static PrismRoom CreateOctagon(
@@ -129,7 +198,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             }
 
             return new PrismRoom(id, RoomShape.Octagon, centerX, centerZ, halfWidth, halfDepth, chamfer, 8,
-                yawDegrees, floorY, height, hasFloor, hasCeiling, 0UL);
+                yawDegrees, floorY, height, hasFloor, hasCeiling);
         }
 
         /// <summary>Kenarın durumunu değiştirir. Kapı ya da pencere sığmıyorsa kenar Solid olur.</summary>
@@ -138,22 +207,66 @@ namespace ProjectProceduralPlaytime.Core.Structures
             ThrowIfNotEdge(edge);
             if (!Fits(edge, state)) state = EdgeState.Solid;
 
-            int shift = edge * 2;
-            ulong updated = (edges & ~(3UL << shift)) | ((ulong)state << shift);
-            return new PrismRoom(Id, Shape, CenterX, CenterZ, HalfWidth, HalfDepth, Chamfer, SideCount,
-                YawDegrees, FloorY, Height, HasFloor, HasCeiling, updated);
+            int shift = edge % EdgesPerWord * 2;
+            ulong mask = 3UL << shift;
+            ulong bits = (ulong)state << shift;
+            return edge < EdgesPerWord
+                ? new PrismRoom(this, (lowEdges & ~mask) | bits, highEdges, sills)
+                : new PrismRoom(this, lowEdges, (highEdges & ~mask) | bits, sills);
+        }
+
+        /// <summary>Eşiği zeminden yukarıda olan kapı (ör. şaftta iniş platformunun hizasında).</summary>
+        public PrismRoom WithRaisedDoor(int edge, int sill)
+        {
+            ThrowIfNotEdge(edge);
+            if (sill < 0 || StructureUnits.ToMeters(sill) + DoorHeightMeters >= HeightMeters)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sill), sill, "Kapı duvarın içinde kalmalı.");
+            }
+
+            PrismRoom room = WithEdge(edge, EdgeState.Door);
+            var updated = new int[SideCount];
+            if (sills != null) Array.Copy(sills, updated, SideCount);
+            updated[edge] = sill;
+            return new PrismRoom(room, room.lowEdges, room.highEdges, updated);
         }
 
         /// <summary>Aynı oda, başka bir merkezde.</summary>
         public PrismRoom MovedTo(int centerX, int centerZ) =>
-            new PrismRoom(Id, Shape, centerX, centerZ, HalfWidth, HalfDepth, Chamfer, SideCount,
-                YawDegrees, FloorY, Height, HasFloor, HasCeiling, edges);
+            new PrismRoom(this, centerX, centerZ, 0, 0);
+
+        /// <summary>Merkezi verilen noktaya en yakın 1/65536 m'ye taşınmış oda. Hizalama içindir.</summary>
+        public PrismRoom MovedToExact(double centerX, double centerZ)
+        {
+            Split(centerX, out int x, out int fractionX);
+            Split(centerZ, out int z, out int fractionZ);
+            return new PrismRoom(this, x, z, fractionX, fractionZ);
+        }
+
+        private static void Split(double meters, out int units, out int fine)
+        {
+            const int FinePerUnit = FinePerMeter / StructureUnits.PerMeter;
+            int total = checked((int)Math.Round(meters * FinePerMeter));
+            units = Coordinates.WorldMath.FloorDiv(total, FinePerUnit);
+            fine = Coordinates.WorldMath.FloorMod(total, FinePerUnit);
+        }
 
         public EdgeState GetEdge(int edge)
         {
             ThrowIfNotEdge(edge);
-            return (EdgeState)((edges >> (edge * 2)) & 3UL);
+            return (EdgeState)(((edge < EdgesPerWord ? lowEdges : highEdges) >> (edge % EdgesPerWord * 2)) & 3UL);
         }
+
+        /// <summary>Kapı ya da pencerenin alt ve üst kenarı, dünya Y'si (metre).</summary>
+        public void GetOpeningHeights(int edge, out double sill, out double lintel)
+        {
+            bool isWindow = GetEdge(edge) == EdgeState.Window;
+            sill = FloorYMeters + (isWindow ? WindowSillMeters : sills != null ? StructureUnits.ToMeters(sills[edge]) : 0.0);
+            lintel = sill + (isWindow ? WindowHeightMeters : DoorHeightMeters);
+        }
+
+        public static double OpeningWidth(EdgeState state) =>
+            state == EdgeState.Window ? WindowWidthMeters : DoorWidthMeters;
 
         /// <summary>İç kenarın uzunluğu (birim, aşağı yuvarlanmış).</summary>
         public int GetEdgeLength(int edge)
@@ -176,8 +289,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
         {
             get
             {
-                if (Shape == RoomShape.Round) return HalfWidth + OuterMargin;
-                return StructureUnits.SquareRoot((long)HalfWidth * HalfWidth + (long)HalfDepth * HalfDepth) + 1 + OuterMargin;
+                // Duvar x 1.5, yukarı yuvarlanmış: köşe gönyesi en çok x kök 2 uzar.
+                int margin = (WallCentimeters * StructureUnits.PerMeter * 3 / 2 + 99) / 100;
+                if (Shape == RoomShape.Round) return HalfWidth + margin;
+                return StructureUnits.SquareRoot((long)HalfWidth * HalfWidth + (long)HalfDepth * HalfDepth) + 1 + margin;
             }
         }
 
@@ -186,14 +301,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
         {
             get
             {
-                int radius = BoundingRadius;
+                double radius = StructureUnits.ToMeters(BoundingRadius);
                 double top = StructureUnits.ToMeters(FloorY + Height) + (HasCeiling ? CeilingThicknessMeters : 0.0);
                 return new Aabb(
                     new Vec3(
-                        StructureUnits.ToMeters(CenterX - radius),
+                        CenterXMeters - radius,
                         FloorYMeters - (HasFloor ? FloorThicknessMeters : 0.0),
-                        StructureUnits.ToMeters(CenterZ - radius)),
-                    new Vec3(StructureUnits.ToMeters(CenterX + radius), top, StructureUnits.ToMeters(CenterZ + radius)));
+                        CenterZMeters - radius),
+                    new Vec3(CenterXMeters + radius, top, CenterZMeters + radius));
             }
         }
 
@@ -217,7 +332,21 @@ namespace ProjectProceduralPlaytime.Core.Structures
             HalfWidth == other.HalfWidth && HalfDepth == other.HalfDepth && Chamfer == other.Chamfer &&
             SideCount == other.SideCount && YawDegrees == other.YawDegrees && FloorY == other.FloorY &&
             Height == other.Height && HasFloor == other.HasFloor && HasCeiling == other.HasCeiling &&
-            edges == other.edges;
+            WallCentimeters == other.WallCentimeters && HalfStep == other.HalfStep &&
+            fineX == other.fineX && fineZ == other.fineZ &&
+            lowEdges == other.lowEdges && highEdges == other.highEdges && SameSills(sills, other.sills);
+
+        private static bool SameSills(int[] a, int[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i] != b[i]) return false;
+            }
+
+            return true;
+        }
 
         public override bool Equals(object obj) => obj is PrismRoom other && Equals(other);
 
@@ -225,8 +354,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public override int GetHashCode() => unchecked((int)Id);
 
         public override string ToString() =>
-            $"{Shape} N={SideCount} ({StructureUnits.ToMeters(CenterX):F2}, {FloorYMeters:F2}, " +
-            $"{StructureUnits.ToMeters(CenterZ):F2}) {StructureUnits.ToMeters(HalfWidth):F2}x" +
+            $"{Shape} N={SideCount} ({CenterXMeters:F2}, {FloorYMeters:F2}, " +
+            $"{CenterZMeters:F2}) {StructureUnits.ToMeters(HalfWidth):F2}x" +
             $"{StructureUnits.ToMeters(HalfDepth):F2} yaw {YawDegrees} h {HeightMeters:F2}";
     }
 }

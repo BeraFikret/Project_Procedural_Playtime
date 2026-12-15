@@ -38,6 +38,43 @@ namespace ProjectProceduralPlaytime.Core.Structures
             output = null;
         }
 
+        /// <summary>geometry'yi temizleyip yalnızca bu hücrenin bölgeye düşen yüzleriyle doldurur.</summary>
+        public void Build(StructureCell cell, Aabb region, StructureGeometry geometry)
+        {
+            if (cell == null) throw new ArgumentNullException(nameof(cell));
+
+            output = geometry ?? throw new ArgumentNullException(nameof(geometry));
+            this.region = region;
+            output.Clear();
+
+            IReadOnlyList<PrismRoom> rooms = cell.Rooms;
+            IReadOnlyList<ConvexSolid> solids = cell.Solids;
+            for (int i = 0; i < rooms.Count; i++) AddWallsAndUpFaces(rooms[i]);
+            for (int i = 0; i < solids.Count; i++) AddSolid(solids[i], true);
+            output.PlateUpIndexCount = output.Plates.IndexCount;
+            for (int i = 0; i < rooms.Count; i++) AddDownFaces(rooms[i]);
+            for (int i = 0; i < solids.Count; i++) AddSolid(solids[i], false);
+            output = null;
+        }
+
+        // Yürünebilir katının üstü ve altı döşemedir ("Ground" layer); geri kalan her yüz duvardır.
+        private void AddSolid(ConvexSolid solid, bool wallsAndUpFaces)
+        {
+            if (!solid.Bounds.TouchesRegion(region)) return;
+
+            IReadOnlyList<ConvexFace> faces = solid.Faces;
+            for (int i = 0; i < faces.Count; i++)
+            {
+                ConvexFace face = faces[i];
+                bool isDown = solid.IsWalkable && face.Normal.Y < -0.5;
+                if (isDown == wallsAndUpFaces) continue;
+
+                bool isPlate = isDown || (solid.IsWalkable && face.Normal.Y > 0.5);
+                for (int k = 0; k < face.Count; k++) polygon[k] = face.Corner(k);
+                Emit(isPlate ? output.Plates : output.Walls, face.Count, face.Normal);
+            }
+        }
+
         private void AddWallsAndUpFaces(in PrismRoom room)
         {
             if (!room.Bounds.TouchesRegion(region)) return;
@@ -118,10 +155,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
             Vec3 outerA = footprint.Outer[edge];
             Vec3 outerB = footprint.Outer[next];
             Vec3 outward = footprint.Normals[edge];
-            double sill = isDoor ? floor : floor + PrismRoom.WindowSillMeters;
-            double lintel = sill + (isDoor ? PrismRoom.DoorHeightMeters : PrismRoom.WindowHeightMeters);
+            room.GetOpeningHeights(edge, out double sill, out double lintel);
+            bool startsAtFloor = sill <= floor;
             footprint.GetOpening(
-                edge, isDoor ? PrismRoom.DoorWidthMeters : PrismRoom.WindowWidthMeters,
+                edge, PrismRoom.OpeningWidth(isDoor ? EdgeState.Door : EdgeState.Window),
                 out Vec3 innerLeft, out Vec3 innerRight, out Vec3 outerLeft, out Vec3 outerRight);
 
             AddFaceAround(innerA, innerLeft, innerRight, innerB, floor, sill, lintel, ceiling, outward * -1.0);
@@ -133,12 +170,15 @@ namespace ProjectProceduralPlaytime.Core.Structures
             AddVertical(innerRight, outerRight, sill, lintel, along * -1.0);
             AddSection(output.Walls, innerLeft, innerRight, outerRight, outerLeft, lintel, Down);
             if (!isDoor) AddSection(output.Walls, innerLeft, innerRight, outerRight, outerLeft, sill, Up);
-            else if (room.HasFloor) AddSection(output.Plates, innerLeft, innerRight, outerRight, outerLeft, floor, Up);
+            else if (room.HasFloor || !startsAtFloor)
+            {
+                AddSection(output.Plates, innerLeft, innerRight, outerRight, outerLeft, sill, Up);
+            }
 
             if (!room.HasCeiling) AddWholeSection(output.Walls, edge, ceiling, Up);
             if (room.HasFloor) return;
 
-            if (!isDoor)
+            if (!startsAtFloor)
             {
                 AddWholeSection(output.Walls, edge, floor, Down);
                 return;

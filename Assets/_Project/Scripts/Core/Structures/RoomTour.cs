@@ -5,7 +5,7 @@ using ProjectProceduralPlaytime.Core.Geometry;
 namespace ProjectProceduralPlaytime.Core.Structures
 {
     /// <summary>
-    /// Hata ayıklama turu: çevredeki odaları, turun başladığı yere uzaklık sırasıyla birer birer verir.
+    /// Hata ayıklama turu: çevredeki rastgele odaları, turun başladığı yere uzaklık sırasıyla birer birer verir.
     /// Liste bitince son durulan yerden yeni bir tur başlar. Zemini olmayan odalar listeye girmez.
     /// </summary>
     public sealed class RoomTour
@@ -13,12 +13,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private const double SearchRadiusMeters = 320.0;
         private const double VerticalSearchMeters = 1000.0;
 
-        private readonly IStructureSource source;
+        private readonly PlaceholderStructureSource source;
         private readonly int worldSeed;
         private readonly List<PrismRoom> rooms = new List<PrismRoom>();
         private int next;
 
-        public RoomTour(IStructureSource source, int worldSeed)
+        public RoomTour(PlaceholderStructureSource source, int worldSeed)
         {
             this.source = source ?? throw new ArgumentNullException(nameof(source));
             this.worldSeed = worldSeed;
@@ -37,8 +37,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
             var reach = new Vec3(SearchRadiusMeters, VerticalSearchMeters, SearchRadiusMeters);
             source.Query(worldSeed, new Aabb(position - reach, position + reach), rooms);
 
-            // Şu an içinde (ya da hemen üstünde/altında) durulan oda atlanır.
-            rooms.RemoveAll(r => !r.HasFloor || Contains(r.Bounds, position));
+            // Test kompleksi tura girmez; şu an içinde (ya da hemen üstünde/altında) durulan oda da atlanır.
+            rooms.RemoveAll(r => !r.HasFloor || TestComplex.TryGetCell(r.Id, out _) || Contains(r.Bounds, position));
             rooms.Sort((a, b) =>
             {
                 int byDistance = SquaredDistance(a, position).CompareTo(SquaredDistance(b, position));
@@ -54,7 +54,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private static double SquaredDistance(in PrismRoom room, Vec3 position)
         {
             var center = new Vec3(
-                StructureUnits.ToMeters(room.CenterX), room.FloorYMeters, StructureUnits.ToMeters(room.CenterZ));
+                room.CenterXMeters, room.FloorYMeters, room.CenterZMeters);
             return Vec3.Dot(center - position, center - position);
         }
     }
