@@ -1,5 +1,16 @@
 # Tasarım Kararları — ProjectProceduralPlaytime
 
+## 0. İki dünya hattı
+- Oyun artık "her yer labirent" değildir. Dünya varsayılan olarak **boştur / kayadır**; içinde yalnızca yapılar (oyulmuş boşluklar) vardır: şaftlar, büyük mağaralarda asılı laboratuvarlar, grid'li test kompleksleri, organik maden.
+- Hangi hattın çalışacağını `generatorMode` belirler:
+
+| Mod | Dünya | Nerede anlatılıyor |
+|---|---|---|
+| `Structures` (varsayılan) | Boşlukta, serbest yükseklikte, çokgen tabanlı odalar | 9 "Yapı hattı" ve 11 |
+| `LegacyGrid` | Hücre ızgarası, katlar, rampalar, hacimler | 1-5 ve 10 |
+
+- Hash, havuz, bütçeli akış ve gri görünüm ikisinde de ortaktır. Legacy kodda kalır ve testleri yeşil tutulur. **1-5 ve 10. bölümlerdeki ızgara, kat ve duvar kuralları yalnızca `LegacyGrid` için geçerlidir.**
+
 ## 1. Dünya
 - Yatayda sonsuz, aşağı doğru **çok katlı** (bkz. 10), sadece 90° duvarlar, **hücre ızgarası** üzerine kurulu.
 - Varsayılan ölçüler (hepsi ayarlanabilir):
@@ -57,6 +68,8 @@
 ## 8. Bilinen sınırlar
 - Gölge mesafesi 50 m'dir (URP asset'leri), sis ise 144 m'de biter. 50 m'den uzaktaki zemin ve duvarlar güneş alır, biraz daha aydınlık görünür. Bilerek böyle bırakıldı.
 - Kat 0'da duvarların tavana değdiği yerde ince, açık renkli bir güneş sızıntısı görülebilir. Gölge bias'ını değiştirmek bunu gidermedi.
+- Yapı hattında da 50 m gölge sınırı geçerlidir; ayrıca yüksek odaların duvar köşelerinde küçük güneş lekeleri görülebilir. Geometride delik yoktur (40.000 ışınla denendi), ışığı uzak gölge haritası kaçırır.
+- Yapı hattında dikey yükleme ±1 chunk'tır (32-64 m). Sis bunu tamamen gizlemez: uzaktaki odalar yukarıda ya da aşağıda birden belirebilir. 32 m'den yüksek odaların tavanı, zeminden bakınca yüklü alanın dışında kalabilir (taranan 2048 zeminli odanın 21'i).
 - Hacimlerin üst kat kenarları açık kalabilir: oyuncu balkondan düşebilir ve rampalar kapalıyken **geri çıkamaz**.
 - Başlangıç noktasından çok uzaklaşınca **float hassasiyeti** nedeniyle titreme olur. Çözüm (**origin shifting**) v1.0 sonrasına bırakıldı.
 
@@ -132,6 +145,52 @@
 - Eski tek parça `Ground` objesi silinmedi, **devre dışı** bırakıldı; zemini artık chunk'lar getirir.
 - `ChunkGizmoPreview` sahnede kapalıdır; hata ayıklamak için açılabilir.
 
+**Yapı hattı (`Structures`)**
+
+*Ölçekler ve dünya*
+- Mimari 3 ölçektir: **Site** (makro) → **Yapı** (oda, bağlayıcı) → **Detay** (modül). Bugün yalnızca "Yapı" katmanının geometrisi ve geçici bir oda kaynağı vardır.
+- Yatayda sonsuz, Y serbesttir: yüzey y = +3.5, aşağısı negatif. Global 3.5 m kat ızgarası bu hatta **yoktur**.
+- 90° duvar kuralı yalnızca ileride grid modüllerinde geçerli olacak; odalar serbest açılı ve çokgen olabilir. Yuvarlak oda düzgün N-gendir (N 12-32, varsayılan 24).
+- **Chunk 3 boyutludur:** `Chunk3Coord(x, y, z)`, yatay 64 m, dikey 32 m (`ChunkHeightMeters`), floor bölmeyle. Yapıyla kesişmeyen chunk "boş"tur: yüklü sayılır ama hiçbir GameObject ve mesh üretmez.
+
+*Determinizm*
+- Yapısal kararlar (tür, sayı, kenar durumu, N, boyutlar) yalnızca `WorldHash`'ten ve 1/16 m'lik tamsayılardan gelir. **Hiçbir karar float trigonometriye bağlı değildir**; N-genin kenar uzunluğu tamsayı sinüs tablosundan okunur.
+- Köşeler `double`'dır ve 1/65536 m'lik ızgaraya oturtulur. Böylece chunk düzlemiyle karşılaştırma kesindir. Testler köşeleri toleransla karşılaştırır.
+- `IStructureSource.Query(worldSeed, bounds, output)` saf fonksiyondur; sonuç sırası da deterministiktir.
+
+*Oda (`PrismRoom`)*
+
+| Özellik | Değer |
+|---|---|
+| Ayak izi | Dışbükey çokgen, yukarıdan bakınca saat yönünün tersine |
+| Net yükseklik | 2.5-40 m, 0.25 m adımlı |
+| Duvar kalınlığı | 0.3 m, iç çizgiden dışa doğru |
+| Döşeme / tavan plakası | 0.5 / 0.2 m; ikisi de isteğe bağlı (`HasFloor`, `HasCeiling`) |
+| Kenar durumu | Solid, Door, Window, Open |
+| Door | 1.8 × 2.4 m, zeminde |
+| Window | 2.0 × 1.2 m, denizlik 1.1 m |
+
+- Açıklık kenarın ortasındadır ve köşelerden en az 0.5 m uzaktadır. Kenar buna yetmiyorsa (kapı için 2.8 m, pencere için 3 m) **Solid** olur.
+- Her oda iki kapalı kabuktur: iç yüzler ve dış yüzler. Kapı ve pencere ikisini yan yüzlerle birleştirir. Aynı düzlemde iki yüz yoktur.
+- Zemin ve tavan yelpaze (fan) üçgenlenir. Dışbükey olmayan ya da delikli döşeme henüz **yoktur** (M4b'nin şaft deliği ayrı iştir).
+
+*Kırpma*
+- Her chunk bütün yüzleri kendi yarı açık kutusuna (`[min, max)`) kırpar (Sutherland-Hodgman, 6 düzlem). Chunk düzlemine tam oturan yüz yalnızca **pozitif taraftaki** chunk'a aittir; çift yüz ve çatlak olmaz.
+
+*Mesh, collider ve bütçe*
+- Dolu chunk 2 GameObject, 2 mesh ve 2 `MeshCollider`'dır: duvar (Default layer) ve döşeme/tavan ("Ground" layer). Görüntü ve çarpışma aynı mesh'i kullanır. Kutu collider'lar yalnızca Legacy'dedir.
+- Collider `Physics.BakeMesh` ile **arka plan iş parçacığında** (`BakeMeshJob`) hazırlanır; ana iş parçacığına yalnızca ucuz atama kalır ve bake hiçbir kareyi bekletmez. Serbest açılı duvarları tarif etmek için kutu yetmezdi.
+- Fazlar: (1) sorgu + geometri, (2) mesh yükleme, (3) bake, (4) collider'ı açma. Ana iş parçacığındaki fazlar toplam **2 ms/kare** ile sınırlıdır. Başlangıçta ve ışınlanmada oyuncunun çevresindeki 3×3×3 chunk tek seferde kurulur.
+- Yatay yarıçap 3, dikey yarıçap **1** (`verticalRadius`), `unloadMargin` 1 (iki eksende de).
+- Görünümler havuzdan gelir. LRU önbellek bu hatta **kullanılmaz**: oda sorgusu o kadar ucuz ki saklamaya değecek veri yok (147 chunk'ın bütün ana iş parçacığı işi ~1.2 ms).
+- Duvarlar da gölge düşürür (odaların çevresi boş olduğu için güneş yandan da gelir).
+
+*Düşme güvenliği (geçici)*
+- Oyuncu y < -400 m'ye (`WorldSettings.FallResetY`) düşerse spawn odasına döner. Bu bir yer tutucudur.
+
+*Sahne*
+- `WorldMode` objesindeki `WorldModeSelector`, Play'de iki kök objeden birini açar: `StructureWorld` ya da `WorldStreamer` (Legacy). İkisi de sahnede **kapalı** kaydedilir. Seçicinin başlangıç değeri `WorldSettings.GeneratorMode`'dan gelir, Inspector'dan değiştirilir.
+
 **Kamera**
 - Birinci şahıs; kamera oyuncu kapsülünün child'ı, göz yüksekliği ~1.6 m (duvar 3 m).
 
@@ -172,3 +231,18 @@
 
 **Kapsam sınırı**
 - Modül, doku, lamba, merdiven yoktur. Modüller geldiğinde yalnızca `VolumePlacement` değişmelidir; eleme, sorgu ve geometri aynı kalır. Tek uygulaması olan bir arayüz (`IVolumeProvider`) şimdilik eklenmedi, bu ayrım yeterlidir.
+
+## 11. Geçici oda kaynağı ve açık maddeler (yapı hattı)
+
+**`PlaceholderStructureSource` (GEÇİCİ, M4b'de site sistemiyle değişecek)**
+- Dünya 128 m'lik makro hücrelere bölünür. Hücreler orijine ortalıdır: (0, 0) hücresi -64..+64 m arasıdır ve içinde **yalnızca spawn odası** vardır.
+- Diğer hücrelerde hash ile 0-3 oda bulunur. Her oda ayrı bir 64 m'lik çeyreğe konur ve çeyrek kenarından en az 1 m içeride kalır. Bu yüzden iki oda arasında en az 2 m boşluk kesindir ve chunk yalnızca değdiği makro hücrelere bakar. En büyük yapı 62 m'dir (`MaxStructureExtentMeters`).
+- Türler: dikdörtgen (%40), sekizgen (%20), yuvarlak (%20), boru/kule (%20; 20-40 m, zeminsiz ya da tavansız olabilir). Açı 0-359 tam derece, zemin -200..+3.5 m.
+- Kenarlar: %70 Solid, %14 Door, %11 Window, %5 Open. Sığmayan kapı ve pencere Solid'e döner.
+- **Spawn odası:** orijinde, yarıçap 10 m, yükseklik 4 m, zemin y = 0, 3 kapı. **16 kenarlıdır**, çünkü 24 kenarda bir kenar 2.6 m olur ve kapıya (2.8 m) yetmez.
+- Chunk'ların yaklaşık %6'sı doludur (seed 12345, 41×41 yatay × 9 dikey chunk).
+
+**Açık maddeler**
+- **Erişilebilirlik garantisi yok:** odalar birbirine bağlı değildir; kapı boşluğa açılır ve F5 ile ışınlanılır. Garanti M5'te ağaç biçimli bağlantı grafıyla gelecek.
+- Site sistemi ve şaft deliği (M4b), merdiven/köprü (M5), grid modülleri ve maden (M6-7), yüzey binası sonraki aşamalardadır.
+- `verticalRadius` 2 olmalı mı? Yüksek odaların tavanı için gerekebilir (bkz. 8); M4b'nin yapılarıyla yeniden ölçülecek.
