@@ -1,3 +1,5 @@
+using System;
+
 namespace ProjectProceduralPlaytime.Core.Hashing
 {
     /// <summary>
@@ -35,6 +37,26 @@ namespace ProjectProceduralPlaytime.Core.Hashing
                 ulong hash = Mix64((ulong)(uint)worldSeed + GoldenGamma);
                 hash = Mix64((hash ^ packedCoords) + GoldenGamma);
                 return Mix64((hash ^ (uint)channel) + GoldenGamma);
+            }
+        }
+
+        /// <summary>
+        /// Katın kendi seed'i. Kat 0'da worldSeed aynen döner; böylece tek katlı dünyalar değişmez.
+        /// </summary>
+        public static int LevelSeed(int worldSeed, int level)
+        {
+            if (level < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(level), level, "Kat negatif olamaz.");
+            }
+
+            if (level == 0) return worldSeed;
+
+            unchecked
+            {
+                ulong hash = Mix64((ulong)(uint)worldSeed + GoldenGamma);
+                hash = Mix64((hash ^ (uint)level) + GoldenGamma);
+                return (int)(uint)(hash >> 32);
             }
         }
 

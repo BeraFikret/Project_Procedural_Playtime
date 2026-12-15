@@ -32,6 +32,12 @@ namespace ProjectProceduralPlaytime.Core.Generation
         /// <summary>Tavan kutusunun kalınlığı (metre).</summary>
         public double CeilingThicknessMeters { get; }
 
+        /// <summary>Bir kat-chunk'ta aşağı iniş rampası olma olasılığı, [0, 1].</summary>
+        public double RampProbability { get; }
+
+        /// <summary>İki katın zemini arasındaki yükseklik farkı: duvar + aradaki plaka (metre).</summary>
+        public double LevelHeightMeters => WallHeightMeters + FloorThicknessMeters;
+
         /// <summary>Chunk'ın bir kenarının dünyadaki uzunluğu (metre).</summary>
         public double ChunkWorldSizeMeters => CellSizeMeters * ChunkSizeInCells;
 
@@ -43,7 +49,8 @@ namespace ProjectProceduralPlaytime.Core.Generation
             double wallHeightMeters = 3.0,
             double wallThicknessMeters = 0.2,
             double floorThicknessMeters = 0.5,
-            double ceilingThicknessMeters = 0.2)
+            double ceilingThicknessMeters = 0.2,
+            double rampProbability = 0.5)
         {
             ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
 
@@ -56,6 +63,11 @@ namespace ProjectProceduralPlaytime.Core.Generation
             if (!(wallProbability >= 0.0 && wallProbability <= 1.0))
             {
                 throw new ArgumentOutOfRangeException(nameof(wallProbability), wallProbability, "0 ile 1 arasında olmalı.");
+            }
+
+            if (!(rampProbability >= 0.0 && rampProbability <= 1.0))
+            {
+                throw new ArgumentOutOfRangeException(nameof(rampProbability), rampProbability, "0 ile 1 arasında olmalı.");
             }
 
             if (spawnClearRadiusCells < 0)
@@ -82,6 +94,7 @@ namespace ProjectProceduralPlaytime.Core.Generation
             WallThicknessMeters = wallThicknessMeters;
             FloorThicknessMeters = floorThicknessMeters;
             CeilingThicknessMeters = ceilingThicknessMeters;
+            RampProbability = rampProbability;
         }
 
         private static void ThrowIfNotPositiveFinite(double value, string paramName)
