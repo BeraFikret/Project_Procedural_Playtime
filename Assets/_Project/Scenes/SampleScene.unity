@@ -326,7 +326,7 @@ Light:
     m_Strength: 1
     m_Bias: 0.05
     m_NormalBias: 0.4
-    m_NearPlane: 0.2
+    m_NearPlane: 10
     m_CullingMatrixOverride:
       e00: 1
       e01: 0
@@ -416,6 +416,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.StreamingDebugHud
   streamer: {fileID: 0}
   structureStreamer: {fileID: 465088819}
+  doorInteractor: {fileID: 983008624}
   visible: 0
 --- !u!114 &465088818
 MonoBehaviour:
@@ -447,12 +448,15 @@ MonoBehaviour:
   target: {fileID: 983008622}
   worldSeed: 12345
   loadRadius: 3
-  verticalRadius: 1
+  verticalRadius: 5
   unloadMargin: 1
   buildBudgetMs: 2
   wallMaterial: {fileID: 2100000, guid: 3e80b30893ea9d04b8765b96403f7b7c, type: 2}
   floorMaterial: {fileID: 2100000, guid: 9faed36e9e946674b8b1610aa9338e6f, type: 2}
   ceilingMaterial: {fileID: 2100000, guid: bc111c0a9c1f9d6498ed838ffe9acc24, type: 2}
+  doorMaterial: {fileID: 2100000, guid: bb6168aa21a365a4389889794449249a, type: 2}
+  maxPortalHops: 4
+  visibilityGraceSeconds: 3
 --- !u!4 &465088820
 Transform:
   m_ObjectHideFlags: 0
@@ -711,6 +715,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.StreamingDebugHud
   streamer: {fileID: 861036108}
   structureStreamer: {fileID: 0}
+  doorInteractor: {fileID: 0}
   visible: 0
 --- !u!114 &861036107
 MonoBehaviour:
@@ -780,6 +785,7 @@ GameObject:
   - component: {fileID: 983008618}
   - component: {fileID: 983008617}
   - component: {fileID: 983008623}
+  - component: {fileID: 983008624}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -955,6 +961,20 @@ MonoBehaviour:
   cameraTransform: {fileID: 87059381}
   mouseSensitivity: 2
   invertY: 0
+--- !u!114 &983008624
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 983008616}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 63ec672c7b0c4e945baff1f118d7c3d3, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.DoorInteractor
+  cameraTransform: {fileID: 87059381}
+  streamer: {fileID: 465088819}
 --- !u!1 &1381576934
 GameObject:
   m_ObjectHideFlags: 0
