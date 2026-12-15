@@ -28,6 +28,7 @@ An infinite, single-floor, Backrooms-style procedurally generated world in Unity
 ## Unity safety
 - Never hand-edit `.unity`, `.prefab`, `.mat`, `.meta` or `ProjectSettings/*` files.
 - For Editor-side work (creating prefabs, assigning references, layers, tags), give the user a step-by-step list instead.
+- Exception: the streaming scene and its materials are set up by `Assets/_Project/Editor/ProjectSetupMenu.cs` through the Unity API (menu `Tools/ProjectProceduralPlaytime/Setup Streaming Scene`, or batchmode `-executeMethod ProjectProceduralPlaytime.EditorTools.ProjectSetupMenu.SetupStreamingScene`). It must stay idempotent.
 - Never create or delete `.meta` files. If a file is moved, its `.meta` moves with it (prefer moving inside the Editor).
 
 ## Working with the user
@@ -45,19 +46,21 @@ The player (Rigidbody capsule + `Assets/_Project/Scripts/Player/CharacterMovemen
 ## Assembly and test plan
 | Assembly | Status | Contents | References |
 |---|---|---|---|
-| `ProjectProceduralPlaytime.Core` | exists (`Scripts/Core/`) | Pure C#, independent of Unity (`noEngineReferences`): coordinates, hash, ChunkData generation, LRU cache. No MonoBehaviours. | none |
+| `ProjectProceduralPlaytime.Core` | exists (`Scripts/Core/`) | Pure C#, independent of Unity (`noEngineReferences`): coordinates, hash, ChunkData generation, LRU cache, wall/floor/ceiling geometry, streaming planner, object pool. No MonoBehaviours. | none |
+| `ProjectProceduralPlaytime.World` | exists (`Scripts/World/`) | Chunk streaming, GameObject pools, fog/light, debug HUD, gizmo preview. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
 | `ProjectProceduralPlaytime.Tests.EditMode` | exists (`Tests/EditMode/`) | EditMode tests and their helpers (ASCII map, BFS) | Core |
-| `ProjectProceduralPlaytime.World` | planned | World MonoBehaviours. Gets the player as a `[SerializeField] private Transform`, so it needs no reference to Player. | Core only |
+| `ProjectProceduralPlaytime.Tests.PlayMode` | exists (`Tests/PlayMode/`) | PlayMode smoke tests for streaming and atmosphere | Core, World |
 | `ProjectProceduralPlaytime.Player` | planned | Player code | no project assemblies |
 
-Until the World and Player `.asmdef` files exist, that code compiles into the default `Assembly-CSharp`, which sees Core automatically (`autoReferenced`). Reference assemblies by name, not by GUID.
+Player code has no `.asmdef` yet and compiles into the default `Assembly-CSharp`; `Assets/_Project/Editor/` compiles into `Assembly-CSharp-Editor`. Both see Core and World automatically (`autoReferenced`). Reference assemblies by name, not by GUID.
 
-Tests use the Unity Test Framework (EditMode). They cover:
+Tests use the Unity Test Framework. PlayMode tests cover the 3x3 start area, the per-frame budget, re-centering, cancelled builds, identical walls after returning, and bounded object counts. EditMode tests cover:
 - **Determinism:** same seed + coordinate → exactly identical ChunkData, with and without the cache.
 - **FloorDiv / FloorMod:** including negative values (required cases are in `DESIGN.md`, section 9).
 - **Hash:** golden values, uniqueness and distribution. If a golden value test fails, fix the hash code; never update the expected values, because that changes every existing world.
 - **Chunk borders:** neighbouring chunks agree on the wall decision for their shared edge.
 - **Cache:** eviction order, counters, no allocation on a hit.
+- **Streaming:** wall/floor/ceiling placement, load/unload plan and its order, object pool.
 - **Diagnostics:** reachable-cell ratio per seed and an ASCII map, written to the test output.
 
 Never change test thresholds or `WorldSettings` defaults just to make a test pass.
@@ -70,6 +73,7 @@ $testArgs = "-batchmode -nographics -projectPath `"$PWD`" -runTests -testPlatfor
 $process = Start-Process $unity -ArgumentList $testArgs -PassThru -Wait
 $process.ExitCode
 ```
+- Run it twice: once with `-testPlatform EditMode`, once with `-testPlatform PlayMode`.
 - Exit code 0 = all passed, 2 = test failures; anything else = it did not run properly (read the log).
 - Do not add `-quit` to a test run; Unity may exit before the tests finish.
 - Compile check only: replace the `-runTests ... -testResults ...` part with `-quit` and search the log for `error CS`.
@@ -84,6 +88,8 @@ Assets/_Project/
     Core/
   Tests/
     EditMode/
+    PlayMode/
+  Editor/
   Prefabs/
   Materials/
   Scenes/
