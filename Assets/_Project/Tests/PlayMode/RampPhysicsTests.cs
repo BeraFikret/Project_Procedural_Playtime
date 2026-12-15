@@ -20,6 +20,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private const float RampRun = 12f;
         private const float MaxSeconds = 5f;
 
+        // Rampalar varsayılan olarak kapalıdır; bu testler onları açar.
+        private static readonly WorldSettings Settings = new WorldSettings(enableRamps: true);
+
         private GameObject player;
         private GameObject streamerObject;
         private PhysicsMaterial noFriction;
@@ -136,7 +139,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     for (int x = -radius; x <= radius; x++)
                     {
                         if (ConnectorRules.TryGetDownRamp(
-                            WorldSettings.Default, Seed, new LevelChunkCoord(0, x, y), out Ramp ramp) &&
+                            Settings, Seed, new LevelChunkCoord(0, x, y), out Ramp ramp) &&
                             ramp.Direction == direction)
                         {
                             return ramp;
@@ -178,7 +181,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject = new GameObject("Streamer");
             streamerObject.SetActive(false);
             var streamer = streamerObject.AddComponent<ChunkStreamer>();
-            streamer.Configure(player.transform, Seed, 3, 1, 1, 2f, null, null, null, 128);
+            streamer.Configure(player.transform, Seed, 3, 1, 1, 2f, null, null, null, null, 128, Settings);
             streamerObject.SetActive(true);
             return streamer;
         }

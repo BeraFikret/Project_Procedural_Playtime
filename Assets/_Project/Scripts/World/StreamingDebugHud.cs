@@ -6,15 +6,15 @@ using UnityEngine;
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5, en yakın aşağı rampanın başına ışınlar;
-    /// yalnızca Editor'de ve Development build'de çalışır.
+    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5, en yakın yüksek hacmin içine (rampalar
+    /// açıksa en yakın rampanın başına) ışınlar; yalnızca Editor'de ve Development build'de çalışır.
     /// </summary>
     public class StreamingDebugHud : MonoBehaviour
     {
         private const float TextUpdateInterval = 0.25f;
         private const float FpsSmoothing = 0.05f;
 
-        private static readonly Rect PanelRect = new Rect(10f, 10f, 400f, 225f);
+        private static readonly Rect PanelRect = new Rect(10f, 10f, 540f, 245f);
 
         [SerializeField] private ChunkStreamer streamer;
         [SerializeField] private bool visible;
@@ -50,7 +50,7 @@ namespace ProjectProceduralPlaytime.World
                 nextTextTime = 0f;
             }
 
-            if (Debug.isDebugBuild && Input.GetKeyDown(KeyCode.F5)) TeleportToNearestRamp();
+            if (Debug.isDebugBuild && Input.GetKeyDown(KeyCode.F5)) Teleport();
 
             // Metin her karede değil, saniyede ~4 kez yenilenir.
             if (visible && streamer != null && Time.unscaledTime >= nextTextTime)
@@ -60,18 +60,21 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
-        private void TeleportToNearestRamp()
+        private void Teleport()
         {
             if (streamer == null) return;
 
-            if (streamer.TryFindNearestDownRamp(out _, out Vector3 entryPosition))
+            bool found = streamer.RampsEnabled
+                ? streamer.TryFindNearestDownRamp(out _, out Vector3 position)
+                : streamer.TryFindNearestTallVolume(out _, out position);
+            if (found)
             {
-                streamer.TeleportTarget(entryPosition);
+                streamer.TeleportTarget(position);
                 nextTextTime = 0f;
             }
             else
             {
-                Debug.LogWarning("StreamingDebugHud: Yakında aşağı inen rampa yok.", this);
+                Debug.Log("StreamingDebugHud: Yakında ışınlanacak yer yok; F5 yok sayıldı.", this);
             }
         }
 
@@ -103,9 +106,10 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Chunk: ").Append(center.Chunk.X).Append(", ").Append(center.Chunk.Y);
 
             builder.Append("\nYüklü chunk: ").Append(streamer.LoadedChunkCount).Append("  (");
-            for (int level = Mathf.Max(0, center.Level - 1); level <= center.Level + 1; level++)
+            int firstLevel = Mathf.Max(0, center.Level - streamer.LevelReach);
+            for (int level = firstLevel; level <= center.Level + streamer.LevelReach; level++)
             {
-                if (level > Mathf.Max(0, center.Level - 1)) builder.Append(", ");
+                if (level > firstLevel) builder.Append(", ");
                 builder.Append("kat ").Append(level).Append(": ").Append(streamer.CountChunksOnLevel(level));
             }
 
@@ -122,6 +126,41 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Collider: ").Append(pool.CollidersCreated);
             builder.Append("\nKurulum: ").Append(streamer.LastBuildMs.ToString("F2")).Append(" ms");
 
+            AppendVolumes();
+            if (streamer.RampsEnabled) AppendNearestRamp();
+            if (Debug.isDebugBuild) builder.Append("\nF5: ışınlan");
+            content.text = builder.ToString();
+        }
+
+        private void AppendVolumes()
+        {
+            builder.Append("\nHacim: ");
+            if (streamer.TryGetTargetVolume(out VolumeSpec current))
+            {
+                builder.Append(current.LevelSpan).Append(" kat, tavan ");
+                builder.Append(current.ClearHeightMeters.ToString("F1")).Append(" m");
+            }
+            else
+            {
+                builder.Append("yok (normal oda)");
+            }
+
+            builder.Append("\nEn yakın yüksek hacim: ");
+            if (streamer.TryFindNearestTallVolume(out VolumeSpec nearest, out Vector3 position))
+            {
+                builder.Append("x ").Append(Mathf.RoundToInt(position.x));
+                builder.Append(", z ").Append(Mathf.RoundToInt(position.z));
+                builder.Append("  (zemin kat ").Append(nearest.FloorLevel).Append(", ");
+                builder.Append(nearest.LevelSpan).Append(" kat)");
+            }
+            else
+            {
+                builder.Append("yok");
+            }
+        }
+
+        private void AppendNearestRamp()
+        {
             builder.Append("\nEn yakın aşağı rampa: ");
             if (streamer.TryFindNearestDownRamp(out Ramp ramp, out Vector3 entry))
             {
@@ -132,9 +171,6 @@ namespace ProjectProceduralPlaytime.World
             {
                 builder.Append("yok");
             }
-
-            if (Debug.isDebugBuild) builder.Append("\nF5: rampaya ışınlan");
-            content.text = builder.ToString();
         }
 
         private static string DirectionName(RampDirection direction)

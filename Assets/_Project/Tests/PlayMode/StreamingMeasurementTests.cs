@@ -33,7 +33,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject = new GameObject("Streamer");
             streamerObject.SetActive(false);
             var streamer = streamerObject.AddComponent<ChunkStreamer>();
-            streamer.Configure(targetObject.transform, 12345, 3, 1, 1, 2f, null, null, null, 128);
+            streamer.Configure(targetObject.transform, 12345, 3, 1, 1, 2f, null, null, null, null, 128);
 
             var watch = Stopwatch.StartNew();
             streamerObject.SetActive(true);

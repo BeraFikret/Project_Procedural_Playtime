@@ -18,8 +18,12 @@ namespace ProjectProceduralPlaytime.World
         private static readonly Color AmbientEquator = Gray(0.58f); // Yana bakan yüzler (duvar).
         private static readonly Color AmbientGround = Gray(0.36f);  // Aşağı bakan yüzler (tavan).
 
+        // Hafif soğuk beyaz.
+        private static readonly Color SunColor = new Color(0.92f, 0.96f, 1f);
+        private const float SunIntensity = 0.8f;
+
         [SerializeField] private ChunkStreamer streamer;
-        [Tooltip("Varsa kapatılır; kapalı mekânda güneş ışığı yoktur.")]
+        [Tooltip("Gökyüzü ışığı (Directional Light). Yeraltına girmesini tavan plakalarının gölgesi engeller.")]
         [SerializeField] private Light sun;
         [Tooltip("Boşsa Camera.main kullanılır.")]
         [SerializeField] private Camera targetCamera;
@@ -58,7 +62,14 @@ namespace ProjectProceduralPlaytime.World
             RenderSettings.ambientEquatorColor = AmbientEquator;
             RenderSettings.ambientGroundColor = AmbientGround;
 
-            if (sun != null) sun.enabled = false;
+            if (sun != null)
+            {
+                sun.enabled = true;
+                sun.useColorTemperature = false;
+                sun.color = SunColor;
+                sun.intensity = SunIntensity;
+                sun.shadows = LightShadows.Soft;
+            }
 
             Camera cameraToSet = targetCamera != null ? targetCamera : Camera.main;
             if (cameraToSet != null)

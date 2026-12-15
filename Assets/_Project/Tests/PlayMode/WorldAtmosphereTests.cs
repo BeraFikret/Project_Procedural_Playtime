@@ -29,7 +29,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             camera.transform.SetParent(root.transform);
 
             var streamer = root.AddComponent<ChunkStreamer>();
-            streamer.Configure(root.transform, 12345, 3, 1, 1, 2f, null, null, null, 128);
+            streamer.Configure(root.transform, 12345, 3, 1, 1, 2f, null, null, null, null, 128);
             root.AddComponent<WorldAtmosphere>().Configure(streamer, sun, camera);
             root.SetActive(true);
             yield return null;
@@ -43,7 +43,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             AssertGray(0.78f, RenderSettings.ambientSkyColor);
             AssertGray(0.58f, RenderSettings.ambientEquatorColor);
             AssertGray(0.36f, RenderSettings.ambientGroundColor);
-            Assert.IsFalse(sun.enabled);
+            Assert.IsTrue(sun.enabled);
+            Assert.AreEqual(0.8f, sun.intensity, 0.001f);
+            Assert.AreEqual(LightShadows.Soft, sun.shadows);
             Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
             Assert.AreEqual(RenderSettings.fogColor, camera.backgroundColor);
         }

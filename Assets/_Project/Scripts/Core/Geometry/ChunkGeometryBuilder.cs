@@ -29,12 +29,18 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         private readonly int stride;
         private readonly bool[] northWalls;
         private readonly bool[] eastWalls;
-        private readonly bool[] coveredCells;
 
         // Zemin ve tavan yüzü çizilmeyecek hücreler (rampa delikleri ve hacimler).
         private readonly bool[] floorHoles;
         private readonly bool[] ceilingHoles;
         private readonly List<VolumeSpec> volumes = new List<VolumeSpec>(8);
+
+        // Plaka kutuları için: deliklerin dikdörtgenleri, kenar çizgileri ve dolan gözler.
+        private readonly List<(double MinX, double MinZ, double MaxX, double MaxZ)> holes =
+            new List<(double MinX, double MinZ, double MaxX, double MaxZ)>(8);
+        private readonly List<double> linesX = new List<double>(16);
+        private readonly List<double> linesZ = new List<double>(16);
+        private readonly List<bool> covered = new List<bool>(256);
 
         // Yalnızca Build süresince geçerli olan değerler.
         private ChunkGeometry output;
@@ -53,7 +59,6 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             stride = size + 2;
             northWalls = new bool[stride * stride];
             eastWalls = new bool[stride * stride];
-            coveredCells = new bool[size * size];
             floorHoles = new bool[size * size];
             ceilingHoles = new bool[size * size];
         }
@@ -116,7 +121,7 @@ namespace ProjectProceduralPlaytime.Core.Geometry
                 if (volumes[i].FloorLevel == level && volumes[i].TopLevel == 0) AddVolumeCeiling(volumes[i]);
             }
 
-            AddPlateBoxes();
+            AddPlateBoxes(level, connectors);
 
             if (level == 0)
             {
@@ -272,13 +277,14 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         }
 
         // Delik dışındaki her hücre için bir yatay yüz.
-        private void AddCellQuads(bool[] holes, double height, double normalY)
+        private void AddCellQuads(bool[] holeCells, double height, double normalY)
         {
             for (int y = 0; y < size; y++)
             {
                 for (int x = 0; x < size; x++)
                 {
-                    if (!holes[y * size + x]) AddHorizontalQuad(x * cellSize, y * cellSize, cellSize, cellSize, height, normalY);
+                    if (holeCells[y * size + x]) continue;
+                    AddHorizontalQuad(x * cellSize, y * cellSize, cellSize, cellSize, height, normalY);
                 }
             }
         }
@@ -372,11 +378,6 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             AddHoleSide(new Vec3(x + t, 0.0, z + depth - t), alongX, width - 2.0 * t, alongZ * -1.0);
             AddHoleSide(new Vec3(x + t, 0.0, z + t), alongZ, depth - 2.0 * t, alongX);
             AddHoleSide(new Vec3(x + width - t, 0.0, z + t), alongZ, depth - 2.0 * t, alongX * -1.0);
-
-            AddRimBox(x, z, width, t);
-            AddRimBox(x, z + depth - t, width, t);
-            AddRimBox(x, z + t, t, depth - 2.0 * t);
-            AddRimBox(x + width - t, z + t, t, depth - 2.0 * t);
         }
 
         private void AddRimStrips(VolumeSpec volume, double height, double normalY)
@@ -387,13 +388,6 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             AddHorizontalQuad(x, z + depth - t, width, t, height, normalY);
             AddHorizontalQuad(x, z + t, t, depth - 2.0 * t, height, normalY);
             AddHorizontalQuad(x + width - t, z + t, t, depth - 2.0 * t, height, normalY);
-        }
-
-        private void AddRimBox(double x, double z, double sizeX, double sizeZ)
-        {
-            double thickness = settings.FloorThicknessMeters;
-            output.AddPlateBox(new SurfaceBox(
-                x + sizeX * 0.5, -thickness * 0.5, z + sizeZ * 0.5, sizeX, thickness, sizeZ));
         }
 
         // Eğik yüzey, çarpışma kutusu ve deliğin yan yüzleri.
@@ -466,41 +460,106 @@ namespace ProjectProceduralPlaytime.Core.Geometry
         private double WorldAlong(Vec3 local, Vec3 direction) =>
             (worldX + local.X) * direction.X + (worldZ + local.Z) * direction.Z;
 
-        // Açgözlü birleştirme: her dikdörtgen önce X, sonra Z boyunca olabildiğince genişler.
-        private void AddPlateBoxes()
+        // Plakayı, deliklerin kenarlarından geçen çizgilerle kaba bir ızgaraya böler ve dolu gözleri açgözlü
+        // birleştirir: her dikdörtgen önce X, sonra Z boyunca olabildiğince genişler.
+        private void AddPlateBoxes(int level, ChunkConnectors connectors)
         {
-            double thickness = settings.FloorThicknessMeters;
-            Array.Copy(floorHoles, coveredCells, floorHoles.Length);
-
-            for (int y = 0; y < size; y++)
+            holes.Clear();
+            double side = size * cellSize;
+            if (connectors.Down.HasValue)
             {
-                for (int x = 0; x < size; x++)
+                GetRampFrame(connectors.Down.Value, out Vec3 topCenter, out Vec3 along, out Vec3 across);
+                Vec3 a = topCenter - across * (cellSize * 0.5);
+                Vec3 b = topCenter + across * (cellSize * 0.5) + along * (Ramp.LengthInCells * cellSize);
+                holes.Add((Math.Min(a.X, b.X), Math.Min(a.Z, b.Z), Math.Max(a.X, b.X), Math.Max(a.Z, b.Z)));
+            }
+
+            for (int i = 0; i < volumes.Count; i++)
+            {
+                if (volumes[i].FloorLevel == level) continue;
+
+                GetVolumeRect(volumes[i], out double x, out double z, out double width, out double depth);
+                double t = halfThickness;
+                holes.Add((x + t, z + t, x + width - t, z + depth - t));
+            }
+
+            linesX.Clear();
+            linesZ.Clear();
+            AddLines(0.0, 0.0, side, side);
+            for (int i = 0; i < holes.Count; i++) AddLines(holes[i].MinX, holes[i].MinZ, holes[i].MaxX, holes[i].MaxZ);
+
+            int columns = linesX.Count - 1;
+            int rows = linesZ.Count - 1;
+            covered.Clear();
+            for (int y = 0; y < rows; y++)
+            {
+                for (int x = 0; x < columns; x++)
                 {
-                    if (coveredCells[y * size + x]) continue;
+                    covered.Add(IsInHole((linesX[x] + linesX[x + 1]) * 0.5, (linesZ[y] + linesZ[y + 1]) * 0.5));
+                }
+            }
 
-                    int width = 1;
-                    while (x + width < size && !coveredCells[y * size + x + width]) width++;
+            for (int y = 0; y < rows; y++)
+            {
+                for (int x = 0; x < columns; x++)
+                {
+                    if (covered[y * columns + x]) continue;
 
-                    int depth = 1;
-                    while (y + depth < size && IsRowFree(x, y + depth, width)) depth++;
+                    int endX = x + 1;
+                    while (endX < columns && !covered[y * columns + endX]) endX++;
 
-                    for (int row = y; row < y + depth; row++)
+                    int endY = y + 1;
+                    while (endY < rows && IsRowFree(endY * columns + x, endX - x)) endY++;
+
+                    for (int row = y; row < endY; row++)
                     {
-                        for (int i = x; i < x + width; i++) coveredCells[row * size + i] = true;
+                        for (int i = x; i < endX; i++) covered[row * columns + i] = true;
                     }
 
-                    output.AddPlateBox(new SurfaceBox(
-                        (x + width * 0.5) * cellSize, -thickness * 0.5, (y + depth * 0.5) * cellSize,
-                        width * cellSize, thickness, depth * cellSize));
+                    AddPlateBox(linesX[x], linesZ[y], linesX[endX], linesZ[endY]);
                 }
             }
         }
 
-        private bool IsRowFree(int x, int y, int width)
+        private void AddPlateBox(double minX, double minZ, double maxX, double maxZ)
         {
-            for (int i = x; i < x + width; i++)
+            double thickness = settings.FloorThicknessMeters;
+            output.AddPlateBox(new SurfaceBox(
+                (minX + maxX) * 0.5, -thickness * 0.5, (minZ + maxZ) * 0.5, maxX - minX, thickness, maxZ - minZ));
+        }
+
+        private void AddLines(double minX, double minZ, double maxX, double maxZ)
+        {
+            AddLine(linesX, minX);
+            AddLine(linesX, maxX);
+            AddLine(linesZ, minZ);
+            AddLine(linesZ, maxZ);
+        }
+
+        // Sıralı ekler (List.Sort bellek ayırıyor). Aynı hizadaki iki delik tek çizgi sayılır; yoksa sıfır
+        // genişlikte kutu çıkardı.
+        private static void AddLine(List<double> lines, double value)
+        {
+            int index = 0;
+            while (index < lines.Count && lines[index] < value - 1e-6) index++;
+            if (index == lines.Count || lines[index] > value + 1e-6) lines.Insert(index, value);
+        }
+
+        private bool IsInHole(double x, double z)
+        {
+            for (int i = 0; i < holes.Count; i++)
             {
-                if (coveredCells[y * size + i]) return false;
+                if (x > holes[i].MinX && x < holes[i].MaxX && z > holes[i].MinZ && z < holes[i].MaxZ) return true;
+            }
+
+            return false;
+        }
+
+        private bool IsRowFree(int first, int count)
+        {
+            for (int i = first; i < first + count; i++)
+            {
+                if (covered[i]) return false;
             }
 
             return true;

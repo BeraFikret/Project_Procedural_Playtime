@@ -18,7 +18,7 @@ namespace ProjectProceduralPlaytime.EditorTools
         private const string ProjectFolder = "Assets/_Project";
         private const string MaterialsFolder = ProjectFolder + "/Materials";
 
-        private static readonly Color NeutralGray = new Color(0.8f, 0.8f, 0.8f);
+        private const string TopCeilingName = "CeilingTop";
 
         // Batchmode: -executeMethod ProjectProceduralPlaytime.EditorTools.ProjectSetupMenu.SetupStreamingScene
         [MenuItem("Tools/ProjectProceduralPlaytime/Setup Streaming Scene")]
@@ -29,6 +29,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             Material wall = GetOrCreateMaterial("Wall");
             Material floor = GetOrCreateMaterial("Floor");
             Material ceiling = GetOrCreateMaterial("Ceiling");
+            Material topCeiling = GetOrCreateMaterial(TopCeilingName);
 
             GameObject player = FindRequiredRoot(scene, "Player");
             Camera playerCamera = player.GetComponentInChildren<Camera>(true);
@@ -44,7 +45,8 @@ namespace ProjectProceduralPlaytime.EditorTools
                 gizmoPreview.enabled = false;
             }
 
-            WorldAtmosphere atmosphere = SetupStreamer(scene, player.transform, sun, playerCamera, wall, floor, ceiling);
+            WorldAtmosphere atmosphere = SetupStreamer(
+                scene, player.transform, sun, playerCamera, wall, floor, ceiling, topCeiling);
             SetupPlayerLight(player.transform);
 
             // Sis ayarı sahneye de yazılır; yoksa build alırken Unity sis shader'larını eleyebilir.
@@ -60,24 +62,27 @@ namespace ProjectProceduralPlaytime.EditorTools
         {
             if (!TryOpenScene(out Scene scene)) return;
 
-            foreach (string name in new[] { "Wall", "Floor", "Ceiling" })
+            foreach (string name in new[] { "Wall", "Floor", "Ceiling", TopCeilingName })
             {
                 Material material = GetOrCreateMaterial(name);
-                MakeNeutral(material);
+                MakeNeutral(material, name);
                 EditorUtility.SetDirty(material);
                 AssetDatabase.SaveAssetIfDirty(material);
             }
 
-            // Işıklar silinmez, yalnızca kapatılır.
-            FindRequiredRoot(scene, "Directional Light").GetComponent<Light>().enabled = false;
+            // Oyuncu ışığı silinmez, yalnızca kapatılır.
             Transform playerLight = FindRequiredRoot(scene, "Player").transform.Find("PlayerLight");
             if (playerLight != null) playerLight.GetComponent<Light>().enabled = false;
 
-            // Ortam ışığı, sis ve kamera arka planının tek kaynağı WorldAtmosphere'dir.
-            if (!FindRequiredRoot(scene, "WorldStreamer").TryGetComponent(out WorldAtmosphere atmosphere))
+            // Güneş, ortam ışığı, sis ve kamera arka planının tek kaynağı WorldAtmosphere'dir.
+            GameObject streamerObject = FindRequiredRoot(scene, "WorldStreamer");
+            if (!streamerObject.TryGetComponent(out WorldAtmosphere atmosphere) ||
+                !streamerObject.TryGetComponent(out ChunkStreamer streamer))
             {
-                throw new InvalidOperationException("WorldAtmosphere yok; önce Setup Streaming Scene çalıştırılmalı.");
+                throw new InvalidOperationException("WorldStreamer eksik; önce Setup Streaming Scene çalıştırılmalı.");
             }
+
+            AssignTopCeiling(streamer, GetOrCreateMaterial(TopCeilingName));
 
             atmosphere.Apply();
             SaveScene(scene);
@@ -106,9 +111,19 @@ namespace ProjectProceduralPlaytime.EditorTools
             if (!EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Sahne kaydedilemedi.");
         }
 
+        // Sahnedeki streamer bu alan eklenmeden önce kurulmuştu; diğer ayarlarına dokunmadan yalnızca bu atanır.
+        private static void AssignTopCeiling(ChunkStreamer streamer, Material material)
+        {
+            var serialized = new SerializedObject(streamer);
+            SerializedProperty property = serialized.FindProperty("topCeilingMaterial");
+            if (property == null) throw new InvalidOperationException("topCeilingMaterial alanı bulunamadı.");
+            property.objectReferenceValue = material;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         private static WorldAtmosphere SetupStreamer(
             Scene scene, Transform player, Light sun, Camera playerCamera,
-            Material wall, Material floor, Material ceiling)
+            Material wall, Material floor, Material ceiling, Material topCeiling)
         {
             GameObject streamerObject = FindRoot(scene, "WorldStreamer");
             if (streamerObject == null)
@@ -120,7 +135,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             if (!streamerObject.TryGetComponent(out ChunkStreamer streamer))
             {
                 streamer = streamerObject.AddComponent<ChunkStreamer>();
-                streamer.Configure(player, 12345, 3, 1, 1, 2f, wall, floor, ceiling, 128);
+                streamer.Configure(player, 12345, 3, 1, 1, 2f, wall, floor, ceiling, topCeiling, 128);
             }
 
             if (!streamerObject.TryGetComponent(out WorldAtmosphere atmosphere))
@@ -167,22 +182,29 @@ namespace ProjectProceduralPlaytime.EditorTools
             if (shader == null) throw new InvalidOperationException("URP/Lit shader'ı bulunamadı.");
 
             var material = new Material(shader);
-            MakeNeutral(material);
+            MakeNeutral(material, name);
             AssetDatabase.CreateAsset(material, path);
             return material;
         }
 
-        // Düz, mat gri: ışıma, parlama ve gökyüzü yansıması yok (yansıma griye renk katardı).
-        private static void MakeNeutral(Material material)
+        // Düz, mat gri: parlama ve gökyüzü yansıması yok (yansıma griye renk katardı). Yalnızca alt katların
+        // tavanı hafifçe ışır; kat 0'ın tavanı (CeilingTop) ışımaz.
+        private static void MakeNeutral(Material material, string name)
         {
-            material.SetColor("_BaseColor", NeutralGray);
-            material.SetColor("_Color", NeutralGray);
+            float tone = name == "Wall" ? 0.75f : name == "Floor" ? 0.65f : 0.8f;
+            float emission = name == "Ceiling" ? 0.25f : 0f;
+            var baseColor = new Color(tone, tone, tone);
+            material.SetColor("_BaseColor", baseColor);
+            material.SetColor("_Color", baseColor);
             material.SetFloat("_Smoothness", 0f);
             material.SetFloat("_Metallic", 0f);
 
-            material.SetColor("_EmissionColor", Color.black);
-            material.DisableKeyword("_EMISSION");
-            material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+            material.SetColor("_EmissionColor", new Color(emission, emission, emission));
+            if (emission > 0f) material.EnableKeyword("_EMISSION");
+            else material.DisableKeyword("_EMISSION");
+            material.globalIlluminationFlags = emission > 0f
+                ? MaterialGlobalIlluminationFlags.RealtimeEmissive
+                : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
 
             material.SetFloat("_SpecularHighlights", 0f);
             material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");

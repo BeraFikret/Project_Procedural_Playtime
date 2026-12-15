@@ -11,7 +11,7 @@ namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
     /// Hedefin (oyuncunun) çevresindeki kat-chunk'ları kurar, uzaklaşanları havuza döndürür.
-    /// Oyuncunun katında geniş, bir üst ve bir alt katta dar bir alan yüklü tutulur.
+    /// Oyuncunun katında geniş, komşu katlarda dar bir alan yüklü tutulur.
     /// İş küçük adımlara bölünür ve kare başına süre bütçesiyle sınırlanır.
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -25,6 +25,9 @@ namespace ProjectProceduralPlaytime.World
         // Rampa aranacak en uzak chunk halkası; 0.5 olasılıkta ilk 1-2 halkada bulunur.
         private const int RampSearchRadius = 8;
 
+        // Yüksek hacim aranacak en uzak chunk halkası.
+        private const int VolumeSearchRadius = 8;
+
         // Oyuncu kapsülünün merkezi, durduğu zeminden bu kadar yukarıdadır (bkz. DESIGN.md, spawn).
         private const float TargetHeightAboveFloor = 1.1f;
 
@@ -32,7 +35,7 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private int worldSeed = 12345;
         [Tooltip("Oyuncunun katında, her yönde yüklü tutulacak chunk sayısı.")]
         [SerializeField] private int loadRadius = 3;
-        [Tooltip("Bir üst ve bir alt katta, her yönde yüklü tutulacak chunk sayısı.")]
+        [Tooltip("Komşu katlarda, her yönde yüklü tutulacak chunk sayısı.")]
         [SerializeField] private int adjacentLevelRadius = 1;
         [Tooltip("Chunk, yükleme yarıçapından bu kadar daha uzaklaşınca boşaltılır.")]
         [SerializeField] private int unloadMargin = 1;
@@ -41,9 +44,11 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private Material wallMaterial;
         [SerializeField] private Material floorMaterial;
         [SerializeField] private Material ceilingMaterial;
+        [Tooltip("En üst katın (kat 0) tavanı. Boşsa Ceiling Material kullanılır.")]
+        [SerializeField] private Material topCeilingMaterial;
         [SerializeField] private int cacheCapacity = 128;
 
-        private readonly WorldSettings settings = WorldSettings.Default;
+        private WorldSettings settings = WorldSettings.Default;
 
         // Kurulan ve hazır chunk'lar. loadedCoords, planlayıcı için aynı anahtarları tutar.
         private readonly Dictionary<LevelChunkCoord, ChunkView> views = new Dictionary<LevelChunkCoord, ChunkView>();
@@ -66,6 +71,13 @@ namespace ProjectProceduralPlaytime.World
         public int LoadRadius => loadRadius;
         public int UnloadMargin => unloadMargin;
         public int AdjacentLevelRadius => adjacentLevelRadius;
+
+        /// <summary>
+        /// Yüklenen komşu kat sayısı. Yüksek bir hacmin hem dibinden hem tepesinden bütün katları görünmelidir.
+        /// </summary>
+        public int LevelReach => settings.EnableVolumes ? Mathf.Max(1, settings.MaxVolumeLevelSpan - 1) : 1;
+
+        public bool RampsEnabled => settings.EnableRamps;
 
         /// <summary>Chunk'ın bir kenarının uzunluğu (metre).</summary>
         public float ChunkWorldSize => (float)settings.ChunkWorldSizeMeters;
@@ -106,7 +118,7 @@ namespace ProjectProceduralPlaytime.World
         public void Configure(
             Transform target, int worldSeed, int loadRadius, int adjacentLevelRadius, int unloadMargin,
             float buildBudgetMs, Material wallMaterial, Material floorMaterial, Material ceilingMaterial,
-            int cacheCapacity)
+            Material topCeilingMaterial, int cacheCapacity, WorldSettings settings = null)
         {
             if (pool != null)
             {
@@ -123,7 +135,9 @@ namespace ProjectProceduralPlaytime.World
             this.wallMaterial = wallMaterial;
             this.floorMaterial = floorMaterial;
             this.ceilingMaterial = ceilingMaterial;
+            this.topCeilingMaterial = topCeilingMaterial;
             this.cacheCapacity = cacheCapacity;
+            if (settings != null) this.settings = settings;
             ClampSettings();
         }
 
@@ -161,8 +175,33 @@ namespace ProjectProceduralPlaytime.World
             return true;
         }
 
+        /// <summary>Hedefin içinde bulunduğu hacim (varsa).</summary>
+        public bool TryGetTargetVolume(out VolumeSpec volume) =>
+            VolumeRules.TryGetVolumeAt(settings, worldSeed, TargetChunk.Level, TargetCell, out volume);
+
         /// <summary>
-        /// Hedefi taşır, hızını sıfırlar ve yakın çevresini (üst ve alt kat dahil) tek seferde kurar.
+        /// Hedefin katından geçen, en az 2 katlı, en yakın hacim ve zemininin ortasında bir nokta.
+        /// İçinde bulunulan hacim sayılmaz.
+        /// </summary>
+        public bool TryFindNearestTallVolume(out VolumeSpec volume, out Vector3 floorPosition)
+        {
+            floorPosition = default;
+            if (!VolumeRules.TryFindNearest(
+                settings, worldSeed, TargetChunk.Level, TargetCell, 2, VolumeSearchRadius, out volume))
+            {
+                return false;
+            }
+
+            double cellSize = settings.CellSizeMeters;
+            floorPosition = new Vector3(
+                (float)((volume.MinCell.X + volume.SizeX * 0.5) * cellSize),
+                (float)LevelMath.FloorYOfLevel(settings, volume.FloorLevel) + TargetHeightAboveFloor,
+                (float)((volume.MinCell.Y + volume.SizeY * 0.5) * cellSize));
+            return true;
+        }
+
+        /// <summary>
+        /// Hedefi taşır, hızını sıfırlar ve yakın çevresini (komşu katlar dahil) tek seferde kurar.
         /// Hata ayıklama içindir; o karede kısa bir takılma olabilir.
         /// </summary>
         public void TeleportTarget(Vector3 position)
@@ -197,7 +236,7 @@ namespace ProjectProceduralPlaytime.World
             }
 
             ClampSettings();
-            planner = new ChunkStreamingPlanner(loadRadius, unloadMargin, adjacentLevelRadius);
+            planner = new ChunkStreamingPlanner(loadRadius, unloadMargin, adjacentLevelRadius, LevelReach);
             cache = new LruCache<LevelChunkCoord, ChunkData>(
                 cacheCapacity, coord => LevelChunkGenerator.Generate(settings, worldSeed, coord));
             geometryBuilder = new ChunkGeometryBuilder(settings, worldSeed);
@@ -206,6 +245,7 @@ namespace ProjectProceduralPlaytime.World
             chunkRoot.SetParent(transform, false);
             pool = new ChunkViewPool(
                 settings, chunkRoot, wallMaterial, floorMaterial, ceilingMaterial,
+                topCeilingMaterial != null ? topCeilingMaterial : ceilingMaterial,
                 FindGroundLayer(), MaxLoadedChunkCount());
 
             UpdateTargetCoords();
@@ -273,7 +313,7 @@ namespace ProjectProceduralPlaytime.World
         // Oyuncunun katında ve yüklenen komşu katlarda, 1 chunk çevresi hazır mı?
         private bool IsNeighborhoodReady()
         {
-            for (int levelOffset = -1; levelOffset <= 1; levelOffset++)
+            for (int levelOffset = -LevelReach; levelOffset <= LevelReach; levelOffset++)
             {
                 int level = TargetChunk.Level + levelOffset;
                 if (level < 0) continue;
@@ -324,9 +364,11 @@ namespace ProjectProceduralPlaytime.World
             {
                 BeginBuilding(loadQueue[nextLoadIndex++]);
             }
-            else if (releaseQueue.Count > 0 && releaseQueue.Peek().ReleaseStep())
+            else if (releaseQueue.Count > 0)
             {
-                pool.Release(releaseQueue.Dequeue());
+                ChunkView view = releaseQueue.Dequeue();
+                view.Release();
+                pool.Release(view);
             }
         }
 
@@ -353,7 +395,7 @@ namespace ProjectProceduralPlaytime.World
         {
             int ownSide = 2 * (loadRadius + unloadMargin) + 1;
             int adjacentSide = 2 * (adjacentLevelRadius + unloadMargin) + 1;
-            return ownSide * ownSide + 2 * adjacentSide * adjacentSide;
+            return ownSide * ownSide + 2 * LevelReach * adjacentSide * adjacentSide;
         }
 
         private int FindGroundLayer()

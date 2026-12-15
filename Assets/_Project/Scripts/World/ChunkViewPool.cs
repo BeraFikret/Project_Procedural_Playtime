@@ -16,7 +16,7 @@ namespace ProjectProceduralPlaytime.World
         // Yaşayan bütün görünümler; kapanışta mesh'leri yok etmek için.
         private readonly List<ChunkView> alive = new List<ChunkView>();
 
-        /// <summary>Her chunk mesh'ini içine alan yerel kutu (rampa bir kat aşağı iner).</summary>
+        /// <summary>Her chunk mesh'ini içine alan yerel kutu (rampa aşağı iner, hacim yukarı uzar).</summary>
         internal Bounds MeshBounds { get; }
 
         public long ViewsCreated => pool.Created;
@@ -38,7 +38,7 @@ namespace ProjectProceduralPlaytime.World
 
         public ChunkViewPool(
             WorldSettings settings, Transform parent,
-            Material wallMaterial, Material floorMaterial, Material ceilingMaterial,
+            Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Material topCeilingMaterial,
             int groundLayer, int maxRetained)
         {
             float side = (float)settings.ChunkWorldSizeMeters;
@@ -46,13 +46,15 @@ namespace ProjectProceduralPlaytime.World
             var bounds = new Bounds();
             bounds.SetMinMax(
                 new Vector3(-margin, -(float)settings.LevelHeightMeters, -margin),
-                new Vector3(side + margin, (float)settings.WallHeightMeters, side + margin));
+                new Vector3(
+                    side + margin, (float)(settings.MaxVolumeLevelSpan * settings.LevelHeightMeters), side + margin));
             MeshBounds = bounds;
 
             pool = new SimplePool<ChunkView>(
                 () =>
                 {
-                    var view = new ChunkView(this, parent, wallMaterial, floorMaterial, ceilingMaterial, groundLayer);
+                    var view = new ChunkView(
+                        this, parent, wallMaterial, floorMaterial, ceilingMaterial, topCeilingMaterial, groundLayer);
                     alive.Add(view);
                     return view;
                 },

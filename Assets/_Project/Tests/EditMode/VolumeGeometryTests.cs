@@ -6,6 +6,8 @@ using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Hashing;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
@@ -159,6 +161,27 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
                 Assert.AreEqual(expectedTop, top, 0.05, $"{coord}");
             }
+        }
+
+        [Test]
+        public void HacimliChunk_YenidenKurulumdaBellekAyirmaz()
+        {
+            VolumeSpec volume = FindVolume(item => item.LevelSpan == 3);
+            var chunk = WorldMath.CellToChunk(volume.MinCell, Settings.ChunkSizeInCells);
+            var builder = new ChunkGeometryBuilder(Settings, Seed);
+            var geometry = new ChunkGeometry();
+            var data = new ChunkData[3];
+            for (int i = 0; i < 3; i++)
+            {
+                data[i] = LevelChunkGenerator.Generate(Settings, Seed, new LevelChunkCoord(volume.TopLevel + i, chunk));
+            }
+
+            TestDelegate rebuild = () =>
+            {
+                for (int i = 0; i < 3; i++) builder.Build(data[i], volume.TopLevel + i, default, geometry);
+            };
+            rebuild(); // Isınma: JIT ve tamponların büyümesi.
+            Assert.That(rebuild, Is.Not.AllocatingGCMemory());
         }
 
         // Hacimlerin yan kesiti, gerçek veriden; rapor ve hata ayıklama için.
