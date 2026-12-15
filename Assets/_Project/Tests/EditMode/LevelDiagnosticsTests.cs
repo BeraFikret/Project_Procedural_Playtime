@@ -9,7 +9,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     public class LevelDiagnosticsTests
     {
         private const int Seed = 12345;
-        private static readonly WorldSettings Settings = WorldSettings.Default;
+        private static readonly WorldSettings Settings = new WorldSettings(enableRamps: true, enableVolumes: false);
 
         [Test]
         public void AsciiHarita_RampaliChunkinIkiKati()
