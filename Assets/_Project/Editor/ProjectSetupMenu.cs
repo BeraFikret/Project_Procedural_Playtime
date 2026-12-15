@@ -1,4 +1,6 @@
 using System;
+using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -47,6 +49,8 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             WorldAtmosphere atmosphere = SetupStreamer(
                 scene, player.transform, sun, playerCamera, wall, floor, ceiling, topCeiling);
+            SetupStructures(scene, player.transform, sun, playerCamera, wall, floor, ceiling);
+            MovePlayerIntoSpawnRoom(player.transform);
             SetupPlayerLight(player.transform);
 
             // Sis ayarı sahneye de yazılır; yoksa build alırken Unity sis shader'larını eleyebilir.
@@ -125,13 +129,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             Scene scene, Transform player, Light sun, Camera playerCamera,
             Material wall, Material floor, Material ceiling, Material topCeiling)
         {
-            GameObject streamerObject = FindRoot(scene, "WorldStreamer");
-            if (streamerObject == null)
-            {
-                streamerObject = new GameObject("WorldStreamer");
-                SceneManager.MoveGameObjectToScene(streamerObject, scene);
-            }
-
+            GameObject streamerObject = GetOrCreateRoot(scene, "WorldStreamer");
             if (!streamerObject.TryGetComponent(out ChunkStreamer streamer))
             {
                 streamer = streamerObject.AddComponent<ChunkStreamer>();
@@ -151,6 +149,56 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             return atmosphere;
+        }
+
+        // Yapı hattı kendi objesinde durur; hangisinin açılacağına Play'de WorldModeSelector karar verir.
+        private static void SetupStructures(
+            Scene scene, Transform player, Light sun, Camera playerCamera,
+            Material wall, Material floor, Material ceiling)
+        {
+            GameObject world = GetOrCreateRoot(scene, "StructureWorld");
+            if (!world.TryGetComponent(out ChunkStreamer3D streamer))
+            {
+                // Kapalıyken eklenir; değerler Awake'ten önce verilmiş olur.
+                world.SetActive(false);
+                streamer = world.AddComponent<ChunkStreamer3D>();
+                streamer.Configure(player, 12345, 3, 1, 1, 2f, wall, floor, ceiling);
+            }
+
+            if (!world.TryGetComponent(out WorldAtmosphere atmosphere))
+            {
+                atmosphere = world.AddComponent<WorldAtmosphere>();
+                atmosphere.Configure(streamer, sun, playerCamera);
+            }
+
+            if (!world.TryGetComponent(out StreamingDebugHud hud))
+            {
+                hud = world.AddComponent<StreamingDebugHud>();
+                hud.Configure(streamer);
+            }
+
+            GameObject legacy = FindRequiredRoot(scene, "WorldStreamer");
+            GameObject selectorObject = GetOrCreateRoot(scene, "WorldMode");
+            if (!selectorObject.TryGetComponent(out WorldModeSelector selector))
+            {
+                selector = selectorObject.AddComponent<WorldModeSelector>();
+                selector.Configure(WorldSettings.Default.GeneratorMode, legacy, world);
+            }
+
+            legacy.SetActive(false);
+            world.SetActive(false);
+        }
+
+        // Oyuncu zaten spawn odasının içindeyse yeri değiştirilmez.
+        private static void MovePlayerIntoSpawnRoom(Transform player)
+        {
+            PrismRoom room = PlaceholderStructureSource.SpawnRoom;
+            var footprint = new RoomFootprint();
+            footprint.Compute(room);
+            Vector3 position = player.position;
+            bool isInside = footprint.ContainsInner(position.x, position.z) &&
+                position.y > room.FloorYMeters && position.y < room.FloorYMeters + room.HeightMeters;
+            if (!isInside) player.position = ChunkStreamer3D.SpawnPosition;
         }
 
         private static void SetupPlayerLight(Transform player)
@@ -210,6 +258,16 @@ namespace ProjectProceduralPlaytime.EditorTools
             material.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
             material.SetFloat("_EnvironmentReflections", 0f);
             material.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        }
+
+        private static GameObject GetOrCreateRoot(Scene scene, string name)
+        {
+            GameObject existing = FindRoot(scene, name);
+            if (existing != null) return existing;
+
+            var created = new GameObject(name);
+            SceneManager.MoveGameObjectToScene(created, scene);
+            return created;
         }
 
         private static GameObject FindRequiredRoot(Scene scene, string name)
