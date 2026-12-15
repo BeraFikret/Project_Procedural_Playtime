@@ -47,7 +47,7 @@ public class CharacterMovement : MonoBehaviour
             }
         }
 
-        if (stamina < 0)
+        if (stamina <= 0)
         {
             isSprinting = false;
             currentSpeed = movementSpeed;
