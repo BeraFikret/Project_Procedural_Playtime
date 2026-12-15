@@ -42,8 +42,16 @@ namespace ProjectProceduralPlaytime.World
             cache = null;
         }
 
+        // Boş görünse de gereklidir: Inspector'daki aç/kapa kutusu bu tür bir metot varsa çıkar.
+        private void OnEnable()
+        {
+        }
+
         private void OnDrawGizmos()
         {
+            // Gizmos, bileşen kapalıyken de çağrılabilir.
+            if (!enabled) return;
+
             EnsureCache();
 
             Vector3 position = target != null ? target.position : transform.position;
