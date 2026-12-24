@@ -6,13 +6,12 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Core.Sites
 {
     /// <summary>
-    /// Sitenin şaft ölçüleri: saf fonksiyon (seed, site hücresi). Kök şaft sabittir (M4b: Ø 256 m, 120 m,
-    /// üstü açık); diğerlerinde tür, derinlik ve kapak hash'ten gelir, derinlik katmanla derine eğilimlidir.
+    /// Sitenin şaft ölçüleri: saf fonksiyon (seed, site hücresi). Kök şaft sabittir (Ø 256 m, üstü açık,
+    /// derinlik WorldSettings.RootShaftDepthMeters); diğerlerinde tür, derinlik ve kapak hash'ten gelir, derinlik
+    /// katmanla derine eğilimlidir (MinShaftDepthMeters..MaxWorldDepthMeters).
     /// </summary>
     public static class SiteShafts
     {
-        public const int MinDepthMeters = 60;
-
         /// <summary>Üstü açık şaftın duvarı yüzeye (+3.5 m) kadar çıkar.</summary>
         public const int OpenTopY = 56;
 
@@ -36,7 +35,8 @@ namespace ProjectProceduralPlaytime.Core.Sites
             if (coord.IsRoot)
             {
                 ShaftSpec root = TestComplex.RootShaftSpec;
-                return new ShaftShape(root.Id, ShaftVariant.Spiral256, root.FloorY, root.TopY, false);
+                return new ShaftShape(
+                    root.Id, ShaftVariant.Spiral256, -settings.RootShaftDepthMeters * StructureUnits.PerMeter, root.TopY, false);
             }
 
             ulong hash = WorldHash.Hash(worldSeed, coord.X, coord.Z, HashChannel.SiteShaft);
@@ -47,9 +47,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
             ShaftVariant variant = roll < 3 ? ShaftVariant.Spiral64 : roll < 7 ? ShaftVariant.Spiral128 : ShaftVariant.Spiral256;
 
             int maxDepth = settings.MaxWorldDepthMeters;
+            int minDepth = settings.MinShaftDepthMeters;
             int depth = SiteRandom.Pick(hash, DrawFullDepth, 100) < zone.FullDepthPercent
                 ? maxDepth
-                : MinDepthMeters + SiteRandom.Biased(hash, DrawDepth, maxDepth - MinDepthMeters + 1, zone.DeepPercent);
+                : minDepth + SiteRandom.Biased(hash, DrawDepth, maxDepth - minDepth + 1, zone.DeepPercent);
 
             bool hasCap = SiteRandom.Pick(hash, DrawHasCap, 2) == 1;
             int topY = hasCap ? HighestCapY - CapStep * SiteRandom.Pick(hash, DrawCapY, CapSteps) : OpenTopY;

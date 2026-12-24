@@ -67,7 +67,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
             if (doors == null) throw new ArgumentNullException(nameof(doors));
 
             segments = RampPlanner.Plan(spec, doors);
-            rooms = CreateSections(spec, doors, centerX, centerZ, out portalSlots);
+            rooms = spec.SectionHeight > 0
+                ? CreateFixedSections(spec, doors, centerX, centerZ, out portalSlots)
+                : CreateSections(spec, doors, centerX, centerZ, out portalSlots);
             solids = CreateSolids();
         }
 
@@ -136,6 +138,39 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 int s = sectionOf[i];
                 result[s] = result[s].WithRaisedDoor(doors[i].Edge, doors[i].Y - result[s].FloorY);
                 slots[i] = CellPortal.SlotOf(s, doors[i].Edge);
+            }
+
+            return result;
+        }
+
+        // Sınırlar ShaftSpec'ten gelir; bir bölümde bir kenarda en çok bir kapı olabilir.
+        private static PrismRoom[] CreateFixedSections(
+            ShaftSpec spec, IReadOnlyList<RampPortal> doors, double centerX, double centerZ, out int[] slots)
+        {
+            var result = new PrismRoom[spec.SectionCount];
+            for (int s = 0; s < result.Length; s++)
+            {
+                result[s] = CreateSection(spec, spec.SectionBottom(s), spec.SectionTop(s), centerX, centerZ);
+            }
+
+            slots = new int[doors.Count];
+            var used = new HashSet<int>();
+            for (int i = 0; i < doors.Count; i++)
+            {
+                RampPortal door = doors[i];
+                int s = spec.SectionOf(door.Y);
+                slots[i] = CellPortal.SlotOf(s, door.Edge);
+                if (!used.Add(slots[i]))
+                {
+                    throw new ArgumentException($"{door}: bölüm {s}'de bu kenarda zaten kapı var.", nameof(doors));
+                }
+
+                if (door.Y + DoorClearance > spec.SectionTop(s) || door.Y < spec.SectionBottom(s))
+                {
+                    throw new ArgumentException($"{door}: kapı bölüm {s}'nin sınırına taşıyor.", nameof(doors));
+                }
+
+                result[s] = result[s].WithRaisedDoor(door.Edge, door.Y - result[s].FloorY);
             }
 
             return result;

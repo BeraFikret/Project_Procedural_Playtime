@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 
 namespace ProjectProceduralPlaytime.Core.Structures
@@ -47,7 +48,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Kök şaftın merkezi (Y = 0). Site ızgarası bunu bir site merkezi yapacak şekilde kaydırılır.</summary>
         public static Vec3 RootShaftCenter { get; }
 
-        /// <summary>Kök şaftın ölçüleri (M4b ile aynı: Ø 256 m, 64 kenar, taban -120 m, üstü açık).</summary>
+        /// <summary>
+        /// Kök şaftın ölçüleri: Ø 256 m, 64 kenar, üstü açık, derinlik WorldSettings.Default.RootShaftDepthMeters.
+        /// Yalnızca yerleşim içindir; site üreticisi derinliği kendi ayarından alır.
+        /// </summary>
         public static ShaftSpec RootShaftSpec { get; }
 
         /// <summary>Koridorun doğu kapısı ile kök şaftın batı kapısı (y = 0).</summary>
@@ -77,8 +81,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 .WithEdge(West, EdgeState.Window));
 
             // Şaft önce orijinde kurulur, sonra batı kapısı koridorun ucuna gelecek yere konur.
-            var spec = new ShaftSpec(RootShaftId, startEdge: ShaftWest);
-            PrismRoom placed = AttachTo(corridor, East, ShaftWest, new Shaft(spec, 0.0, 0.0).Room);
+            var spec = new ShaftSpec(
+                RootShaftId, floorY: -WorldSettings.Default.RootShaftDepthMeters * StructureUnits.PerMeter, startEdge: ShaftWest);
+            PrismRoom tube = PrismRoom.CreateShaft(
+                spec.Id, 0, 0, spec.Radius, spec.Sides, spec.WallCentimeters, spec.FloorY, spec.TopY - spec.FloorY, true, false);
+            PrismRoom placed = AttachTo(corridor, East, ShaftWest, tube);
             RootShaftSpec = spec;
             RootShaftCenter = new Vec3(placed.CenterXMeters, 0.0, placed.CenterZMeters);
 

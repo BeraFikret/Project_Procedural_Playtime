@@ -25,6 +25,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         public Site Get(int worldSeed, SiteCoord coord) => cache.Get(new SiteKey(worldSeed, coord));
 
+        public bool Contains(int worldSeed, SiteCoord coord) => cache.Contains(new SiteKey(worldSeed, coord));
+
+        /// <summary>Arka planda üretilen siteyi saklar (aynı saf fonksiyonun sonucu); varsa bir şey yapmaz.</summary>
+        public void Add(Site site, int worldSeed) => cache.Add(new SiteKey(worldSeed, site.Coord), site);
+
         public void Clear() => cache.Clear();
     }
 }

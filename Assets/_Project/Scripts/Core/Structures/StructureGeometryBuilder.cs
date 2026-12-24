@@ -47,14 +47,39 @@ namespace ProjectProceduralPlaytime.Core.Structures
             this.region = region;
             output.Clear();
 
-            IReadOnlyList<PrismRoom> rooms = cell.Rooms;
-            IReadOnlyList<ConvexSolid> solids = cell.Solids;
-            for (int i = 0; i < rooms.Count; i++) AddWallsAndUpFaces(rooms[i]);
-            for (int i = 0; i < solids.Count; i++) AddSolid(solids[i], true);
+            // Dikey arama: yalnızca bölgenin yüksekliğine değen odalar ve katılar gezilir; sıra aynı kalır.
+            AddRooms(cell, true);
+            AddSolids(cell, true);
             output.PlateUpIndexCount = output.Plates.IndexCount;
-            for (int i = 0; i < rooms.Count; i++) AddDownFaces(rooms[i]);
-            for (int i = 0; i < solids.Count; i++) AddSolid(solids[i], false);
+            AddRooms(cell, false);
+            AddSolids(cell, false);
             output = null;
+        }
+
+        private void AddRooms(StructureCell cell, bool wallsAndUpFaces)
+        {
+            IReadOnlyList<PrismRoom> rooms = cell.Rooms;
+            VerticalRuns runs = cell.RoomRuns;
+            for (int run = 0; run < runs.RunCount; run++)
+            {
+                runs.GetRange(run, region.Min.Y, region.Max.Y, out int start, out int end);
+                for (int i = start; i < end; i++)
+                {
+                    if (wallsAndUpFaces) AddWallsAndUpFaces(rooms[i]);
+                    else AddDownFaces(rooms[i]);
+                }
+            }
+        }
+
+        private void AddSolids(StructureCell cell, bool wallsAndUpFaces)
+        {
+            IReadOnlyList<ConvexSolid> solids = cell.Solids;
+            VerticalRuns runs = cell.SolidRuns;
+            for (int run = 0; run < runs.RunCount; run++)
+            {
+                runs.GetRange(run, region.Min.Y, region.Max.Y, out int start, out int end);
+                for (int i = start; i < end; i++) AddSolid(solids[i], wallsAndUpFaces);
+            }
         }
 
         // Yürünebilir katının üstü ve altı döşemedir ("Ground" layer); geri kalan her yüz duvardır.

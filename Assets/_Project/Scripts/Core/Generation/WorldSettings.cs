@@ -15,9 +15,15 @@ namespace ProjectProceduralPlaytime.Core.Generation
         public double ChunkHeightMeters { get; }
 
         /// <summary>
-        /// Oyuncu bu yüksekliğin altına düşerse spawn'a döner: en derin taban (-360) + 100 m.
+        /// Oyuncu bu yüksekliğin altına düşerse spawn'a döner: haritanın dibinin 100 m altı.
         /// </summary>
-        public double FallResetY { get; }
+        public double FallResetY => -(MaxWorldDepthMeters + FallMarginMeters);
+
+        /// <summary>Düşme eşiğinin haritanın dibinden uzaklığı (metre).</summary>
+        public const int FallMarginMeters = 100;
+
+        /// <summary>Haritanın derinlik sınırı: şaft yüksekliği PrismRoom.MaxShaftHeight'ı (3004 m) geçmez.</summary>
+        public const int MaxSupportedDepthMeters = 3000;
 
         /// <summary>Yapı hattında site ızgarasının hücre boyu (metre). Her site hücresinin ortasında bir şaft vardır.</summary>
         public int SiteCellSizeMeters { get; }
@@ -30,6 +36,15 @@ namespace ProjectProceduralPlaytime.Core.Generation
 
         /// <summary>Haritanın toplam derinliği (metre): hiçbir yapının tabanı y = -MaxWorldDepthMeters'ın altına inmez.</summary>
         public int MaxWorldDepthMeters { get; }
+
+        /// <summary>Kök şaftın (spawn şaftı) derinliği (metre).</summary>
+        public int RootShaftDepthMeters { get; }
+
+        /// <summary>Kök dışındaki şaftların en az derinliği (metre); en çok MaxWorldDepthMeters.</summary>
+        public int MinShaftDepthMeters { get; }
+
+        /// <summary>Şaftta ortalama her bu kadar metrede bir oda kolu kapısı (platform kapısı) denenir.</summary>
+        public int ChamberDoorSpacingMeters { get; }
 
         /// <summary>Bir hücrenin kenar uzunluğu (metre).</summary>
         public double CellSizeMeters { get; }
@@ -104,11 +119,13 @@ namespace ProjectProceduralPlaytime.Core.Generation
             int maxVolumeSizeCells = 5,
             GeneratorMode generatorMode = GeneratorMode.Structures,
             double chunkHeightMeters = 32.0,
-            double fallResetY = -460.0,
             int siteCellSizeMeters = 640,
             double extraLinkProbability = 0.15,
             int siteCacheCapacity = 64,
-            int maxWorldDepthMeters = 360)
+            int maxWorldDepthMeters = 3000,
+            int rootShaftDepthMeters = 900,
+            int minShaftDepthMeters = 300,
+            int chamberDoorSpacingMeters = 80)
         {
             // Site 2 şaft çapından (256 m) ve iki koridordan geniş olmalı.
             if (siteCellSizeMeters < 320)
@@ -127,10 +144,30 @@ namespace ProjectProceduralPlaytime.Core.Generation
                 throw new ArgumentOutOfRangeException(nameof(siteCacheCapacity), siteCacheCapacity, "En az 1 olmalı.");
             }
 
-            // Şaft en az 60 m derindir; şaft yüksekliği en çok 364 m'dir (PrismRoom.MaxShaftHeight).
-            if (maxWorldDepthMeters < 60 || maxWorldDepthMeters > 360)
+            // Şaft en az 60 m derindir; şaft yüksekliği en çok 3004 m'dir (PrismRoom.MaxShaftHeight).
+            if (maxWorldDepthMeters < 60 || maxWorldDepthMeters > MaxSupportedDepthMeters)
             {
-                throw new ArgumentOutOfRangeException(nameof(maxWorldDepthMeters), maxWorldDepthMeters, "60 ile 360 arasında olmalı.");
+                throw new ArgumentOutOfRangeException(nameof(maxWorldDepthMeters), maxWorldDepthMeters, "60 ile 3000 arasında olmalı.");
+            }
+
+            if (minShaftDepthMeters < 60 || minShaftDepthMeters > maxWorldDepthMeters)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(minShaftDepthMeters), minShaftDepthMeters, "60 ile maxWorldDepthMeters arasında olmalı.");
+            }
+
+            // Kök şaftın trunk kapıları en az 14 m aşağıdadır; 60 m altı anlamsız.
+            if (rootShaftDepthMeters < 60 || rootShaftDepthMeters > maxWorldDepthMeters)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(rootShaftDepthMeters), rootShaftDepthMeters, "60 ile maxWorldDepthMeters arasında olmalı.");
+            }
+
+            // İki kapı arasında en az 7 m vardır; daha sık kapı istenemez.
+            if (chamberDoorSpacingMeters < 7)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(chamberDoorSpacingMeters), chamberDoorSpacingMeters, "En az 7 m olmalı.");
             }
 
             ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
@@ -179,11 +216,6 @@ namespace ProjectProceduralPlaytime.Core.Generation
                 throw new ArgumentOutOfRangeException(nameof(spawnClearRadiusCells), spawnClearRadiusCells, "Negatif olamaz.");
             }
 
-            if (double.IsNaN(fallResetY) || double.IsInfinity(fallResetY))
-            {
-                throw new ArgumentOutOfRangeException(nameof(fallResetY), fallResetY, "Sonlu olmalı.");
-            }
-
             ThrowIfNotPositiveFinite(chunkHeightMeters, nameof(chunkHeightMeters));
             ThrowIfNotPositiveFinite(wallHeightMeters, nameof(wallHeightMeters));
             ThrowIfNotPositiveFinite(wallThicknessMeters, nameof(wallThicknessMeters));
@@ -198,11 +230,13 @@ namespace ProjectProceduralPlaytime.Core.Generation
 
             GeneratorMode = generatorMode;
             ChunkHeightMeters = chunkHeightMeters;
-            FallResetY = fallResetY;
             SiteCellSizeMeters = siteCellSizeMeters;
             ExtraLinkProbability = extraLinkProbability;
             SiteCacheCapacity = siteCacheCapacity;
             MaxWorldDepthMeters = maxWorldDepthMeters;
+            RootShaftDepthMeters = rootShaftDepthMeters;
+            MinShaftDepthMeters = minShaftDepthMeters;
+            ChamberDoorSpacingMeters = chamberDoorSpacingMeters;
             CellSizeMeters = cellSizeMeters;
             ChunkSizeInCells = chunkSizeInCells;
             WallProbability = wallProbability;

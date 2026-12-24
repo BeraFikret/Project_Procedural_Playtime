@@ -106,15 +106,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
                     Add(t, exits, 0, 270, across);
                     break;
                 case RoomShape.Octagon:
-                    // Pahın dış yüzü: (w + d - c) / kök 2.
+                    // Pahın dış yüzü: (w + d - c) / kök 2. Pahın ortası (w - c/2, d - c/2) olduğu için w ≠ d iken
+                    // normalden yana kayar; koridor oradan çıkar.
                     int chamfer = (int)(((long)(t.HalfWidth + t.HalfDepth - t.Chamfer) * IntTrig.Cos(45)) >> 16) + WallUnits;
                     Add(t, exits, 2, 0, along);
-                    Add(t, exits, 3, 45, chamfer);
+                    Add(t, exits, 3, 45, chamfer, ChamferTangent(t, 45));
                     Add(t, exits, 4, 90, across);
-                    Add(t, exits, 5, 135, chamfer);
-                    Add(t, exits, 7, 225, chamfer);
+                    Add(t, exits, 5, 135, chamfer, ChamferTangent(t, 135));
+                    Add(t, exits, 7, 225, chamfer, ChamferTangent(t, 225));
                     Add(t, exits, 0, 270, across);
-                    Add(t, exits, 1, 315, chamfer);
+                    Add(t, exits, 1, 315, chamfer, ChamferTangent(t, 315));
                     break;
                 default:
                     int apothem = RoundApothem(t.HalfWidth, t.SideCount);
@@ -127,9 +128,21 @@ namespace ProjectProceduralPlaytime.Core.Sites
             }
         }
 
-        private static void Add(in PrismRoom room, List<ChamberExit> exits, int edge, int angle, int apothem)
+        private static void Add(in PrismRoom room, List<ChamberExit> exits, int edge, int angle, int apothem, int tangent = 0)
         {
-            if (room.WithEdge(edge, EdgeState.Door).GetEdge(edge) == EdgeState.Door) exits.Add(new ChamberExit(edge, angle, apothem));
+            if (room.WithEdge(edge, EdgeState.Door).GetEdge(edge) == EdgeState.Door)
+            {
+                exits.Add(new ChamberExit(edge, angle, apothem, tangent));
+            }
+        }
+
+        // Pah ortasının (±(w - c/2), ±(d - c/2)) normale dik bileşeni; sol yön (-sin a, cos a). İki katıyla
+        // hesaplanır, tamsayı kalsın diye.
+        private static int ChamferTangent(in PrismRoom t, int angle)
+        {
+            long x2 = (IntTrig.Cos(angle) > 0 ? 1 : -1) * (2L * t.HalfWidth - t.Chamfer);
+            long z2 = (IntTrig.Sin(angle) > 0 ? 1 : -1) * (2L * t.HalfDepth - t.Chamfer);
+            return (int)((-IntTrig.Sin(angle) * x2 + IntTrig.Cos(angle) * z2) >> 17);
         }
 
         private static int RoundApothem(int radius, int sides) =>

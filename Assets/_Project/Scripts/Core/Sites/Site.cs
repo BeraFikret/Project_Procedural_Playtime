@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Sites
@@ -9,7 +11,17 @@ namespace ProjectProceduralPlaytime.Core.Sites
     /// </summary>
     public sealed class Site
     {
+        // Bundan yüksek hücreler (şaft) dikey aramaya girmez, her sorguda denenir (metre).
+        private const double TallCellMeters = 96.0;
+
         private readonly StructureCell[] cells;
+        private readonly Dictionary<ulong, int> indexById;
+
+        // Alçak hücreler tabanlarına göre sıralı; en yükseğinin boyu aramanın payıdır.
+        private readonly int[] byBottom;
+        private readonly double[] bottoms;
+        private readonly double maxLowHeight;
+        private readonly int[] tallCells;
         private readonly SiteLink[] links;
         private readonly ChamberChain[] chambers;
         private readonly StructureCell[] trunks;
@@ -51,21 +63,92 @@ namespace ProjectProceduralPlaytime.Core.Sites
             this.chambers = chambers;
             this.trunks = trunks;
             this.cells = cells;
+
+            indexById = new Dictionary<ulong, int>(cells.Length);
+            var low = new List<int>(cells.Length);
+            var tall = new List<int>();
+            for (int i = 0; i < cells.Length; i++)
+            {
+                indexById.Add(cells[i].Id, i);
+                Aabb box = cells[i].Bounds;
+                double height = box.Max.Y - box.Min.Y;
+                if (height > TallCellMeters)
+                {
+                    tall.Add(i);
+                    continue;
+                }
+
+                low.Add(i);
+                maxLowHeight = Math.Max(maxLowHeight, height);
+            }
+
+            // Eşit tabanlarda küçük indeks önce: sıralama tamdır.
+            low.Sort((a, b) =>
+            {
+                int byY = cells[a].Bounds.Min.Y.CompareTo(cells[b].Bounds.Min.Y);
+                return byY != 0 ? byY : a.CompareTo(b);
+            });
+            byBottom = low.ToArray();
+            bottoms = new double[byBottom.Length];
+            for (int i = 0; i < byBottom.Length; i++) bottoms[i] = cells[byBottom[i]].Bounds.Min.Y;
+            tallCells = tall.ToArray();
         }
 
         /// <summary>Kimliği verilen hücre bu sitede mi?</summary>
         public bool TryGetCell(ulong id, out StructureCell cell)
         {
-            for (int i = 0; i < cells.Length; i++)
+            if (indexById.TryGetValue(id, out int index))
             {
-                if (cells[i].Id != id) continue;
-
-                cell = cells[i];
+                cell = cells[index];
                 return true;
             }
 
             cell = null;
             return false;
+        }
+
+        /// <summary>
+        /// Bölgeye değen hücreleri Cells sırasıyla output'un sonuna ekler. Hücre sayısına değil yalnızca bölgenin
+        /// yüksekliğindeki hücrelere bakar. scratch geçici tampondur (bellek ayırmamak için).
+        /// </summary>
+        public void AddTouching(Aabb region, List<StructureCell> output, List<int> scratch)
+        {
+            scratch.Clear();
+            for (int i = 0; i < tallCells.Length; i++)
+            {
+                if (cells[tallCells[i]].Bounds.TouchesRegion(region)) scratch.Add(tallCells[i]);
+            }
+
+            // Tabanı (bölgenin dibi - en yüksek alçak hücre) altında kalanlar bölgeye yetişemez.
+            double from = region.Min.Y - maxLowHeight - 1e-9;
+            int lo = 0, hi = bottoms.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (bottoms[mid] < from) lo = mid + 1;
+                else hi = mid;
+            }
+
+            for (int i = lo; i < bottoms.Length && bottoms[i] < region.Max.Y; i++)
+            {
+                if (cells[byBottom[i]].Bounds.TouchesRegion(region)) scratch.Add(byBottom[i]);
+            }
+
+            // Cells sırası: eklemeli sıralama (liste kısadır, bellek ayırmaz).
+            for (int i = 1; i < scratch.Count; i++)
+            {
+                int value = scratch[i];
+                int j = i - 1;
+                while (j >= 0 && scratch[j] > value)
+                {
+                    scratch[j + 1] = scratch[j];
+                    j--;
+                }
+
+                scratch[j + 1] = value;
+            }
+
+            for (int i = 0; i < scratch.Count; i++) output.Add(cells[scratch[i]]);
         }
 
         public override string ToString() => $"{Coord} tier {Tier} {Shape.Variant} {Shape.DepthMeters:F0} m";
