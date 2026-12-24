@@ -24,13 +24,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             double half = (radius + 0.5) * Settings.SiteCellSizeMeters;
             Vec3 c = TestComplex.RootShaftCenter;
-            return new Aabb(new Vec3(c.X - half, -400, c.Z - half), new Vec3(c.X + half, 100, c.Z + half));
+            return new Aabb(new Vec3(c.X - half, -Settings.MaxWorldDepthMeters - 10, c.Z - half), new Vec3(c.X + half, 100, c.Z + half));
         }
 
         [TestCaseSource(nameof(Seeds))]
         public void SpawnReachesEveryCell_AndTheRootReachesEveryShaftAndRoom(int seed)
         {
-            var source = new SiteStructureSource();
+            // Arama 169 sitenin hepsini birden kullanır: 64'lük LRU onları durmadan yeniden üretirdi.
+            var source = new SiteStructureSource(new WorldSettings(siteCacheCapacity: 256));
             var inside = new Dictionary<ulong, StructureCell>();
             foreach (SiteCoord coord in SiteTestKit.Square(Range))
             {
@@ -230,18 +231,18 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             int segments = 0;
             foreach (Site site in sites) segments += site.Shaft.Segments.Count;
 
-            // 360 m'lik şaftlarda yalnızca rampa planı (beş kapı, üç çap).
+            // Haritanın dibine inen şaftlarda yalnızca rampa planı (beş kapı, üç çap).
             var plan = new List<RampSegment>();
             double planMs = 0.0;
             int plans = 0;
             foreach (ShaftVariant variant in new[] { ShaftVariant.Spiral64, ShaftVariant.Spiral128, ShaftVariant.Spiral256 })
             {
-                var shape = new ShaftShape(1UL, variant, -5760, 56, false);
+                var shape = new ShaftShape(1UL, variant, -Settings.MaxWorldDepthMeters * 16, 56, false);
                 var portals = new[]
                 {
                     new RampPortal(shape.DoorEdge(0), -112), new RampPortal(shape.DoorEdge(2), -560),
                     new RampPortal(shape.DoorEdge(4), -1792), new RampPortal(shape.DoorEdge(6), -3360),
-                    new RampPortal(shape.DoorEdge(1), -5600),
+                    new RampPortal(shape.DoorEdge(1), shape.MinPortalY / 56 * 56),
                 };
                 ShaftSpec spec = shape.ToSpec(-112, shape.DoorEdge(0));
                 Assert.That(RampPlanner.TryPlan(spec, portals, plan, out string error), error);
@@ -249,12 +250,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 for (int i = 0; i < 100; i++) RampPlanner.TryPlan(spec, portals, plan, out _);
                 planMs += watch.Elapsed.TotalMilliseconds / 100.0;
                 plans++;
-                TestContext.WriteLine($"RampPlanner {variant} 360 m, 5 kapı: {plan.Count} dilim, {watch.Elapsed.TotalMilliseconds / 100.0:F3} ms");
+                TestContext.WriteLine($"RampPlanner {variant} {Settings.MaxWorldDepthMeters} m, 5 kapı: {plan.Count} dilim, {watch.Elapsed.TotalMilliseconds / 100.0:F3} ms");
             }
 
             TestContext.WriteLine(
                 $"Site üretimi ({sites.Count} site): ortalama {total / sites.Count:F2} ms, en yavaş {slowest:F2} ms ({slowestName}); " +
-                $"360 m'lik {deep} site ortalama {(deep > 0 ? deepTotal / deep : 0.0):F2} ms");
+                $"{Settings.MaxWorldDepthMeters} m'lik {deep} site ortalama {(deep > 0 ? deepTotal / deep : 0.0):F2} ms");
             TestContext.WriteLine(
                 $"Bellek: site başına ~{bytes / sites.Count / 1024.0:F0} KB (rampa dilimi ortalama {segments / sites.Count}); " +
                 $"64'lük önbellek ~{bytes / sites.Count * 64 / (1024.0 * 1024.0):F1} MB");

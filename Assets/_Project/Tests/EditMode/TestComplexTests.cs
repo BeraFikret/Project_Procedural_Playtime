@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -47,10 +48,13 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That((corridor.HalfWidth / 8.0, corridor.HalfDepth / 8.0, corridor.HeightMeters), Is.EqualTo((60.0, 4.0, 3.0)));
             Assert.That(corridor.CenterZMeters, Is.EqualTo(0.0).Within(1e-4), "koridor +X ekseninde");
 
-            // Kök şaft iki bölümdür (bkz. RampPlanner): üstü açık, tabanı -120 m, çapı 256 m.
+            // Kök şaft sabit 84 m'lik bölümlerdir: üstü açık, tabanı -RootShaftDepth, çapı 256 m. Spawn kapısı
+            // en üst bölümde, batı trunk'ı ikincisindedir.
             IReadOnlyList<PrismRoom> sections = SiteTestKit.RootShaftCell.Rooms;
             PrismRoom top = sections[0], bottom = sections[sections.Count - 1];
-            Assert.That(bottom.FloorYMeters, Is.EqualTo(-120.0));
+            Assert.That(bottom.FloorYMeters, Is.EqualTo(-(double)WorldSettings.Default.RootShaftDepthMeters));
+            Assert.That(top.FloorYMeters, Is.EqualTo(-0.5), "ilk sınır -0.5 m");
+            Assert.That(sections.Count, Is.EqualTo(SiteTestKit.RootSite.Shaft.Spec.SectionCount));
             Assert.That(top.FloorYMeters + top.HeightMeters, Is.EqualTo(3.5));
             Assert.That(top.HalfWidth / 8.0, Is.EqualTo(256.0));
             Assert.That(bottom.HasFloor && !top.HasCeiling);

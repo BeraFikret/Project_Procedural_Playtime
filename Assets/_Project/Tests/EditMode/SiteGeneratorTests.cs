@@ -88,10 +88,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     Assert.That(link.Y, Is.LessThanOrEqualTo(-14 * 16), $"seed {seed}: batı trunk'ı spawn kompleksinin altından geçer");
                 }
 
-                // Kök şaft iki bölümdür: spawn kapısı üstte, batı trunk'ı altta; ikisi de 32. kenarda.
-                Assert.That(root.Shaft.Rooms.Count, Is.EqualTo(2));
+                // Kök şaft sabit bölümlerdir: spawn kapısı en üstte, batı trunk'ı daha aşağıdaki bir bölümde; ikisi de
+                // 32. kenarda.
+                Assert.That(root.Shaft.Rooms.Count, Is.EqualTo(root.Shaft.Spec.SectionCount));
                 Assert.That(root.ShaftCell.IndexOfSlot(32), Is.GreaterThanOrEqualTo(0));
-                Assert.That(root.ShaftCell.IndexOfSlot(64 + 32), Is.GreaterThanOrEqualTo(0));
+                int westY = root.Links[2].Y;
+                Assert.That(root.Links[2].Direction, Is.EqualTo(SiteDirection.West));
+                Assert.That(root.Shape.SectionOf(westY), Is.GreaterThanOrEqualTo(1));
+                Assert.That(root.ShaftCell.IndexOfSlot(64 * root.Shape.SectionOf(westY) + 32), Is.GreaterThanOrEqualTo(0));
             }
 
             Assert.That(west, Is.EqualTo(121));
@@ -130,7 +134,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 Site site = source.GetSite(seed, coord);
                 double cx = SiteMath.CenterX(Settings, coord), cz = SiteMath.CenterZ(Settings, coord);
                 double half = Settings.SiteCellSizeMeters / 2.0;
-                source.Query(seed, new Aabb(new Vec3(cx - half, -400, cz - half), new Vec3(cx + half, 100, cz + half)), near);
+                double bottom = -Settings.MaxWorldDepthMeters - 10.0;
+                source.Query(seed, new Aabb(new Vec3(cx - half, bottom, cz - half), new Vec3(cx + half, 100, cz + half)), near);
+
+                // Bir bölümde bir kenarda tek kapı: trunk, spawn ve kol kapılarının numaraları farklıdır.
+                var slots = new HashSet<int>(site.Shaft.PortalSlots);
+                Assert.That(slots.Count, Is.EqualTo(site.Shaft.PortalSlots.Count), $"{coord}: aynı bölümde aynı kenarda iki kapı");
 
                 foreach (ChamberChain chain in site.Chambers)
                 {
@@ -146,7 +155,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     bool landing = false;
                     foreach (RampSegment s in site.Shaft.Segments) landing |= s.IsLanding && s.Edge == edge && s.StartY == chain.FloorY / 16.0;
                     Assert.That(landing, $"{coord}: kolun platformu yok");
-                    Assert.That(chain.Direction8 % 2 == 1 || !HasLinkTowards(site, chain.Direction8 / 2), "kol trunk yönüne çıkmaz");
                 }
 
                 foreach (StructureCell a in site.Cells)
@@ -176,12 +184,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             TestContext.WriteLine($"seed {seed}: {chains} kol ({deep} tanesi iki odalı), aynı yükseklikte {checkedPairs} çift, en yakın {closest:F2} m");
             Assert.That(chains, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)), "site başına ortalama birden çok kol");
             Assert.That(deep, Is.GreaterThan(0));
-        }
-
-        private static bool HasLinkTowards(Site site, int direction)
-        {
-            foreach (SiteLink link in site.Links) if ((int)link.Direction == direction) return true;
-            return site.Coord.IsRoot && direction == (int)SiteDirection.West;
         }
 
         private static bool IsFixed(StructureCell cell)
@@ -229,8 +231,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     double half = Settings.SiteCellSizeMeters / 2.0;
                     foreach (StructureCell cell in site.Cells)
                     {
-                        foreach (PrismRoom room in cell.Rooms) Assert.That(room.FloorYMeters, Is.GreaterThanOrEqualTo(-360.0));
-                        Assert.That(cell.Bounds.Min.Y, Is.GreaterThanOrEqualTo(-360.5));
+                        foreach (PrismRoom room in cell.Rooms) Assert.That(room.FloorYMeters, Is.GreaterThanOrEqualTo(-(double)Settings.MaxWorldDepthMeters));
+                        Assert.That(cell.Bounds.Min.Y, Is.GreaterThanOrEqualTo(-Settings.MaxWorldDepthMeters - 0.5));
                         deepest = Math.Min(deepest, cell.Bounds.Min.Y);
 
                         // Yalnızca trunk komşu siteye (doğu ya da kuzey) taşar.

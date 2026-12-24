@@ -121,7 +121,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void SinglePortal_IsTheM4bRamp()
         {
-            ShaftSpec spec = TestComplex.RootShaftSpec;
+            // M4b'nin 120 m'lik kök şaftı (ShaftSpec'in varsayılanları).
+            var spec = new ShaftSpec(TestComplex.RootShaftId, startEdge: TestComplex.RootShaftDoorEdge);
             var legacy = new Shaft(spec, TestComplex.RootShaftCenter.X, TestComplex.RootShaftCenter.Z, 0);
             RampSegment[] plan = RampPlanner.Plan(spec, new[] { new RampPortal(spec.StartEdge, spec.TopLandingY) });
             Assert.That(plan, Is.EqualTo(legacy.Segments));

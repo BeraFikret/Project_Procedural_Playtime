@@ -10,9 +10,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 {
     public sealed class ShaftTests
     {
-        // M4b'nin tek kapılı kök şaftı: RampPlanner'ın tek kapılı özel durumu.
+        // M4b'nin tek kapılı, 120 m'lik kök şaftı (ShaftSpec'in varsayılanları): RampPlanner'ın tek kapılı özel
+        // durumu. Bugünkü kök şaft daha derindir (WorldSettings.RootShaftDepthMeters); rampanın kuralları aynıdır.
         private static readonly Shaft M4bShaft = new Shaft(
-            TestComplex.RootShaftSpec, TestComplex.RootShaftCenter.X, TestComplex.RootShaftCenter.Z, 0);
+            new ShaftSpec(TestComplex.RootShaftId, startEdge: TestComplex.RootShaftDoorEdge),
+            TestComplex.RootShaftCenter.X, TestComplex.RootShaftCenter.Z, 0);
 
         private static IEnumerable<TestCaseData> Shafts()
         {

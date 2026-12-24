@@ -5,6 +5,7 @@ using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Streaming;
+using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
@@ -17,16 +18,23 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             Assert.That(Settings.GeneratorMode, Is.EqualTo(GeneratorMode.Structures));
             Assert.That(Settings.ChunkHeightMeters, Is.EqualTo(32.0));
-            // M5 kararı: en derin taban -360 m (MaxWorldDepthMeters), düşme sınırı onun 100 m altı.
-            Assert.That(Settings.FallResetY, Is.EqualTo(-460.0));
-            Assert.That(Settings.MaxWorldDepthMeters, Is.EqualTo(360));
+            // M5 kararı (km derinlik): en derin taban -3000 m, düşme sınırı onun 100 m altı; kök şaft 900 m,
+            // diğer şaftlar 300-3000 m, her ~80 m'de bir oda kapısı.
+            Assert.That(Settings.MaxWorldDepthMeters, Is.EqualTo(3000));
+            Assert.That(Settings.FallResetY, Is.EqualTo(-(Settings.MaxWorldDepthMeters + 100.0)));
+            Assert.That(Settings.RootShaftDepthMeters, Is.EqualTo(900));
+            Assert.That(Settings.MinShaftDepthMeters, Is.EqualTo(300));
+            Assert.That(Settings.ChamberDoorSpacingMeters, Is.EqualTo(80));
+            Assert.That(PrismRoom.MaxShaftHeight, Is.EqualTo(3004 * 16));
             Assert.That(Settings.SiteCellSizeMeters, Is.EqualTo(640));
             Assert.That(Settings.ExtraLinkProbability, Is.EqualTo(0.15));
             Assert.That(Settings.SiteCacheCapacity, Is.EqualTo(64));
-            Assert.That(() => new WorldSettings(maxWorldDepthMeters: 400), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(maxWorldDepthMeters: 3001), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(minShaftDepthMeters: 3001), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(rootShaftDepthMeters: 40), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(chamberDoorSpacingMeters: 6), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(extraLinkProbability: 1.5), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(chunkHeightMeters: 0.0), Throws.InstanceOf<ArgumentOutOfRangeException>());
-            Assert.That(() => new WorldSettings(fallResetY: double.NaN), Throws.InstanceOf<ArgumentOutOfRangeException>());
         }
 
         [TestCase(0.0, 0.0, 0.0, 0, 0, 0)]
