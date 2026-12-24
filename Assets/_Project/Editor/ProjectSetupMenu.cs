@@ -2,6 +2,7 @@ using System;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
+using ProjectProceduralPlaytime.Player;
 using ProjectProceduralPlaytime.World;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -188,6 +189,16 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             AssignIfEmpty(hud, "doorInteractor", interactor);
+
+            // Noclip (V): hareket bileşenini geçici kapatır, bakış açık kalır.
+            if (!player.TryGetComponent(out NoclipController noclip))
+            {
+                player.TryGetComponent(out CharacterMovement movement);
+                noclip = player.AddComponent<NoclipController>();
+                noclip.Configure(playerCamera.transform, movement, streamer);
+            }
+
+            AssignIfEmpty(hud, "noclip", noclip);
 
             GameObject legacy = FindRequiredRoot(scene, "WorldStreamer");
             GameObject selectorObject = GetOrCreateRoot(scene, "WorldMode");
