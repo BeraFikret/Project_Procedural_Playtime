@@ -23,9 +23,18 @@ public class CharacterMovement : MonoBehaviour
 
     Rigidbody rb;
 
+    // Eğim desteği: 40 dereceden az eğimli zeminde dikey hız yüzeyi izler.
+    private const float MaxSlopeAngle = 40f;
+    private const float JumpFollowPause = 0.1f;
+    private Vector3 groundNormal = Vector3.up;
+    private float groundDistance;
+    private float followPausedUntil;
+    private CapsuleCollider capsule;
+
     void Start()
     {
         rb = GetComponent<Rigidbody> ();
+        capsule = GetComponent<CapsuleCollider>();
     }
 
 
@@ -73,6 +82,7 @@ public class CharacterMovement : MonoBehaviour
     {
         GroundCheck();
         WalkingandSprinting();
+        FollowSlope();
 
         if (isJumping)
         {
@@ -84,11 +94,32 @@ public class CharacterMovement : MonoBehaviour
     void GroundCheck()
     {
         Debug.DrawRay(transform.position, Vector3.down * groundCheckDistance, Color.cyan);
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, groundCheckDistance, groundMask);
+        isGrounded = Physics.Raycast(transform.position, Vector3.down, out RaycastHit groundHit, groundCheckDistance, groundMask);
+        groundNormal = isGrounded ? groundHit.normal : Vector3.up;
+        groundDistance = isGrounded ? groundHit.distance : float.MaxValue;
+    }
+
+    // Yerdeyken dikey hız yüzeyi izler ve yüzeyle aradaki boşluğu aynı adımda kapatır (tepede havalanmaz);
+    // yerçekiminin yüzey boyunca bileşeni iptal edilir, böylece dururken kaymaz. Zıplamadan sonraki 0.1 sn izlenmez.
+    void FollowSlope()
+    {
+        if (!isGrounded || capsule == null || Time.time < followPausedUntil) return;
+        if (Vector3.Angle(groundNormal, Vector3.up) >= MaxSlopeAngle) return;
+
+        // Eğimde yuvarlak alt uç yüzeye merkezden biraz aşağıda değer: değme uzaklığı r / cos(eğim) ile büyür.
+        float contact = capsule.height * 0.5f - capsule.radius + capsule.radius / groundNormal.y - capsule.center.y;
+        float gap = Mathf.Max(0f, groundDistance - contact);
+
+        Vector3 velocity = rb.linearVelocity;
+        velocity.y = -(groundNormal.x * velocity.x + groundNormal.z * velocity.z) / groundNormal.y - gap / Time.fixedDeltaTime;
+        rb.linearVelocity = velocity;
+        rb.AddForce(-Vector3.ProjectOnPlane(Physics.gravity, groundNormal), ForceMode.Acceleration);
     }
 
     void Jumping ()
     {  
+        rb.linearVelocity = new Vector3(rb.linearVelocity.x, 0f, rb.linearVelocity.z);
+        followPausedUntil = Time.time + JumpFollowPause;
         rb.AddForce(Vector3.up * jumpForce, ForceMode.Impulse);
         stamina = Mathf.Max(stamina - jumpStaminaCost, 0f);
         isJumping = false;

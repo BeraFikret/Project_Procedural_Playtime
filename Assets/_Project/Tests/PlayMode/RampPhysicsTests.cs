@@ -43,6 +43,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             Ramp ramp = FindRamp(direction);
             Rigidbody body = CreatePlayer();
+            var motor = new PlayerMotor(body);
             ChunkStreamer streamer = CreateStreamer();
 
             var forward = new Vector3(ramp.StepX, 0f, ramp.StepY);
@@ -52,17 +53,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             // İniş: rampanın bitiminden 2 m sonrasına (çıkış hücresinin ortası) kadar yürü.
             var down = new WalkResult();
-            yield return Walk(body, rampTop, forward, forward * speed, RampRun + 2f, down);
+            yield return Walk(body, motor, rampTop, forward, forward * speed, RampRun + 2f, down);
             Assert.IsTrue(down.Arrived, $"Alt kata ulaşamadı: {body.position}");
-            yield return Stand(body);
+            yield return Stand(motor);
             Assert.AreEqual(-LevelHeight, body.position.y - CapsuleHalfHeight, 0.2f);
             Assert.AreEqual(1, streamer.TargetChunk.Level);
 
             // Çıkış: giriş hücresine dön.
             var up = new WalkResult();
-            yield return Walk(body, rampTop, forward, -forward * speed, -2f, up);
+            yield return Walk(body, motor, rampTop, forward, -forward * speed, -2f, up);
             Assert.IsTrue(up.Arrived, $"Üst kata çıkamadı: {body.position}");
-            yield return Stand(body);
+            yield return Stand(motor);
             Assert.AreEqual(0f, body.position.y - CapsuleHalfHeight, 0.2f);
             Assert.AreEqual(0, streamer.TargetChunk.Level);
 
@@ -86,7 +87,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         // along: rampa kenarından iniş yönünde yatay uzaklık. Hedefe varınca ya da süre dolunca biter.
         private static IEnumerator Walk(
-            Rigidbody body, Vector3 rampTop, Vector3 forward, Vector3 velocity, float targetAlong, WalkResult result)
+            Rigidbody body, PlayerMotor motor, Vector3 rampTop, Vector3 forward, Vector3 velocity, float targetAlong, WalkResult result)
         {
             float directionSign = Mathf.Sign(Vector3.Dot(velocity, forward));
             float speed = velocity.magnitude;
@@ -96,7 +97,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             while (result.Seconds < MaxSeconds)
             {
                 float previous = Vector3.Dot(body.position - rampTop, forward);
-                body.linearVelocity = new Vector3(velocity.x, body.linearVelocity.y, velocity.z);
+                // CharacterMovement'ın kuralı (PlayerMotor); 5 m/sn üstü koşudur.
+                motor.Step(velocity / speed, speed, speed > 5f);
                 yield return wait;
 
                 float along = Vector3.Dot(body.position - rampTop, forward);
@@ -113,12 +115,12 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
-        private static IEnumerator Stand(Rigidbody body)
+        private static IEnumerator Stand(PlayerMotor motor)
         {
             var wait = new WaitForFixedUpdate();
             for (int i = 0; i < 50; i++)
             {
-                body.linearVelocity = new Vector3(0f, body.linearVelocity.y, 0f);
+                motor.Step(Vector3.zero, 0f, false);
                 yield return wait;
             }
         }

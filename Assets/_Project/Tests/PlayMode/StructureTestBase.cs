@@ -25,6 +25,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         protected GameObject streamerObject;
         protected ChunkStreamer3D streamer;
         protected Rigidbody body;
+
+        /// <summary>CharacterMovement'ın kuralı; gövdeyle birlikte yaratılır.</summary>
+        protected PlayerMotor motor;
         private PhysicsMaterial noFriction;
         private Vec3[] tourStops;
         private int nextTourStop;
@@ -52,6 +55,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 capsule.material = noFriction;
                 body = targetObject.AddComponent<Rigidbody>();
                 body.constraints = RigidbodyConstraints.FreezeRotation;
+                motor = new PlayerMotor(body);
             }
 
             tourStops = null;
@@ -156,7 +160,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             return room.CenterXMeters * room.CenterXMeters + room.CenterZMeters * room.CenterZMeters;
         }
 
-        // CharacterMovement ile aynı kural: yatay hız doğrudan verilir, yerden kesilince yarıya iner.
+        // CharacterMovement ile aynı kural (PlayerMotor): yatay hız doğrudan verilir; yürürken yerden kesilince
+        // yarıya iner, koşarken (5 m/sn üstü) havada dokunulmaz; eğimde dikey hız yüzeyi izler.
         protected IEnumerator WalkTo(Vector3 goal, float speed, WalkStats stats)
         {
             int stuck = 0;
@@ -170,9 +175,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Assert.IsTrue(
                     Physics.Raycast(body.position, Vector3.down, out RaycastHit floor, 10f, LayerMask.GetMask("Ground")),
                     $"altında zemin yok: {body.position}");
-                bool grounded = floor.distance <= 1.2f;
-                Vector3 velocity = toGoal.normalized * (grounded ? speed : speed * 0.5f);
-                body.linearVelocity = new Vector3(velocity.x, body.linearVelocity.y, velocity.z);
+                motor.Step(toGoal.normalized, speed, speed > 5f);
+                bool grounded = motor.IsGrounded;
                 Vector3 before = body.position;
                 yield return new WaitForFixedUpdate();
 
