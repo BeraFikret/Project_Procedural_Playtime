@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
+using ProjectProceduralPlaytime.Core.Structures;
+
+namespace ProjectProceduralPlaytime.Tests.EditMode
+{
+    public sealed class SiteGeneratorTests
+    {
+        private const int Range = 6;
+        private static readonly WorldSettings Settings = WorldSettings.Default;
+
+        private static IEnumerable<int> Seeds() => SiteTestKit.Seeds;
+
+        [TestCaseSource(nameof(Seeds))]
+        public void Trunks_JoinTwoShaftsAlongTheAxis_WithAlignedDoors(int seed)
+        {
+            var source = new SiteStructureSource();
+            double shortest = double.MaxValue, longest = 0.0;
+            int trunks = 0;
+            foreach (SiteCoord coord in SiteTestKit.Square(Range))
+            {
+                Site site = source.GetSite(seed, coord);
+                foreach (StructureCell trunk in site.Trunks)
+                {
+                    trunks++;
+                    PrismRoom room = trunk.Rooms[0];
+                    Assert.That(trunk.Kind, Is.EqualTo(CellKind.Trunk));
+                    Assert.That(room.YawDegrees == 0 || room.YawDegrees == 90, "doğu ya da kuzey ekseninde");
+                    bool east = room.YawDegrees == 0;
+                    SiteCoord other = coord.Step(east ? SiteDirection.East : SiteDirection.North);
+                    Site otherSite = source.GetSite(seed, other);
+
+                    // Eksen iki şaftın merkezini birleştirir.
+                    if (east) Assert.That(room.CenterZMeters, Is.EqualTo(SiteMath.CenterZ(Settings, coord)).Within(1e-4));
+                    else Assert.That(room.CenterXMeters, Is.EqualTo(SiteMath.CenterX(Settings, coord)).Within(1e-4));
+                    Assert.That((room.HalfDepth, room.Height), Is.EqualTo((32, 48)), "4 m x 3 m");
+
+                    // Yükseklik: 3.5 m adımlı, iki şaftın kapı aralığında, sınıf kuralına uyar.
+                    Assert.That(room.FloorY % 56, Is.Zero);
+                    int k = -room.FloorY / 56;
+                    Assert.That(k % 8, Is.EqualTo(SiteTrunks.ClassOf(coord, east)));
+                    foreach (Site end in new[] { site, otherSite })
+                    {
+                        Assert.That(room.FloorY, Is.InRange(end.Shape.MinPortalY, end.Shape.MaxPortalY), "iki şaftın derinliği içinde");
+                    }
+
+                    Assert.That(trunk.Portals.Count, Is.EqualTo(2));
+                    for (int p = 0; p < 2; p++)
+                    {
+                        CellPortal portal = trunk.Portals[p];
+                        CellPortal partner = SiteTestKit.Partner(source, seed, trunk, p, out StructureCell shaft);
+                        Assert.That(shaft.Kind, Is.EqualTo(CellKind.Shaft));
+                        Assert.That(shaft, Is.SameAs(portal.Edge == 3 ? site.ShaftCell : otherSite.ShaftCell), "batı ucu sahibin şaftı");
+                        SiteTestKit.AssertAligned(trunk, portal, shaft, partner);
+                    }
+
+                    double length = 2.0 * room.HalfWidthMeters;
+                    shortest = Math.Min(shortest, length);
+                    longest = Math.Max(longest, length);
+                }
+            }
+
+            TestContext.WriteLine($"seed {seed}: {trunks} trunk, iç uzunluk {shortest:F1}-{longest:F1} m");
+            Assert.That(trunks, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)));
+            Assert.That(shortest, Is.GreaterThan(380.0));
+            Assert.That(longest, Is.LessThan(576.0));
+        }
+
+        [Test]
+        public void RootTrunks_AreAtLeastSevenMetersBelowTheSpawnDoor_AndWestAtLeastFourteen()
+        {
+            int west = 0;
+            for (int seed = -60; seed <= 60; seed++)
+            {
+                Site root = SiteGenerator.Generate(seed, Settings, SiteCoord.Root);
+                Assert.That(root.Links.Count, Is.EqualTo(4), "kökün dört komşusu da çocuğudur");
+                foreach (SiteLink link in root.Links)
+                {
+                    Assert.That(link.IsTree);
+                    Assert.That(link.Y, Is.LessThanOrEqualTo(-7 * 16), $"seed {seed} {link.Direction}");
+                    if (link.Direction != SiteDirection.West) continue;
+
+                    west++;
+                    Assert.That(link.Y, Is.LessThanOrEqualTo(-14 * 16), $"seed {seed}: batı trunk'ı spawn kompleksinin altından geçer");
+                }
+
+                // Kök şaft iki bölümdür: spawn kapısı üstte, batı trunk'ı altta; ikisi de 32. kenarda.
+                Assert.That(root.Shaft.Rooms.Count, Is.EqualTo(2));
+                Assert.That(root.ShaftCell.IndexOfSlot(32), Is.GreaterThanOrEqualTo(0));
+                Assert.That(root.ShaftCell.IndexOfSlot(64 + 32), Is.GreaterThanOrEqualTo(0));
+            }
+
+            Assert.That(west, Is.EqualTo(121));
+        }
+
+        [Test]
+        public void RootSite_KeepsTheSpawnComplex_InsideItsReservedBox()
+        {
+            Site root = SiteGenerator.Generate(SiteTestKit.Seed, Settings, SiteCoord.Root);
+            for (int i = 0; i < TestComplex.FixedCells.Count; i++) Assert.That(root.Cells[i], Is.SameAs(TestComplex.FixedCells[i]));
+            Assert.That(root.ShaftCell.Id, Is.EqualTo(TestComplex.RootShaftId));
+            Assert.That(root.ShaftCell.Rooms[0].CenterXMeters, Is.EqualTo(TestComplex.RootShaftCenter.X).Within(1e-9));
+
+            // Kolların çarpıştığı kutu sabit kompleksi gerçekten içerir.
+            foreach (StructureCell cell in TestComplex.FixedCells)
+            {
+                Aabb b = cell.Bounds;
+                double minX = (b.Min.X - TestComplex.RootShaftCenter.X) * 16, maxX = (b.Max.X - TestComplex.RootShaftCenter.X) * 16;
+                Assert.That(minX, Is.GreaterThanOrEqualTo(SiteGenerator.SpawnBoxCenterX - SiteGenerator.SpawnBoxHalfAlong));
+                Assert.That(maxX, Is.LessThanOrEqualTo(SiteGenerator.SpawnBoxCenterX + SiteGenerator.SpawnBoxHalfAlong));
+                Assert.That(Math.Max(Math.Abs(b.Min.Z), Math.Abs(b.Max.Z)) * 16, Is.LessThanOrEqualTo(SiteGenerator.SpawnBoxHalfAcross));
+                Assert.That(b.Min.Y * 16, Is.GreaterThanOrEqualTo(SiteGenerator.SpawnBoxBottom));
+                Assert.That(b.Max.Y * 16, Is.LessThanOrEqualTo(SiteGenerator.SpawnBoxTop));
+            }
+        }
+
+        [TestCaseSource(nameof(Seeds))]
+        public void Chambers_DoNotCollide_StayInTheirSite_AndSitOnTheirPlatform(int seed)
+        {
+            var source = new SiteStructureSource();
+            var near = new List<StructureCell>();
+            int chains = 0, deep = 0, checkedPairs = 0;
+            double closest = double.MaxValue;
+            foreach (SiteCoord coord in SiteTestKit.Square(Range))
+            {
+                Site site = source.GetSite(seed, coord);
+                double cx = SiteMath.CenterX(Settings, coord), cz = SiteMath.CenterZ(Settings, coord);
+                double half = Settings.SiteCellSizeMeters / 2.0;
+                source.Query(seed, new Aabb(new Vec3(cx - half, -400, cz - half), new Vec3(cx + half, 100, cz + half)), near);
+
+                foreach (ChamberChain chain in site.Chambers)
+                {
+                    chains++;
+                    Assert.That(chain.Depth, Is.InRange(1, 2));
+                    if (chain.Depth == 2) deep++;
+
+                    // Platform y = koridor ve oda zemini; rampada o kenarda tam o yükseklikte platform var.
+                    int edge = site.Shape.DoorEdge(chain.Direction8);
+                    Assert.That(chain.Corridor.FloorY, Is.EqualTo(chain.FloorY));
+                    Assert.That(chain.Room.FloorY, Is.EqualTo(chain.FloorY));
+                    if (chain.HasSecond) Assert.That((chain.SecondCorridor.FloorY, chain.SecondRoom.FloorY), Is.EqualTo((chain.FloorY, chain.FloorY)));
+                    bool landing = false;
+                    foreach (RampSegment s in site.Shaft.Segments) landing |= s.IsLanding && s.Edge == edge && s.StartY == chain.FloorY / 16.0;
+                    Assert.That(landing, $"{coord}: kolun platformu yok");
+                    Assert.That(chain.Direction8 % 2 == 1 || !HasLinkTowards(site, chain.Direction8 / 2), "kol trunk yönüne çıkmaz");
+                }
+
+                foreach (StructureCell a in site.Cells)
+                {
+                    if (a.Kind != CellKind.Room && a.Kind != CellKind.Corridor) continue;
+                    if (coord.IsRoot && IsFixed(a)) continue;
+
+                    foreach (Vec3 corner in SiteTestKit.OuterPolygon(a))
+                    {
+                        Assert.That(Math.Abs(corner.X - cx), Is.LessThanOrEqualTo(half - 1.9), $"{a}: site hücresinin içinde");
+                        Assert.That(Math.Abs(corner.Z - cz), Is.LessThanOrEqualTo(half - 1.9));
+                    }
+
+                    foreach (StructureCell b in near)
+                    {
+                        if (b == a || SiteTestKit.AreLinked(a, b)) continue;
+                        if (a.Bounds.Max.Y + 0.5 <= b.Bounds.Min.Y || b.Bounds.Max.Y + 0.5 <= a.Bounds.Min.Y) continue;
+
+                        checkedPairs++;
+                        double gap = SiteTestKit.Separation(SiteTestKit.OuterPolygon(a), SiteTestKit.OuterPolygon(b));
+                        closest = Math.Min(closest, gap);
+                        Assert.That(gap, Is.GreaterThanOrEqualTo(0.8), $"seed {seed} {coord}: {a} ile {b} çakışıyor");
+                    }
+                }
+            }
+
+            TestContext.WriteLine($"seed {seed}: {chains} kol ({deep} tanesi iki odalı), aynı yükseklikte {checkedPairs} çift, en yakın {closest:F2} m");
+            Assert.That(chains, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)), "site başına ortalama birden çok kol");
+            Assert.That(deep, Is.GreaterThan(0));
+        }
+
+        private static bool HasLinkTowards(Site site, int direction)
+        {
+            foreach (SiteLink link in site.Links) if ((int)link.Direction == direction) return true;
+            return site.Coord.IsRoot && direction == (int)SiteDirection.West;
+        }
+
+        private static bool IsFixed(StructureCell cell)
+        {
+            foreach (StructureCell f in TestComplex.FixedCells) if (f == cell) return true;
+            return false;
+        }
+
+        [TestCaseSource(nameof(Seeds))]
+        public void EveryLink_IsAligned_AndSymmetric(int seed)
+        {
+            var source = new SiteStructureSource();
+            int links = 0;
+            foreach (SiteCoord coord in SiteTestKit.Square(3))
+            {
+                foreach (StructureCell a in source.GetSite(seed, coord).Cells)
+                {
+                    for (int p = 0; p < a.Portals.Count; p++)
+                    {
+                        CellPortal portal = a.Portals[p];
+                        if (IsFixed(a) && !portal.HasLink) continue;
+
+                        Assert.That(portal.HasLink, $"{a}: portal {portal.Slot} boşluğa açılıyor");
+                        CellPortal partner = SiteTestKit.Partner(source, seed, a, p, out StructureCell b);
+                        SiteTestKit.AssertAligned(a, portal, b, partner);
+                        links++;
+                    }
+                }
+            }
+
+            TestContext.WriteLine($"seed {seed}: {links} portal hizalı");
+        }
+
+        [Test]
+        public void NoStructure_GoesBelowTheWorldDepth_OrOutOfItsSite()
+        {
+            var source = new SiteStructureSource();
+            double deepest = 0.0;
+            foreach (int seed in SiteTestKit.Seeds)
+            {
+                foreach (SiteCoord coord in SiteTestKit.Square(Range))
+                {
+                    Site site = source.GetSite(seed, coord);
+                    double cx = SiteMath.CenterX(Settings, coord), cz = SiteMath.CenterZ(Settings, coord);
+                    double half = Settings.SiteCellSizeMeters / 2.0;
+                    foreach (StructureCell cell in site.Cells)
+                    {
+                        foreach (PrismRoom room in cell.Rooms) Assert.That(room.FloorYMeters, Is.GreaterThanOrEqualTo(-360.0));
+                        Assert.That(cell.Bounds.Min.Y, Is.GreaterThanOrEqualTo(-360.5));
+                        deepest = Math.Min(deepest, cell.Bounds.Min.Y);
+
+                        // Yalnızca trunk komşu siteye (doğu ya da kuzey) taşar.
+                        double maxX = cx + half + (cell.Kind == CellKind.Trunk && cell.Rooms[0].YawDegrees == 0 ? 2 * half : 0.0);
+                        double maxZ = cz + half + (cell.Kind == CellKind.Trunk && cell.Rooms[0].YawDegrees == 90 ? 2 * half : 0.0);
+                        Assert.That(cell.Bounds.Min.X, Is.GreaterThanOrEqualTo(cx - half));
+                        Assert.That(cell.Bounds.Min.Z, Is.GreaterThanOrEqualTo(cz - half));
+                        Assert.That(cell.Bounds.Max.X, Is.LessThanOrEqualTo(maxX));
+                        Assert.That(cell.Bounds.Max.Z, Is.LessThanOrEqualTo(maxZ));
+                    }
+                }
+            }
+
+            TestContext.WriteLine($"En derin yapı kutusu: {deepest:F1} m");
+        }
+
+        [Test]
+        public void Generation_IsAPureFunction()
+        {
+            foreach (SiteCoord coord in SiteTestKit.Square(2))
+            {
+                Site a = SiteGenerator.Generate(SiteTestKit.Seed, Settings, coord);
+                Site b = SiteGenerator.Generate(SiteTestKit.Seed, Settings, coord);
+                Assert.That(b.Cells.Count, Is.EqualTo(a.Cells.Count));
+                for (int i = 0; i < a.Cells.Count; i++)
+                {
+                    Assert.That(b.Cells[i].Id, Is.EqualTo(a.Cells[i].Id));
+                    Assert.That(b.Cells[i].Rooms, Is.EqualTo(a.Cells[i].Rooms));
+                    Assert.That(b.Cells[i].Bounds, Is.EqualTo(a.Cells[i].Bounds));
+                }
+
+                Assert.That(b.Shaft.Segments, Is.EqualTo(a.Shaft.Segments));
+            }
+        }
+    }
+}
