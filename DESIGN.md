@@ -320,7 +320,7 @@
 - **Ek bağlantılar:** ağaç dışı her komşu çifti için hash(sıralı çift) < `ExtraLinkProbability` (0.15) ise ek trunk. Kenar kimliği **sahip** sitesidir (batı/güney uç), iki uçtan aynı karar çıkar. Ağaç kenarları hep vardır.
 - **Derinlik:** harita en çok **3000 m** derindir (`MaxWorldDepthMeters`; M5'in 360 m kararının yerine geçti). Hiçbir yapının tabanı y = -3000'in altına inmez. Derinlik = y = 0'ın altındaki taban mesafesi. Kök şaft **900 m** (`RootShaftDepthMeters`), diğer şaftlar **300-3000 m** (`MinShaftDepthMeters`..`MaxWorldDepthMeters`). Testler bu sayıları `WorldSettings`'ten okur.
 
-**Şaft varyantları** (`ShaftShape`, `SiteShafts`)
+**Şaft varyantları** (`ShaftShape`, `SiteShafts`) — M5 tablosu; M6a'da biçim/boy/dolgu ayrımına geçti (bölüm 13). `ShaftVariant` eskidir (`[Obsolete]`), Editor'de silinecek.
 
 | Varyant | İç çap | Kenar | Kenar boyu | Pay |
 |---|---|---|---|---|
@@ -335,7 +335,7 @@
 - **Kök şaft:** Ø256, taban **-900**, üstü açık, M4b'deki kimlik. Spawn odası, koridor, kuzey/güney/gözlem odaları kök sitenin sabit içeriğidir (`TestComplex.FixedCells`).
 
 **RampPlanner** (Core)
-- Girdi: kapı listesi (kenar, y). Çıktı: tek, monoton sarmal rampa. Her kapıda düz platform; aralarda eğim ≤ 20° (gerekirse tam turlar eklenir); bir tur alttaki dilimle arada ≥ 4 m net boşluk (+ 0.4 m rampa); 4 m geniş, 0.4 m kalın, iç kenarda 1.1 m korkuluk (M4b ölçüleri). Son kapıdan sonra M4b ritmi (14 m'de bir platform) zemine kadar sürer.
+- Girdi: kapı listesi (kenar, y). Çıktı: tek, monoton sarmal rampa. Her kapıda düz platform; aralarda eğim ≤ 20° (gerekirse tam turlar eklenir; M6a'daki ara sahanlıklar: bölüm 13); bir tur alttaki dilimle arada ≥ 4 m net boşluk (+ 0.4 m rampa); 4 m geniş, 0.4 m kalın, iç kenarda 1.1 m korkuluk (M4b ölçüleri). Son kapıdan sonra M4b ritmi (14 m'de bir platform) zemine kadar sürer.
 - Kapılar y azalan, sonra kenar artan sırayla işlenir; istek sırası sonucu değiştirmez. Olanaksız istek açık bir hata metniyle reddedilir (`TryPlan`).
 - Tek kapılı istek M4b'nin sabit rampasıdır (birebir aynı dilimler, test edilir).
 - **Sabit bölümler:** `PrismRoom` kenar başına tek kapı tuttuğu için site şaftları **84 m'lik sabit bantlara** bölünür (`ShaftShape.SectionHeight` = 1344 birim; bant sınırları y = -0.5 - 84·j m). Üst bölümün zemini, alt bölümün tavanı yok; birbirine değerler. Kapı numarası `slot = bölüm × 64 + kenar`; bölüm yalnızca şaftın biçiminden ve kapının y'sinden hesaplanır (`SiteGenerator.SlotOnShaft`), bu yüzden komşu site karşı şaftı üretmeden aynı numarayı bulur. Bir bölümde bir kenara tek kapı konur; kapı bant sınırına taşmaz. Kökte spawn kapısı (y = 0) bölüm 0'da, batı trunk'ı (≤ -14 m) daha alttaki bir bölümdedir; ikisi de 32. kenarda. 3000 m'lik şaft 36 bölümdür.
@@ -388,3 +388,51 @@
 - Site üretimi (Unity, Mono, [-6, 6]²): ortalama 11.3 ms, en yavaş 63 ms (3000 m, Ø64); 3000 m'lik siteler ortalama 17.9 ms. .NET'te (Release) aynı siteler ~4× hızlı.
 - RampPlanner, 3000 m'lik şaftta 5 kapıyla: 0.010-0.012 ms (774-842 dilim).
 - Bellek: site başına ~2.4 MB (rampa dilimi ortalama 953), 64 sitelik önbellek ~150 MB.
+
+## 13. Dolu şaftlar (M6a)
+
+**Bağlam:** brütalist, liminal bir yeraltı laboratuvarı. Şaftlar boş boru değil, iç içe geçmiş yürüme yolları ve merdivenlerle doludur. Her şey düz gri; doku ve lamba yok.
+
+**Biçim, boy, dolgu** (`ShaftShape`, `SiteShafts`; üç ayrı parametre)
+- **Biçim** (`ShaftForm`): çokgen ya da dikdörtgen (kare dahil). Hash kanalı `DrawForm`, %50/%50.
+- **Boy** (`ShaftSize`): Dev 128-256 m, Orta 32-64 m, İnsan 8-24 m. Site merkezi şaftı Dev ya da Orta (%50/%50); İnsan boyu yalnızca merdiven boşluklarıdır.
+- Çokgen ölçüleri: Dev yarıçap 64/96/128 m (32/48/64 kenar; kenar boyu ~12.5 m), Orta 16/24/32 m (16 kenar; kenar boyu 6.3-12.5 m). Dikdörtgen yarı kenarları: Dev 64 + 8k m, Orta 16 + 2k m (k = 0..8); yarısı tam kare.
+- **Kök sabittir:** Dev çokgen, Ø256, 64 kenar (M4b kimliği).
+- **Dolgu** (`InteriorLayout`, kanal `DrawLayout`): her yerde ~%15 Boş. Dev dikdörtgen: %70'e kadar CentralCore, sonra Catwalks. Dev çokgen: %80'e kadar Catwalks, sonra StairMaze. Orta: %70'e kadar StairMaze, sonra Catwalks. **CentralCore yalnızca dev dikdörtgendedir:** bant çerçeveleri çokgende sahanlığa göre döner, kare kule bantlar arasında dönük görünürdü.
+
+**Dikdörtgen şaft rampası**
+- 8 "yol kenarı": çiftler köşe kareleri (rampa genişliğinde, hep düz, kat sahanlığı sayılmaz), tek 2k+1 oda kenarı k'nın yanındaki koldur. `PathEdgeOfRoomEdge` / `RoomEdgeOfPathEdge`.
+- Kapılar yalnızca dört yanın ortasında (çift yönler d8); tek yönler (köşegen) dikdörtgende yoktur (`HasDirection`).
+- Eğimli kenar sayısı kol uzunluğundan (2 × kısa yarı kenar − 2 × rampa) hesaplanır.
+
+**Ara sahanlıklar** (RampPlanner)
+- İki portal arası parçalara bölünür; aralarına düz ara sahanlık girer (şaft içi dolgu bunlara bağlanır). Parça sayısı ceil(iniş / 14 m)'den başlar. Her parça önce kendi 20° en azını alır, fazla kenarlar eşit dağılır.
+- **Ara sahanlık eğimi M4b ritminin (14 m / 4 kenar ≈ 15.8°) üstüne çıkaracaksa daha az sahanlık konur**; hiçbir seçenek ritme sığmazsa tek parça (M5 davranışı, ≤ 20°). Neden: ilk denemede her parça en az kenarla iniyor, fazlası son parçaya gidiyordu. Ø128 şaftta 17.8° oldu ve 5 m/sn yürüyüşte kapsül bir adım havalandı ("yürürken rampadan ayrılmaz" kuralı, bölüm 9). Şimdi o şaft 15.8°'de, sahanlıklar 17.5 m arayla.
+- Son portaldan sonra M4b ritmi değişmedi. Tek portallı plan hâlâ M4b rampasıyla birebir aynı.
+
+**İç dolgu** (`Core/Interiors`; `ShaftInterior : ICellInterior`)
+- Şaft, en üst sahanlıktan aşağı **28 m'lik bantlara** bölünür (`WorldSettings.InteriorBandMeters`, 28-84). Her bant (seed, şaft, bant) ile bağımsız üretilir; üretim sırası sonucu değiştirmez (test edilir). Kanal `HashChannel.ShaftInterior` (22).
+- **Yoğunluk bölgeleri:** 3 bantlık gruplar 0-3 düzeyinden birini alır (0 = boş). Bütçe (parça sayısı) düzey ve dolguya göre: Catwalks 3/5/8, StairMaze 6/10/16, CentralCore 2/4/6.
+- **Bağlantı:** her bant, bandın içindeki (alt + 3 m … üst − 3 m) duvar sahanlıklarından birine hash ile bağlanır: sahanlıktan içeri 3 m geniş köprü (`Connector`), sonra 5 × 5 m'lik merkez plakası (hub). Uygun sahanlık yoksa bant boş kalır. Sahanlığın korkuluğunda köprünün geldiği yerde 3 m açıklık vardır (`Shaft.ConnectorWidthMeters`), başka yerde yoktur. **Havada parça yok:** her yürünen parça bağlantı köprüsünden ulaşılabilir (test edilir).
+- **Büyüme** (`InteriorPlanner`): ağaç. Rastgele bir plaka ve boş bir yanı seçilir; köprü (2-4 m geniş, kısaltılarak denenir) ya da merdiven + sahanlık eklenir. CentralCore'da 24-40 m'lik dolu kule, çevresinde 4 plakalık balkon halkası ve hub'dan halkaya radyal köprü.
+- **Kurallar** (hepsi tamsayı, 1/16 m): parça bölgenin içinde (çokgende iç daire = apotem − rampa − 1 m; dikdörtgende yarı kenarlar − rampa − 1 m); bandın ± 3 m içinde; ayak izleri çakışmaz (1 m boşluk) ya da üst üste ise alttakinin üstünde ≥ 2.5 m boşluk; merdiven ≤ 30° plan (≤ 32° sınır), basamak ~0.18 m. Rampa, kapılar ve trunk ağızları bu bölgenin dışında kaldığı için serbesttir (kapı önleri test edilir).
+- **Korkuluk:** plaka kenarlarında 1.1 m; bağlantı noktalarında açık (açıklıkların karşısı hep bağlı bir parça ya da kule; test edilir).
+- **Önbellek:** şaft başına 64 bantlık kilitli LRU (1792 m; 512 m'lik sis menzilinin iki katından fazla). İsabet bellek ayırmaz. Bir chunk sorgusu yalnızca değen 1-2 bandı üretir; 3000 m'lik şaftta maliyet derinlikten bağımsızdır (test edilir).
+
+**Merdiven boşluğu (İnsan boyu)** (`Stairwell`, `StairwellChain`)
+- "Şaft → koridor → oda" kolunda odanın yerine %30 olasılıkla denenir: 8-16 m × (genişlik … 24 m), 20-120 m derin, kare/dikdörtgen.
+- Zikzak: aynı duvar boyunca ileri-geri kollar, her dönüşte düz sahanlık; çift kollar duvar şeridinde, tek kollar yanındaki şeritte (2 m). Kat yüksekliği = floor4((uzunluk − 5 m) × tan 30°).
+- Sahanlıklardan 1-3 kol (koridor + oda) çıkar; toplam derinlik ≤ 3; aynı çarpışma kuralları. Bağlantısız kapı yok (test edilir).
+- Kapı başına bir `PrismRoom` bölümü (kenar başına tek kapı kuralı). Kapılar ≥ 7 m aralıklı.
+- Zemine 2.5 m'den yakın parçaların altı kaideyle (`Plinth`) doldurulur; altında sıkışılacak boşluk kalmaz.
+
+**Merdiven geometrisi ve katı rolleri**
+- `ConvexSolid.Role`: `Both` (çizilir ve çarpışır), `Visual` (yalnızca çizilir), `Collision` (yalnızca çarpışır, yürünen olmalı). `IsDetail`: uzak LOD'da atlanır.
+- Merdiven = görünen basamak kutuları (Visual, detay) + düz eğik çarpışma plakası (Collision) + iki korkuluk (Both, detay). Oyuncu basamaklara değil eğik plakaya basar; eğim ≤ 32°.
+- `StructureGeometry` ayrı tamponlar tutar (`VisualWalls`, `VisualPlates`, `CollisionOnly`). **Aşama 1'de World bunları henüz bağlamaz:** oyunda merdivenler görünmez ve çarpışmaz. Bağlantı aşama 2'dedir (`feature/shaft-interiors-world`).
+- LOD kipi (`Build(..., lod: true)`): detay ve Visual katılar atlanır, Collision katılar Both gibi çizilir (merdiven düz rampa görünür).
+
+**Ölçümler** (seed 12345, [-6, 6]², .NET Release)
+- 169 site, 0 hata. Biçim/boy: Dev çokgen 43, Dev dikdörtgen 40, Orta dikdörtgen 48, Orta çokgen 38.
+- 11404 bant, 7400'ü dolu, bant başına ~9 parça; plan + katılar ortalama 0.05 ms, en kötü 8.3 ms (bant başına; arka planda değil, ilk sorguda).
+- 1138 merdiven boşluğu, 1746 kol.
