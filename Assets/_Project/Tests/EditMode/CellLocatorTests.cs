@@ -4,6 +4,7 @@ using NUnit.Framework;
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
@@ -62,7 +63,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void RealWorld_WalkingThroughADoor_NeverLeavesTheComplex()
         {
-            var locator = new CellLocator(new PlaceholderStructureSource(), 12345);
+            var source = new SiteStructureSource();
+            var locator = new CellLocator(source, 12345);
             StructureCell cell = null;
             var seen = new List<StructureCell>();
             for (double x = 0.0; x < 80.0; x += 0.05)
@@ -72,14 +74,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 if (seen.Count == 0 || seen[seen.Count - 1] != cell) seen.Add(cell);
             }
 
-            Assert.That(seen, Is.EqualTo(new[] { TestComplex.Spawn, TestComplex.Corridor, TestComplex.ShaftCell }));
+            Assert.That(seen, Is.EqualTo(new[] { TestComplex.Spawn, TestComplex.Corridor, source.GetSite(12345, SiteCoord.Root).ShaftCell }));
             Assert.That(locator.Find(new Vec3(0, -50, 0)), NUnit.Framework.Is.Null);
         }
 
         [Test]
         public void Find_DoesNotAllocate_WhenWarm()
         {
-            var locator = new CellLocator(new PlaceholderStructureSource(), 12345);
+            var locator = new CellLocator(new SiteStructureSource(), 12345);
             void Walk()
             {
                 for (int i = 0; i < 400; i++) locator.Find(new Vec3(i * 1.7 - 300.0, 1.0 - i % 90, 80.0));

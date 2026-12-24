@@ -10,9 +10,13 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 {
     public sealed class ShaftTests
     {
+        // M4b'nin tek kapılı kök şaftı: RampPlanner'ın tek kapılı özel durumu.
+        private static readonly Shaft M4bShaft = new Shaft(
+            TestComplex.RootShaftSpec, TestComplex.RootShaftCenter.X, TestComplex.RootShaftCenter.Z, 0);
+
         private static IEnumerable<TestCaseData> Shafts()
         {
-            yield return Case("Test kompleksi", TestComplex.Shaft);
+            yield return Case("M4b kök şaftı", M4bShaft);
             yield return Case("Saat yönü", new Shaft(new ShaftSpec(1, turnsCounterClockwise: false, startEdge: 3), 100.0, -50.0, 1, 2));
             yield return Case("300 m", new Shaft(new ShaftSpec(1, floorY: -4744, topY: 56), 0.0, 0.0));
             yield return Case("Dar, 60 m", new Shaft(new ShaftSpec(1, radius: 800, sides: 32, floorY: -904, topY: 56, levelRise: 160, rampWidth: 48, startEdge: 0), 7.3, 9.1, 0, 3));
@@ -24,7 +28,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void DefaultShaft_Numbers()
         {
-            Shaft shaft = TestComplex.Shaft;
+            Shaft shaft = M4bShaft;
             double edge = RoomMath.EdgeLength(shaft.Room, 0);
             double inner = InnerLength(shaft, 4.0);
             Assert.That(edge, Is.EqualTo(2.0 * 128.0 * Math.Sin(Math.PI / 64.0)).Within(0.001));
@@ -187,7 +191,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 Assert.That(middle.Z, Is.EqualTo(expected.Z).Within(1e-4));
             }
 
-            if (shaft == TestComplex.Shaft) Assert.That(doors, Is.EqualTo(1), "bağlantısı olmayan platformların duvarı dolu");
+            if (shaft == M4bShaft) Assert.That(doors, Is.EqualTo(1), "bağlantısı olmayan platformların duvarı dolu");
         }
 
         [TestCaseSource(nameof(Shafts))]

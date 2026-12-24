@@ -5,6 +5,7 @@ using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
@@ -124,7 +125,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         public void Shaft_LoadsOnlyChunksInRange_NearestFirst_AndDeterministically()
         {
             Chunk3Coord center = Chunk3Math.FromWorld(WorldSettings.Default, 75, 1, 0);
-            Step(0, Cells(TestComplex.ShaftCell), Cells(), center);
+            Step(0, Cells(SiteTestKit.RootShaftCell), Cells(), center);
             var first = new List<CellPart>(toLoad);
             Assert.That(first.Count, Is.GreaterThan(10));
             Assert.That(first[0].Chunk, Is.EqualTo(center));
@@ -132,7 +133,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 Assert.That(Math.Abs(part.Chunk.X - center.X), Is.LessThanOrEqualTo(3));
                 Assert.That(Math.Abs(part.Chunk.Y - center.Y), Is.LessThanOrEqualTo(1));
-                Assert.That(TestComplex.ShaftCell.Bounds.TouchesRegion(Chunk3Math.BoundsOf(WorldSettings.Default, part.Chunk)));
+                Assert.That(SiteTestKit.RootShaftCell.Bounds.TouchesRegion(Chunk3Math.BoundsOf(WorldSettings.Default, part.Chunk)));
             }
 
             // Kurulu küme ters sırada doldurulsa da sonuç aynıdır.

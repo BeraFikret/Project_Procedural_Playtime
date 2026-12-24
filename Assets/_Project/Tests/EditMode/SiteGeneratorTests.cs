@@ -248,6 +248,54 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
+        public void ChamberRooms_AreValid_AndUseEveryShape()
+        {
+            var source = new SiteStructureSource();
+            var footprint = new RoomFootprint();
+            var kinds = new Dictionary<RoomShape, int>();
+            var heights = new int[3];
+            foreach (SiteCoord coord in SiteTestKit.Square(Range))
+            {
+                foreach (ChamberChain chain in source.GetSite(SiteTestKit.Seed, coord).Chambers)
+                {
+                    foreach (PrismRoom room in chain.HasSecond ? new[] { chain.Room, chain.SecondRoom } : new[] { chain.Room })
+                    {
+                        Assert.That(room.HeightMeters, Is.InRange(2.5, 40.0));
+                        Assert.That(room.FloorYMeters + room.HeightMeters, Is.LessThanOrEqualTo(3.5 - 0.2));
+                        Assert.That(room.HasFloor && room.HasCeiling);
+                        if (room.Shape == RoomShape.Round) Assert.That(new[] { 12, 18, 20, 24, 30 }, Does.Contain(room.SideCount));
+                        kinds.TryGetValue(room.Shape, out int seen);
+                        kinds[room.Shape] = seen + 1;
+                        heights[room.HeightMeters <= 3.0 ? 0 : room.HeightMeters <= 6.0 ? 1 : 2]++;
+
+                        footprint.Compute(room);
+                        for (int i = 0; i < footprint.Count; i++)
+                        {
+                            Vec3 a = footprint.Inner[i], b = footprint.Inner[footprint.Next(i)], c = footprint.Inner[footprint.Next(footprint.Next(i))];
+                            Assert.That((b.X - a.X) * (c.Z - b.Z) - (b.Z - a.Z) * (c.X - b.X), Is.GreaterThan(0.0), "dışbükey ve CCW");
+                        }
+
+                        for (int e = 0; e < room.SideCount; e++)
+                        {
+                            if (room.GetEdge(e) != EdgeState.Door) continue;
+
+                            footprint.GetOpening(e, 1.8, out Vec3 left, out Vec3 right, out _, out _);
+                            Assert.That(Length(left - footprint.Inner[e]), Is.GreaterThanOrEqualTo(0.5 - 1e-4));
+                            Assert.That(Length(footprint.Inner[footprint.Next(e)] - right), Is.GreaterThanOrEqualTo(0.5 - 1e-4));
+                        }
+                    }
+                }
+            }
+
+            foreach (KeyValuePair<RoomShape, int> pair in kinds) TestContext.WriteLine($"{pair.Key}: {pair.Value}");
+            TestContext.WriteLine($"Yükseklik: alçak {heights[0]}, normal {heights[1]}, yüksek salon {heights[2]}");
+            Assert.That(kinds.Count, Is.EqualTo(3), "üç biçim de görülmeli");
+            Assert.That(heights, Has.All.GreaterThan(0));
+        }
+
+        private static double Length(Vec3 v) => Math.Sqrt(Vec3.Dot(v, v));
+
+        [Test]
         public void Generation_IsAPureFunction()
         {
             foreach (SiteCoord coord in SiteTestKit.Square(2))

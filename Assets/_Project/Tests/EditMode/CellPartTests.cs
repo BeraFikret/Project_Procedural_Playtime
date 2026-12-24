@@ -6,6 +6,7 @@ using Is = UnityEngine.TestTools.Constraints.Is;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
@@ -15,7 +16,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void CellParts_TogetherAreTheOldChunkGeometry()
         {
-            var source = new PlaceholderStructureSource();
+            var source = new SiteStructureSource();
             var rooms = new List<PrismRoom>();
             var cells = new List<StructureCell>();
             var builder = new StructureGeometryBuilder();
@@ -37,12 +38,21 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         int indices = 0, filled = 0;
                         foreach (StructureCell cell in cells)
                         {
-                            // Eski yol yalnızca odaları bilirdi; ek katılar karşılaştırmaya girmez.
-                            builder.Build(new StructureCell(cell.Id, cell.Kind, cell.Rooms[0]), region, part);
-                            walls += Area(part.Walls);
-                            plates += Area(part.Plates);
-                            indices += part.Walls.IndexCount + part.Plates.IndexCount;
-                            if (!part.IsEmpty) filled++;
+                            // Eski yol yalnızca odaları bilirdi; ek katılar karşılaştırmaya girmez. Bölümlü
+                            // şaftın her bölümü ayrı bir oda olarak sayılır.
+                            bool any = false;
+                            foreach (PrismRoom room in cell.Rooms)
+                            {
+                                if (!room.Bounds.TouchesRegion(region)) continue;
+
+                                builder.Build(new StructureCell(cell.Id, cell.Kind, room), region, part);
+                                walls += Area(part.Walls);
+                                plates += Area(part.Plates);
+                                indices += part.Walls.IndexCount + part.Plates.IndexCount;
+                                any |= !part.IsEmpty;
+                            }
+
+                            if (any) filled++;
                         }
 
                         Assert.That(indices, Is.EqualTo(whole.Walls.IndexCount + whole.Plates.IndexCount));
@@ -69,7 +79,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void RampTops_AreGroundPlates_RailsAreWalls()
         {
-            StructureCell shaft = TestComplex.ShaftCell;
+            StructureCell shaft = SiteTestKit.RootShaftCell;
             var geometry = new StructureGeometry();
             new StructureGeometryBuilder().Build(shaft, shaft.Bounds.Expanded(1.0), geometry);
             double up = 0.0;
@@ -89,14 +99,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var builder = new StructureGeometryBuilder();
             var geometry = new StructureGeometry();
             var regions = new List<Aabb>();
-            foreach (Chunk3Coord coord in RoomMath.ChunksAround(TestComplex.ShaftCell.Bounds))
+            foreach (Chunk3Coord coord in RoomMath.ChunksAround(SiteTestKit.RootShaftCell.Bounds))
             {
                 regions.Add(Chunk3Math.BoundsOf(WorldSettings.Default, coord));
             }
 
             void BuildAll()
             {
-                for (int i = 0; i < regions.Count; i++) builder.Build(TestComplex.ShaftCell, regions[i], geometry);
+                for (int i = 0; i < regions.Count; i++) builder.Build(SiteTestKit.RootShaftCell, regions[i], geometry);
             }
 
             TestDelegate action = BuildAll;

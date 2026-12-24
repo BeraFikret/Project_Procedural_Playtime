@@ -4,16 +4,14 @@ using ProjectProceduralPlaytime.Core.Geometry;
 namespace ProjectProceduralPlaytime.Core.Structures
 {
     /// <summary>
-    /// GEÇİCİ, elle yerleştirilmiş test kompleksi. Seed'den bağımsızdır; M4c'de site sistemi gelince silinecek.
+    /// Kök sitenin elle yerleştirilmiş, sabit içeriği (spawn kompleksi). Seed'den bağımsızdır.
     /// <para>
-    /// Gözlem odası (pencere) - kuzey odası - spawn - koridor - şaft; güney odası da spawn'a bağlıdır.
+    /// Gözlem odası (pencere) - kuzey odası - spawn - koridor - kök şaft; güney odası da spawn'a bağlıdır.
+    /// Kök şaftın kendisi site üreticisinden gelir (<c>SiteGenerator</c>); burada yalnızca yeri ve ölçüleri durur.
     /// </para>
     /// </summary>
     public static class TestComplex
     {
-        /// <summary>Kompleksin kutusuna bu kadar yaklaşan rastgele odalar silinir.</summary>
-        public const double ExclusionMarginMeters = 8.0;
-
         // Dikdörtgenin kenarları: 0 güney, 1 doğu, 2 kuzey, 3 batı.
         private const int South = 0;
         private const int East = 1;
@@ -33,23 +31,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Kök şaftta spawn koridorunun kapısının kenarı (batıya bakar) ve platformu (y = 0).</summary>
         public const int RootShaftDoorEdge = ShaftWest;
 
-        private static readonly StructureCell[] cells;
         private static readonly StructureCell[] fixedCells;
 
         public static StructureCell Spawn { get; }
         public static StructureCell Corridor { get; }
-        public static StructureCell ShaftCell { get; }
         public static StructureCell NorthRoom { get; }
         public static StructureCell SouthRoom { get; }
 
         /// <summary>Yalnızca penceresi olan oda; içine girilemez.</summary>
         public static StructureCell ObservationRoom { get; }
 
-        public static Shaft Shaft { get; }
-
-        public static IReadOnlyList<StructureCell> Cells => cells;
-
-        /// <summary>Şaft dışındaki sabit hücreler (spawn, koridor, iki yan oda, gözlem odası): kök sitenin içeriği.</summary>
+        /// <summary>Sabit hücreler (spawn, koridor, iki yan oda, gözlem odası): kök sitenin içeriği.</summary>
         public static IReadOnlyList<StructureCell> FixedCells => fixedCells;
 
         /// <summary>Kök şaftın merkezi (Y = 0). Site ızgarası bunu bir site merkezi yapacak şekilde kaydırılır.</summary>
@@ -61,13 +53,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Koridorun doğu kapısı ile kök şaftın batı kapısı (y = 0).</summary>
         public static PortalLink RootShaftLink { get; }
 
+        /// <summary>Sabit hücrelerin kutusu (kök şaft hariç).</summary>
         public static Aabb Bounds { get; }
-
-        /// <summary>F5 durakları (zemin noktaları): spawn, koridor ortası, şaftın üst ve en alt platformu.</summary>
-        public static IReadOnlyList<Vec3> Stops { get; }
-
-        /// <summary>Rastgele odaların giremediği bölge.</summary>
-        public static Aabb ExclusionZone { get; }
 
         static TestComplex()
         {
@@ -92,7 +79,6 @@ namespace ProjectProceduralPlaytime.Core.Structures
             // Şaft önce orijinde kurulur, sonra batı kapısı koridorun ucuna gelecek yere konur.
             var spec = new ShaftSpec(RootShaftId, startEdge: ShaftWest);
             PrismRoom placed = AttachTo(corridor, East, ShaftWest, new Shaft(spec, 0.0, 0.0).Room);
-            Shaft = new Shaft(spec, placed.CenterXMeters, placed.CenterZMeters, 0);
             RootShaftSpec = spec;
             RootShaftCenter = new Vec3(placed.CenterXMeters, 0.0, placed.CenterZMeters);
 
@@ -107,42 +93,28 @@ namespace ProjectProceduralPlaytime.Core.Structures
             };
             Spawn = new StructureCell(1UL, CellKind.Room, spawn, null, links);
             Corridor = new StructureCell(2UL, CellKind.Corridor, corridor, null, links);
-            ShaftCell = Shaft.ToCell(links);
             NorthRoom = new StructureCell(4UL, CellKind.Room, north, null, links);
             SouthRoom = new StructureCell(5UL, CellKind.Room, south, null, links);
             ObservationRoom = new StructureCell(6UL, CellKind.Room, observation, null, links);
-            cells = new[] { Spawn, Corridor, ShaftCell, NorthRoom, SouthRoom, ObservationRoom };
             fixedCells = new[] { Spawn, Corridor, NorthRoom, SouthRoom, ObservationRoom };
 
-            Stops = new[]
-            {
-                new Vec3(spawn.CenterXMeters, spawn.FloorYMeters, spawn.CenterZMeters),
-                new Vec3(corridor.CenterXMeters, corridor.FloorYMeters, corridor.CenterZMeters),
-                Shaft.GetLandingCenter(0),
-                Shaft.GetLandingCenter(8),
-            };
-
-            Bounds = cells[0].Bounds;
-            foreach (StructureCell cell in cells) Bounds = Aabb.Union(Bounds, cell.Bounds);
-            ExclusionZone = Bounds.Expanded(ExclusionMarginMeters);
+            Bounds = fixedCells[0].Bounds;
+            foreach (StructureCell cell in fixedCells) Bounds = Aabb.Union(Bounds, cell.Bounds);
         }
 
         public static bool TryGetCell(ulong id, out StructureCell cell)
         {
-            for (int i = 0; i < cells.Length; i++)
+            for (int i = 0; i < fixedCells.Length; i++)
             {
-                if (cells[i].Id != id) continue;
+                if (fixedCells[i].Id != id) continue;
 
-                cell = cells[i];
+                cell = fixedCells[i];
                 return true;
             }
 
             cell = null;
             return false;
         }
-
-        /// <summary>Bu rastgele oda kompleksin dışlama bölgesine değiyor mu?</summary>
-        public static bool Excludes(in PrismRoom room) => room.Bounds.TouchesRegion(ExclusionZone);
 
         // Odayı, verilen kenarının dış yüzü çapanın kenarına değecek şekilde yerleştirir.
         private static PrismRoom AttachTo(in PrismRoom anchor, int anchorEdge, int edge, in PrismRoom room) =>

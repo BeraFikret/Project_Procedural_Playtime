@@ -121,8 +121,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void SinglePortal_IsTheM4bRamp()
         {
-            Shaft legacy = TestComplex.Shaft;
-            ShaftSpec spec = legacy.Spec;
+            ShaftSpec spec = TestComplex.RootShaftSpec;
+            var legacy = new Shaft(spec, TestComplex.RootShaftCenter.X, TestComplex.RootShaftCenter.Z, 0);
             RampSegment[] plan = RampPlanner.Plan(spec, new[] { new RampPortal(spec.StartEdge, spec.TopLandingY) });
             Assert.That(plan, Is.EqualTo(legacy.Segments));
             Assert.That(plan.Length, Is.EqualTo(9 + 8 * 4 + 2), "M4b: 9 platform, 8 tam kat ve kısa son kat");

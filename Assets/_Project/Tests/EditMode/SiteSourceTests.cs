@@ -204,6 +204,99 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
+        public void Measurement_SiteGeneration_RampPlanner_AndMemory()
+        {
+            int seed = SiteTestKit.Seed;
+            SiteGenerator.Generate(seed, Settings, SiteCoord.Root); // Isınma (JIT).
+            var watch = new System.Diagnostics.Stopwatch();
+            var sites = new List<Site>();
+            double total = 0.0, slowest = 0.0, deepTotal = 0.0;
+            int deep = 0;
+            string slowestName = "";
+            GC.Collect();
+            long before = GC.GetTotalMemory(true);
+            foreach (SiteCoord coord in SiteTestKit.Square(Range))
+            {
+                watch.Restart();
+                Site site = SiteGenerator.Generate(seed, Settings, coord);
+                double ms = watch.Elapsed.TotalMilliseconds;
+                sites.Add(site);
+                total += ms;
+                if (ms > slowest) (slowest, slowestName) = (ms, site.ToString());
+                if (site.Shape.FloorY == -Settings.MaxWorldDepthMeters * 16) (deepTotal, deep) = (deepTotal + ms, deep + 1);
+            }
+
+            long bytes = GC.GetTotalMemory(true) - before;
+            int segments = 0;
+            foreach (Site site in sites) segments += site.Shaft.Segments.Count;
+
+            // 360 m'lik şaftlarda yalnızca rampa planı (beş kapı, üç çap).
+            var plan = new List<RampSegment>();
+            double planMs = 0.0;
+            int plans = 0;
+            foreach (ShaftVariant variant in new[] { ShaftVariant.Spiral64, ShaftVariant.Spiral128, ShaftVariant.Spiral256 })
+            {
+                var shape = new ShaftShape(1UL, variant, -5760, 56, false);
+                var portals = new[]
+                {
+                    new RampPortal(shape.DoorEdge(0), -112), new RampPortal(shape.DoorEdge(2), -560),
+                    new RampPortal(shape.DoorEdge(4), -1792), new RampPortal(shape.DoorEdge(6), -3360),
+                    new RampPortal(shape.DoorEdge(1), -5600),
+                };
+                ShaftSpec spec = shape.ToSpec(-112, shape.DoorEdge(0));
+                Assert.That(RampPlanner.TryPlan(spec, portals, plan, out string error), error);
+                watch.Restart();
+                for (int i = 0; i < 100; i++) RampPlanner.TryPlan(spec, portals, plan, out _);
+                planMs += watch.Elapsed.TotalMilliseconds / 100.0;
+                plans++;
+                TestContext.WriteLine($"RampPlanner {variant} 360 m, 5 kapı: {plan.Count} dilim, {watch.Elapsed.TotalMilliseconds / 100.0:F3} ms");
+            }
+
+            TestContext.WriteLine(
+                $"Site üretimi ({sites.Count} site): ortalama {total / sites.Count:F2} ms, en yavaş {slowest:F2} ms ({slowestName}); " +
+                $"360 m'lik {deep} site ortalama {(deep > 0 ? deepTotal / deep : 0.0):F2} ms");
+            TestContext.WriteLine(
+                $"Bellek: site başına ~{bytes / sites.Count / 1024.0:F0} KB (rampa dilimi ortalama {segments / sites.Count}); " +
+                $"64'lük önbellek ~{bytes / sites.Count * 64 / (1024.0 * 1024.0):F1} MB");
+            GC.KeepAlive(sites);
+            Assert.That(sites.Count, Is.EqualTo(169));
+        }
+
+        [Test]
+        public void EmptyChunks_HaveNoGeometry_AndAreMostOfTheWorld()
+        {
+            var source = new SiteStructureSource();
+            var cells = new List<StructureCell>();
+            var builder = new StructureGeometryBuilder();
+            var geometry = new StructureGeometry();
+            int total = 0, filled = 0;
+            for (int y = -12; y <= 0; y++)
+            {
+                for (int z = -12; z <= 12; z++)
+                {
+                    for (int x = -12; x <= 12; x++)
+                    {
+                        Aabb region = Chunk3Math.BoundsOf(Settings, new Chunk3Coord(x, y, z));
+                        source.Query(SiteTestKit.Seed, region, cells);
+                        bool any = false;
+                        foreach (StructureCell cell in cells)
+                        {
+                            builder.Build(cell, region, geometry);
+                            any |= !geometry.IsEmpty;
+                        }
+
+                        total++;
+                        if (cells.Count == 0) Assert.That(any, Is.False);
+                        if (any) filled++;
+                    }
+                }
+            }
+
+            TestContext.WriteLine($"Chunk: {total} (y 0..-384 m, 1.6 km²), dolu {filled} (%{100.0 * filled / total:F1})");
+            Assert.That(filled, Is.GreaterThan(0).And.LessThan(total / 2));
+        }
+
+        [Test]
         public void Diagnostics_TreeMap_AndStatistics()
         {
             var source = new SiteStructureSource();
