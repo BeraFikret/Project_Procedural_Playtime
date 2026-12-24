@@ -42,7 +42,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return null;
         }
 
-        protected void CreateStreamer(bool withBody = false, float grace = 3f)
+        /// <param name="farRange">Uzak halka mesafesi (metre); 0 ise kapalı (yalnızca yakın halka sınanır).</param>
+        protected void CreateStreamer(bool withBody = false, float grace = 3f, float farRange = 0f)
         {
             targetObject = new GameObject("Target");
             targetObject.transform.position = ChunkStreamer3D.SpawnPosition;
@@ -63,7 +64,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject = new GameObject("Streamer");
             streamerObject.SetActive(false);
             streamer = streamerObject.AddComponent<ChunkStreamer3D>();
-            streamer.Configure(targetObject.transform, Seed, 3, 5, 1, 2f, null, null, null, null, grace);
+            streamer.Configure(targetObject.transform, Seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange);
             streamerObject.SetActive(true);
         }
 

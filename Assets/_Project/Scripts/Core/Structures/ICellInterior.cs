@@ -11,5 +11,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
     {
         /// <summary>output'a (temizlemeden) bölgeye değebilecek katıları ekler; ısınınca bellek ayırmaz.</summary>
         void AddSolids(Aabb region, List<ConvexSolid> output);
+
+        /// <summary>Bölgenin katıları hazır mı (AddSolids üretim yapmadan döner mi)?</summary>
+        bool IsReady(Aabb region);
+
+        /// <summary>Bölgenin eksik katılarını arka planda üretmeye başlar; sonuç senkron üretimle aynıdır.</summary>
+        void Prefetch(Aabb region);
     }
 }

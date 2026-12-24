@@ -24,9 +24,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private NoclipController noclip;
         private MovementStub movement;
 
-        private void CreateNoclip()
+        private void CreateNoclip(float farRange = 0f)
         {
-            CreateStreamer(true);
+            CreateStreamer(true, 3f, farRange);
             movement = targetObject.AddComponent<MovementStub>();
             noclip = targetObject.AddComponent<NoclipController>();
             noclip.Configure(targetObject.transform, movement, streamer);
@@ -164,10 +164,37 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         [UnityTest]
-        [Timeout(900000)]
-        public IEnumerator DerinSaftta300MsUcus_ObjeSinirli_KareButcesiKorunur_DiptekiRampaSaglam()
+        [Timeout(600000)]
+        public IEnumerator N_SiradakiDolguTipininEnYakinSaftinaIsinlar()
         {
             CreateNoclip();
+            yield return WaitUntilIdle();
+            Assert.IsFalse(noclip.JumpToNextLayout(out _), "noclip kapalıyken N çalışmaz");
+
+            noclip.SetActive(true);
+            var seen = new List<string>();
+            for (int i = 0; i < 4; i++)
+            {
+                Core.Interiors.InteriorLayout before = streamer.TargetSite.Interior.Layout;
+                Assert.IsTrue(noclip.JumpToNextLayout(out Site reached), $"{before}: sıradaki dolgu bulunamadı");
+                Assert.AreNotEqual(before, reached.Interior.Layout);
+                yield return null;
+                yield return WaitUntilIdle();
+                Assert.AreEqual(reached.Coord, streamer.TargetSite.Coord, "hedefin sitesi");
+                Assert.IsNotNull(streamer.TargetCell, "şaftın içinde");
+                seen.Add($"{reached.Interior.Layout} {reached}");
+            }
+
+            TestContext.WriteLine("N ile: " + string.Join("; ", seen));
+            CollectionAssert.AllItemsAreUnique(seen);
+        }
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator DerinSaftta300MsUcus_ObjeSinirli_KareButcesiKorunur_DiptekiRampaSaglam(
+            [Values(0f, ChunkStreamer3D.DefaultFarRangeMeters)] float farRange)
+        {
+            CreateNoclip(farRange);
             Vec3 bottom = DeepestLanding(out Site site);
             StructureCell shaft = site.ShaftCell;
             var top = new Vector3((float)bottom.X, (float)shaft.Bounds.Max.Y - 3f, (float)bottom.Z);
@@ -184,22 +211,25 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             // İki iniş ve bir çıkış: ikinci inişte havuz ısınmıştır, obje sayısı ilk inişin en çoğunu aşmaz.
             var first = new FlightStats();
             yield return Fly(low, -1f, first);
-            yield return Fly(top, 1f, new FlightStats());
+            var climb = new FlightStats();
+            yield return Fly(top, 1f, climb);
             long created = streamer.ViewsCreated;
             var second = new FlightStats();
             yield return Fly(low, -1f, second);
 
-            TestContext.WriteLine($"{site}: {depth:F0} m, 300 m/sn. İlk iniş: {first}. İkinci iniş: {second}. " +
+            TestContext.WriteLine($"{site}: uzak halka {farRange} m, {depth:F0} m, 300 m/sn. İlk iniş: {first}. Çıkış: {climb}. İkinci iniş: {second}. " +
                                   $"Yaratılan görünüm {streamer.ViewsCreated}, kapı {streamer.DoorsCreated}; testin en uzun Refresh'i " +
                                   $"{streamer.MaxRefreshMs:F2} ms (ışınlanma dahil), " +
                                   $"arka planda üretilen site {streamer.Source.PrefetchedCount}, ana iş parçacığında " +
                                   $"{streamer.Source.GeneratedNowCount}");
             Assert.Greater(first.WorkFrames, 50, "uçuşta akış çalışmadı");
+            // Isınma = ilk iniş + çıkış (uzak halkada çıkışta kurulum sırası farklıdır, havuz orada da büyüyebilir).
             // Chunk görünümleri (mesh + collider) havuzu ikinci inişte hiç büyümez. Kapıların menzili kare
             // zamanlamasına göre bir kapı fazla ya da eksik yakalanabilir: kapı havuzuna iki kapılık pay.
             Assert.AreEqual(created, streamer.ViewsCreated, "ısınan havuz yeni görünüm yaratmaz");
             Assert.LessOrEqual(second.MaxMeshes, first.MaxMeshes, "mesh sayısı uçuşla büyümez");
-            Assert.LessOrEqual(second.MaxObjects, first.MaxObjects + 2 * DoorView.GameObjectsPerView, "obje sayısı uçuşla büyümez");
+            int warmObjects = Math.Max(first.MaxObjects, climb.MaxObjects);
+            Assert.LessOrEqual(second.MaxObjects, warmObjects + 2 * DoorView.GameObjectsPerView, "obje sayısı uçuşla büyümez");
 
             // Bütçe: kurma/sökme döngüsü bütçe dolunca durur; en çok bir adım taşabilir. İş yapılan karelerin
             // %95'i bütçenin yarım ms fazlasını geçmez.

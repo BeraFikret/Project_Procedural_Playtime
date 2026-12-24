@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using ProjectProceduralPlaytime.Core.Coordinates;
@@ -26,6 +27,11 @@ namespace ProjectProceduralPlaytime.World
     /// kalkar). Noclip açıkken düşme güvenliği ve hedefin hemen çevresinin aynı karede kurulması kapanır;
     /// ShowAllCells ise portal süzgecini atlar, yükleme kutusundaki bütün hücreler görünür.
     /// </para>
+    /// <para>
+    /// Uzak halka (farRangeMeters > yakın yarıçap): yakın kutunun ötesinde, sisin bittiği yere kadar görünen
+    /// hücreler LOD olarak, collider'sız çizilir (FarRing). Görünürlük ikisi için tek listedir. Yakın
+    /// parça, uzak karşılığı hazır olmadan sökülmez; uzak parça, yakın karşılığı çizilince aynı karede kapanır.
+    /// </para>
     /// </summary>
     [DefaultExecutionOrder(-100)]
     public class ChunkStreamer3D : WorldStreamerBase
@@ -48,6 +54,9 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private int maxPortalHops = CellVisibility.DefaultMaxPortalHops;
         [Tooltip("Görünmez olan hücrenin geometrisi bu kadar saniye daha saklanır.")]
         [SerializeField] private float visibilityGraceSeconds = (float)CellStreamingPlanner.DefaultGraceSeconds;
+        [Tooltip("Uzak halkanın (LOD, collider'sız) uzandığı mesafe; sis bunun yarısında başlar, burada biter. " +
+                 "Yakın yarıçaptan küçükse uzak halka kapalıdır (metre).")]
+        [SerializeField] private float farRangeMeters = DefaultFarRangeMeters;
 
         private readonly WorldSettings settings = WorldSettings.Default;
         private readonly SiteStructureSource source = new SiteStructureSource();
@@ -85,9 +94,71 @@ namespace ProjectProceduralPlaytime.World
         private ChunkView3D buildingView;
         private int nextLoadIndex;
 
+        // Uzak halka ve uzak karşılığı hazır olunca sökülecek yakın parçalar.
+        private FarRing far;
+        private Func<CellPart, bool> isInteriorReady;
+        private readonly HashSet<CellPart> deferredUnloads = new HashSet<CellPart>();
+
+        /// <summary>Sahnedeki varsayılan uzak halka mesafesi (metre).</summary>
+        public const float DefaultFarRangeMeters = 512f;
+
         public override int LoadRadius => loadRadius;
+        public int WorldSeed => worldSeed;
         public override float ChunkWorldSize => (float)settings.ChunkWorldSizeMeters;
         public int VerticalRadius => verticalRadius;
+
+        /// <summary>Uzak halka açık mı (yakın yarıçaptan uzun bir mesafe verilmiş mi)?</summary>
+        public bool HasFarRing => farRangeMeters > loadRadius * settings.ChunkWorldSizeMeters;
+
+        public float FarRangeMeters => farRangeMeters;
+
+        public override float FogEndMeters => HasFarRing ? farRangeMeters : base.FogEndMeters;
+        public override float FogStartMeters => HasFarRing ? farRangeMeters * 0.5f : base.FogStartMeters;
+
+        /// <summary>Uzak halkada kurulu parçalar (boşlar dahil), dolu olanlar ve kuyrukta bekleyenler.</summary>
+        public int FarLoadedPartCount => far != null ? far.LoadedPartCount : 0;
+        public int FarFilledPartCount => far != null ? far.FilledPartCount : 0;
+        public int FarQueuedPartCount => far != null ? far.QueuedPartCount : 0;
+
+        /// <summary>Uzak karşılığı hazır olunca sökülecek yakın parçalar.</summary>
+        public int DeferredUnloadCount => deferredUnloads.Count;
+
+        /// <summary>Yakın halka bu parçayı çiziyor mu (mesh'i yüklü ya da parça boş)?</summary>
+        public bool IsNearCovering(CellPart part) => IsCoveredByNear(part);
+
+        /// <summary>Uzak halka bu parçayı çiziyor mu (görünümü açık ya da parça boş)?</summary>
+        public bool IsFarShowing(CellPart part) =>
+            far != null && far.IsReady(part) && far.IsRendered(part.CellId) &&
+            (!far.TryGetView(part, out ChunkView3D view) || view.IsShown);
+
+        /// <summary>Yakın ve uzak halkada şu an çizilen üçgenler (kapılar hariç).</summary>
+        public long CountDrawnTriangles()
+        {
+            long count = 0;
+            foreach (ChunkView3D view in views.Values) count += view.DrawnTriangleCount;
+            if (far == null) return count;
+
+            far.GetViews(scratchViews);
+            for (int i = 0; i < scratchViews.Count; i++) count += scratchViews[i].DrawnTriangleCount;
+            scratchViews.Clear();
+            return count;
+        }
+
+        private readonly List<ChunkView3D> scratchViews = new List<ChunkView3D>();
+
+        /// <summary>Uzak halkanın bütün görünümleri (testler için; liste temizlenip doldurulur).</summary>
+        public void GetFarViews(List<ChunkView3D> result)
+        {
+            result.Clear();
+            far?.GetViews(result);
+        }
+
+        /// <summary>Uzak halkanın parça görünümü (testler için).</summary>
+        public bool TryGetFarView(CellPart part, out ChunkView3D view)
+        {
+            view = null;
+            return far != null && far.TryGetView(part, out view);
+        }
 
         /// <summary>Hedefin bulunduğu chunk.</summary>
         public Chunk3Coord TargetChunk { get; private set; }
@@ -144,6 +215,14 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Şimdiye kadarki en uzun Refresh (milisaniye).</summary>
         public float MaxRefreshMs { get; private set; }
 
+        /// <summary>Son Refresh'in parçaları (milisaniye): görünürlük, plan (yakın + uzak) ve yakın çevreyi kurma.</summary>
+        public float LastVisibilityMs { get; private set; }
+        public float LastPlanMs { get; private set; }
+        public float LastNeighborhoodMs { get; private set; }
+
+        /// <summary>Son Refresh'in yapıldığı kare (Time.frameCount).</summary>
+        public int LastRefreshFrame { get; private set; } = -1;
+
         public int RenderedCellCount => rendered.Count;
         public int PreparedCellCount => prepared.Count;
 
@@ -160,16 +239,19 @@ namespace ProjectProceduralPlaytime.World
         public int ReleasingPartCount => releaseQueue.Count;
 
         /// <summary>Bekleyen hiçbir kurma ve sökme işi yok (bekleme süresindeki hücreler sayılmaz).</summary>
-        public bool IsIdle => BuildingPartCount == 0 && QueuedPartCount == 0 && releaseQueue.Count == 0;
+        public bool IsIdle => BuildingPartCount == 0 && QueuedPartCount == 0 && releaseQueue.Count == 0 &&
+                              (far == null || far.IsIdle);
 
-        public long ViewsCreated => pool != null ? pool.Created : 0;
+        /// <summary>Yaratılan parça görünümleri (yakın ve uzak havuz).</summary>
+        public long ViewsCreated => (pool != null ? pool.Created : 0) + (far != null ? far.ViewsCreated : 0);
         public long ViewsReused => pool != null ? pool.Reused : 0;
         public long DoorsCreated => doors != null ? doors.Created : 0;
         public int DoorCount => doors != null ? doors.ActiveCount : 0;
 
         /// <summary>Akışın yarattığı GameObject'ler (havuzda bekleyenler dahil).</summary>
         public int GameObjectCount => pool != null
-            ? 2 + alive.Count * ChunkView3D.GameObjectsPerView + doors.AliveCount * DoorView.GameObjectsPerView
+            ? 2 + alive.Count * ChunkView3D.GameObjectsPerView + doors.AliveCount * DoorView.GameObjectsPerView +
+              (far != null ? 1 + far.ViewCount * ChunkView3D.GameObjectsPerView : 0)
             : 0;
 
         /// <summary>Son karede ana iş parçacığında kurma ve sökmeye harcanan süre (milisaniye).</summary>
@@ -189,7 +271,7 @@ namespace ProjectProceduralPlaytime.World
         public void Configure(
             Transform target, int worldSeed, int loadRadius, int verticalRadius, int unloadMargin, float buildBudgetMs,
             Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Material doorMaterial,
-            float visibilityGraceSeconds = (float)CellStreamingPlanner.DefaultGraceSeconds)
+            float visibilityGraceSeconds = (float)CellStreamingPlanner.DefaultGraceSeconds, float farRangeMeters = 0f)
         {
             if (pool != null)
             {
@@ -208,6 +290,7 @@ namespace ProjectProceduralPlaytime.World
             this.ceilingMaterial = ceilingMaterial;
             this.doorMaterial = doorMaterial;
             this.visibilityGraceSeconds = visibilityGraceSeconds;
+            this.farRangeMeters = farRangeMeters;
             ClampSettings();
         }
 
@@ -303,9 +386,12 @@ namespace ProjectProceduralPlaytime.World
 
             ClampSettings();
             locator = new CellLocator(source, worldSeed);
-            visibility = new CellVisibility(source, worldSeed, loadRadius * settings.ChunkWorldSizeMeters, maxPortalHops);
+            double nearRange = loadRadius * settings.ChunkWorldSizeMeters;
+            visibility = new CellVisibility(
+                source, worldSeed, HasFarRing ? farRangeMeters : nearRange, maxPortalHops);
             planner = new CellStreamingPlanner(
                 settings, new ChunkStreamingPlanner3D(loadRadius, verticalRadius, unloadMargin), visibilityGraceSeconds);
+            isInteriorReady = IsInteriorReady;
             CreatePool();
             PrepareSitesAround(target.position);
             Refresh();
@@ -323,6 +409,7 @@ namespace ProjectProceduralPlaytime.World
             foreach (ChunkView3D view in alive) view.Destroy();
             alive.Clear();
             doors?.Destroy();
+            far?.Destroy();
         }
 
         private void Update()
@@ -376,6 +463,34 @@ namespace ProjectProceduralPlaytime.World
                     view.Destroy();
                 },
                 horizontal * horizontal * vertical);
+
+            if (!HasFarRing) return;
+
+            Transform farRoot = new GameObject("FarChunks").transform;
+            farRoot.SetParent(transform, false);
+            int farRadius = Mathf.CeilToInt((float)(farRangeMeters / settings.ChunkWorldSizeMeters));
+            int farVertical = Mathf.CeilToInt((float)(farRangeMeters / settings.ChunkHeightMeters));
+            far = new FarRing(
+                settings, new ChunkStreamingPlanner3D(farRadius, farVertical, unloadMargin), visibilityGraceSeconds,
+                NearWillBuild, IsCoveredByNear, FindCell, OnFarReady, isInteriorReady,
+                farRoot, wallMaterial, floorMaterial, ceilingMaterial, bounds);
+        }
+
+        // Yakın halka bu parçayı kuracak mı: hücresi çiziliyor ve chunk'ı yakın yükleme kutusunda.
+        private bool NearWillBuild(CellPart part) =>
+            IsRendered(part) &&
+            Mathf.Abs(part.Chunk.X - TargetChunk.X) <= loadRadius &&
+            Mathf.Abs(part.Chunk.Y - TargetChunk.Y) <= verticalRadius &&
+            Mathf.Abs(part.Chunk.Z - TargetChunk.Z) <= loadRadius;
+
+        // Yakın parça bu anahtarı çiziyor mu (mesh'i yüklü ya da boş)? O sırada uzak karşılığı çizilmez.
+        private bool IsCoveredByNear(CellPart part) =>
+            loadedParts.Contains(part) && IsRendered(part) && !(buildingView != null && buildingView.Part.Equals(part));
+
+        // Uzak parça hazır: bekleyen yakın sökümü şimdi yapılır (aynı karede uzak parça açılır).
+        private void OnFarReady(CellPart part)
+        {
+            if (deferredUnloads.Remove(part)) Unload(part);
         }
 
         // Yalnızca site karesi değişince kaynağa sorar; önbellekte olan site bellek ayırmaz.
@@ -411,7 +526,8 @@ namespace ProjectProceduralPlaytime.World
         {
             Vector3 position = target.position;
             return locator.Find(ToVec3(position), TargetCell) != TargetCell || ChunkAt(position) != TargetChunk ||
-                seenDoorVersion != doorStates.Version || Time.timeAsDouble >= planner.NextExpiry;
+                seenDoorVersion != doorStates.Version || Time.timeAsDouble >= planner.NextExpiry ||
+                (far != null && Time.timeAsDouble >= far.NextExpiry);
         }
 
         // Görünür kümeyi ve yükleme planını yeniler, kademesi değişen parçaları bu karede açıp kapatır.
@@ -434,6 +550,9 @@ namespace ProjectProceduralPlaytime.World
                 visibility.Compute(TargetCell, eye, doorStates, rendered, prepared);
             }
 
+            long planStart = Stopwatch.GetTimestamp();
+            LastVisibilityMs = Milliseconds(start, planStart);
+
             // Sökülen kapı yarım kalan animasyonunu kaydedebilir; sürüm bu yüzden önce okunur.
             seenDoorVersion = doorStates.Version;
             double chunk = settings.ChunkWorldSizeMeters;
@@ -441,22 +560,77 @@ namespace ProjectProceduralPlaytime.World
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
             nextLoadIndex = 0;
-            for (int i = 0; i < unloadList.Count; i++) Unload(unloadList[i]);
+            far?.Plan(TargetChunk, rendered, Time.timeAsDouble);
+
+            // Uzak halkanın isteyip henüz kuramadığı parçanın yakın karşılığı, uzak parça hazır olana kadar durur.
+            deferredUnloads.Clear();
+            for (int i = 0; i < unloadList.Count; i++)
+            {
+                CellPart part = unloadList[i];
+                if (far != null && far.Wants(TargetChunk, part) && !far.IsReady(part)) deferredUnloads.Add(part);
+                else Unload(part);
+            }
+
             foreach (ChunkView3D view in views.Values) view.SetShown(IsRendered(view.Part));
+            far?.UpdateShown();
+            PrefetchInteriors();
 
             // Uçarken basılacak zemin yok: yakın parçalar da bütçeyle kurulur.
+            long neighborhoodStart = Stopwatch.GetTimestamp();
+            LastPlanMs = Milliseconds(planStart, neighborhoodStart);
             if (!isNoclip) BuildNeighborhoodNow();
-            LastRefreshMs = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
+            LastNeighborhoodMs = Milliseconds(neighborhoodStart, Stopwatch.GetTimestamp());
+            LastRefreshMs = Milliseconds(start, Stopwatch.GetTimestamp());
+            LastRefreshFrame = Time.frameCount;
             MaxRefreshMs = Mathf.Max(MaxRefreshMs, LastRefreshMs);
         }
 
+        // Görünen (ve kapı arkasındaki) hücrelerin, yükleme penceresindeki iç dolgusu arka planda üretilir;
+        // kuyruktaki parça kurulana kadar çoğu zaman hazırdır.
+        private void PrefetchInteriors()
+        {
+            Aabb window = far != null ? Box(TargetChunk, far.Range.LoadRadius, far.Range.VerticalRadius) : LoadBox(TargetChunk);
+            for (int i = 0; i < rendered.Count; i++) rendered[i].Interior?.Prefetch(window);
+            for (int i = 0; i < prepared.Count; i++) prepared[i].Interior?.Prefetch(window);
+        }
+
+        // Parçanın iç dolgusu hazır mı (kurulumu ana iş parçacığında üretim yaptırmaz mı)?
+        private bool IsInteriorReady(CellPart part)
+        {
+            ICellInterior interior = FindCell(part.CellId).Interior;
+            return interior == null || interior.IsReady(Chunk3Math.BoundsOf(settings, part.Chunk));
+        }
+
+        // Kuyruğun başından en çok ReadyLookahead parça içinde iç dolgusu hazır olanı başa alır; yoksa false.
+        internal static bool MoveReadyToFront(List<CellPart> queue, int start, Func<CellPart, bool> isReady)
+        {
+            int end = Math.Min(queue.Count, start + ReadyLookahead);
+            for (int i = start; i < end; i++)
+            {
+                if (!isReady(queue[i])) continue;
+
+                CellPart ready = queue[i];
+                for (int k = i; k > start; k--) queue[k] = queue[k - 1];
+                queue[start] = ready;
+                return true;
+            }
+
+            return false;
+        }
+
+        internal const int ReadyLookahead = 64;
+
+        private static float Milliseconds(long from, long to) => (float)((to - from) * 1000.0 / Stopwatch.Frequency);
+
         // Yükleme yarıçapındaki chunk'ların kutusu.
-        private Aabb LoadBox(Chunk3Coord center)
+        private Aabb LoadBox(Chunk3Coord center) => Box(center, loadRadius, verticalRadius);
+
+        private Aabb Box(Chunk3Coord center, int radius, int vertical)
         {
             Aabb low = Chunk3Math.BoundsOf(
-                settings, new Chunk3Coord(center.X - loadRadius, center.Y - verticalRadius, center.Z - loadRadius));
+                settings, new Chunk3Coord(center.X - radius, center.Y - vertical, center.Z - radius));
             Aabb high = Chunk3Math.BoundsOf(
-                settings, new Chunk3Coord(center.X + loadRadius, center.Y + verticalRadius, center.Z + loadRadius));
+                settings, new Chunk3Coord(center.X + radius, center.Y + vertical, center.Z + radius));
             return new Aabb(low.Min, high.Max);
         }
 
@@ -464,6 +638,7 @@ namespace ProjectProceduralPlaytime.World
         private void Unload(CellPart part)
         {
             loadedParts.Remove(part);
+            far?.OnNearReleased(part);
             if (!views.TryGetValue(part, out ChunkView3D view)) return; // Boş parça.
 
             views.Remove(part);
@@ -502,23 +677,57 @@ namespace ProjectProceduralPlaytime.World
 
         private static Vec3 ToVec3(Vector3 v) => new Vec3(v.x, v.y, v.z);
 
+        private bool skippedLastFrame;
+
         private void WorkWithinBudget()
         {
-            long start = Stopwatch.GetTimestamp();
-            double elapsedMs;
-            bool worked;
+            // Aynı karede Refresh olduysa onun süresi bütçeden düşülür; Refresh'siz karede en az bir adım atılır
+            // (iş hiç durmaz). Bir adım daha, tahmini süresi bütçeyi aşacaksa başlatılmaz.
+            // Art arda iki kare atlanmaz: Refresh her karede pahalıysa (hızlı uçuş) kurma yine ilerler.
+            bool refreshed = LastRefreshFrame == Time.frameCount;
+            double budget = buildBudgetMs - (refreshed ? LastRefreshMs : 0f);
+            if (refreshed && budget <= 0.0 && !skippedLastFrame)
+            {
+                skippedLastFrame = true;
+                LastBuildMs = 0f;
+                return;
+            }
 
-            // do-while: bütçe ne kadar küçük olursa olsun her karede en az bir adım denenir.
+            skippedLastFrame = false;
+
+            long start = Stopwatch.GetTimestamp();
+            double elapsedMs = 0.0;
+            bool worked;
             do
             {
+                long stepStart = Stopwatch.GetTimestamp();
                 worked = TryDoOneStep();
-                elapsedMs = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
+                long stepEnd = Stopwatch.GetTimestamp();
+                double stepMs = (stepEnd - stepStart) * 1000.0 / Stopwatch.Frequency;
+
+                // Yavaş sönen en büyük adım süresi: kısa adımlar arasında gelen uzun adımı da tahmin eder.
+                if (worked) stepEstimateMs = Math.Max(stepEstimateMs * StepEstimateDecay, stepMs);
+                if (worked && stepMs > LongestStepMs)
+                {
+                    LongestStepMs = (float)stepMs;
+                    LongestStepKind = stepKind;
+                }
+
+                elapsedMs = (stepEnd - start) * 1000.0 / Stopwatch.Frequency;
             }
-            while (worked && elapsedMs < buildBudgetMs);
+            while (worked && elapsedMs + stepEstimateMs < budget);
 
             JobHandle.ScheduleBatchedJobs();
             LastBuildMs = (float)elapsedMs;
         }
+
+        private const double StepEstimateDecay = 0.98;
+        private double stepEstimateMs;
+        private string stepKind = "";
+
+        /// <summary>Şimdiye kadarki en uzun tek iş adımı (milisaniye) ve türü; bölünemeyen adım bütçeyi aşabilir.</summary>
+        public float LongestStepMs { get; private set; }
+        public string LongestStepKind { get; private set; } = "";
 
         // Öncelik: hazır collider'lar, yarım mesh, sıradaki parça, sonra sökme. Yalnızca arka plan işi
         // bekleniyorsa false döner; ana iş parçacığı beklemez.
@@ -528,25 +737,36 @@ namespace ProjectProceduralPlaytime.World
             {
                 if (!baking[i].IsBakeCompleted) continue;
                 FinishBaking(i);
+                stepKind = "yakın collider";
                 return true;
             }
 
             if (buildingView != null)
             {
                 UploadBuilding();
+                stepKind = "yakın mesh";
                 return true;
             }
 
-            if (nextLoadIndex < loadQueue.Count)
+            // İç dolgusu henüz arka planda üretilen parça beklenir, sıradaki hazır olan kurulur.
+            if (nextLoadIndex < loadQueue.Count && MoveReadyToFront(loadQueue, nextLoadIndex, isInteriorReady))
             {
                 BeginBuilding(loadQueue[nextLoadIndex++]);
+                stepKind = "yakın geometri";
                 return true;
             }
 
-            if (releaseQueue.Count == 0 || !releaseQueue.Peek().IsBakeCompleted) return false;
+            if (releaseQueue.Count == 0 || !releaseQueue.Peek().IsBakeCompleted)
+            {
+                if (far == null || !far.TryDoOneStep()) return false;
+                stepKind = far.LastStepKind;
+                return true;
+            }
+
             ChunkView3D view = releaseQueue.Dequeue();
             view.Release();
             pool.Release(view);
+            stepKind = "yakın söküm";
             return true;
         }
 
@@ -555,7 +775,11 @@ namespace ProjectProceduralPlaytime.World
             loadedParts.Add(part);
             Aabb bounds = Chunk3Math.BoundsOf(settings, part.Chunk);
             geometryBuilder.Build(FindCell(part.CellId), bounds, geometry);
-            if (geometry.IsEmpty) return;
+            if (geometry.IsEmpty)
+            {
+                far?.OnNearCovered(part);
+                return;
+            }
 
             // Core double kullanır; float'a dönüşüm yalnızca burada, sahneye koyarken yapılır.
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
@@ -574,9 +798,13 @@ namespace ProjectProceduralPlaytime.World
 
         private void UploadBuilding()
         {
-            buildingView.UploadAndStartBake(geometry);
-            baking.Add(buildingView);
+            ChunkView3D view = buildingView;
+            view.UploadAndStartBake(geometry);
+            baking.Add(view);
             buildingView = null;
+
+            // Yakın parça bu karede çizilmeye başlar; uzak karşılığı aynı karede kapanır.
+            far?.OnNearCovered(view.Part);
         }
 
         private void FinishBaking(int index)
@@ -596,6 +824,7 @@ namespace ProjectProceduralPlaytime.World
             buildBudgetMs = Mathf.Max(0f, buildBudgetMs);
             maxPortalHops = Mathf.Clamp(maxPortalHops, 0, 16);
             visibilityGraceSeconds = Mathf.Max(0f, visibilityGraceSeconds);
+            farRangeMeters = Mathf.Clamp(farRangeMeters, 0f, 1024f);
         }
     }
 }

@@ -413,11 +413,14 @@
 **İç dolgu** (`Core/Interiors`; `ShaftInterior : ICellInterior`)
 - Şaft, en üst sahanlıktan aşağı **28 m'lik bantlara** bölünür (`WorldSettings.InteriorBandMeters`, 28-84). Her bant (seed, şaft, bant) ile bağımsız üretilir; üretim sırası sonucu değiştirmez (test edilir). Kanal `HashChannel.ShaftInterior` (22).
 - **Yoğunluk bölgeleri:** 3 bantlık gruplar 0-3 düzeyinden birini alır (0 = boş). Bütçe (parça sayısı) düzey ve dolguya göre: Catwalks 3/5/8, StairMaze 6/10/16, CentralCore 2/4/6.
+- **Boy çarpanı (aşama 2):** bütçe şaftın yarım genişliğiyle büyür: `clamp((yarım + 24 m) / 48 m, 1, 3)` (tamsayı). Ø256 ×3, Ø192 ve 224×240 ×2, orta şaftlar ×1 (değişmedi). Neden: ekran görüntülerinde Ø256 şaftta aynı sayıda parça kaybolup gidiyordu.
 - **Bağlantı:** her bant, bandın içindeki (alt + 3 m … üst − 3 m) duvar sahanlıklarından birine hash ile bağlanır: sahanlıktan içeri 3 m geniş köprü (`Connector`), sonra 5 × 5 m'lik merkez plakası (hub). Uygun sahanlık yoksa bant boş kalır. Sahanlığın korkuluğunda köprünün geldiği yerde 3 m açıklık vardır (`Shaft.ConnectorWidthMeters`), başka yerde yoktur. **Havada parça yok:** her yürünen parça bağlantı köprüsünden ulaşılabilir (test edilir).
 - **Büyüme** (`InteriorPlanner`): ağaç. Rastgele bir plaka ve boş bir yanı seçilir; köprü (2-4 m geniş, kısaltılarak denenir) ya da merdiven + sahanlık eklenir. CentralCore'da 24-40 m'lik dolu kule, çevresinde 4 plakalık balkon halkası ve hub'dan halkaya radyal köprü.
 - **Kurallar** (hepsi tamsayı, 1/16 m): parça bölgenin içinde (çokgende iç daire = apotem − rampa − 1 m; dikdörtgende yarı kenarlar − rampa − 1 m); bandın ± 3 m içinde; ayak izleri çakışmaz (1 m boşluk) ya da üst üste ise alttakinin üstünde ≥ 2.5 m boşluk; merdiven ≤ 30° plan (≤ 32° sınır), basamak ~0.18 m. Rampa, kapılar ve trunk ağızları bu bölgenin dışında kaldığı için serbesttir (kapı önleri test edilir).
 - **Korkuluk:** plaka kenarlarında 1.1 m; bağlantı noktalarında açık (açıklıkların karşısı hep bağlı bir parça ya da kule; test edilir).
 - **Önbellek:** şaft başına 64 bantlık kilitli LRU (1792 m; 512 m'lik sis menzilinin iki katından fazla). İsabet bellek ayırmaz. Bir chunk sorgusu yalnızca değen 1-2 bandı üretir; 3000 m'lik şaftta maliyet derinlikten bağımsızdır (test edilir).
+- **Arka planda üretim (aşama 2):** `ICellInterior.Prefetch(bölge)` eksik bantları iş parçacığı havuzunda üretir, bitince kilit altında önbelleğe koyar; `IsReady(bölge)` hepsi önbellekte mi söyler. Akış her Refresh'te görünen hücrelerin pencere (uzak halka kutusu) içindeki bantlarını ister; bütçeli adımlar yalnızca iç dolgusu hazır parçayı kurar (kuyruğun ilk 64 parçası içinde hazır olanı öne alır, yoksa başka işe geçer). Yakın çevreyi aynı karede kurma (BuildNeighborhoodNow) beklemez, gerekirse senkron üretir. Sonuç senkron üretimle aynıdır (test edilir).
+- **Sahanlıksız boş bant oranı** (bütçeli bantlardan, kasıtlı boş bölgeler ve Boş şaftlar hariç; 169 site): Catwalks %1.1, StairMaze %5.8, CentralCore %0.7. Sınır %10 (test edilir).
 
 **Merdiven boşluğu (İnsan boyu)** (`Stairwell`, `StairwellChain`)
 - "Şaft → koridor → oda" kolunda odanın yerine %30 olasılıkla denenir: 8-16 m × (genişlik … 24 m), 20-120 m derin, kare/dikdörtgen.
@@ -429,10 +432,27 @@
 **Merdiven geometrisi ve katı rolleri**
 - `ConvexSolid.Role`: `Both` (çizilir ve çarpışır), `Visual` (yalnızca çizilir), `Collision` (yalnızca çarpışır, yürünen olmalı). `IsDetail`: uzak LOD'da atlanır.
 - Merdiven = görünen basamak kutuları (Visual, detay) + düz eğik çarpışma plakası (Collision) + iki korkuluk (Both, detay). Oyuncu basamaklara değil eğik plakaya basar; eğim ≤ 32°.
-- `StructureGeometry` ayrı tamponlar tutar (`VisualWalls`, `VisualPlates`, `CollisionOnly`). **Aşama 1'de World bunları henüz bağlamaz:** oyunda merdivenler görünmez ve çarpışmaz. Bağlantı aşama 2'dedir (`feature/shaft-interiors-world`).
+- `StructureGeometry` ayrı tamponlar tutar (`VisualWalls`, `VisualPlates`, `CollisionOnly`). Merdivenli parçada (HasSplitParts) `ChunkView3D` çizim ve çarpışmayı ayırır: collider'lar ayrı iki mesh kullanır (duvar: Walls; Ground: Plates + eğik çarpışma yüzeyleri). Hiçbir collider'da basamak yüzü yoktur (ışınla test edilir). Kaide sütunları yalnızca çizilir; altlarını tek bir çarpışma kaması doldurur.
 - LOD kipi (`Build(..., lod: true)`): detay ve Visual katılar atlanır, Collision katılar Both gibi çizilir (merdiven düz rampa görünür).
+
+**Oyuncunun yer kontrolü ve yüzey takibi (aşama 2; `CharacterMovement`, test kopyası `PlayerMotor`)**
+- Basılabilen her yüzey zemindir; karar layer'a değil temas eğimine bakar. `groundMask` = Default + Ground (Setup menüsü ekler).
+- Işın yerine küre: kapsül merkezinden aşağı `SphereCast`, yarıçap = kapsül − 0.01 m, menzil düz zeminde eski 1.2 m'lik ışınla aynı 0.2 m payı verir. Kendi collider'ı ve tetikleyiciler sayılmaz.
+- Temas normali ≤ 60°: yerde, zıplanabilir. ≤ 40°: yüzey takibi. 40-60° arası: normal fizik, zıplanabilir. Daha dikte (duvara yaslanınca) zıplanmaz.
+- Öngörülü takip: küre bir de bir sonraki adımın konumundan atılır, kapsülün orada duracağı yükseklik bulunur ve `vy = (o yükseklik − şimdiki) / Δt`. Yükselme tan 40° × yol + 0.01 m'yi aşarsa engeldir: bulunulan yerin normaliyle devam edilir. Önde zemin düşüyorsa (kenar) normal fizik.
+- Takip açıkken yerçekimi `AddForce` ile tamamen dengelenir (dururken kayma 0.00 cm); `useGravity`'ye dokunulmaz (noclip kullanır).
+- **2 cm'lik deri:** takipte kapsül yüzeyin 2 cm üstünde durur. Neden: chunk sınırında iki ayrı MeshCollider buluşur; PhysX'in temas payı (0.01 m) içinde komşu collider'ın kenarıyla kurduğu "hayalet" temas, 30° merdivende hızı tam sınırda %87'ye (cos 30°) düşürüyordu. Deri temas payından geniş olduğu için yürürken hiç temas olmaz.
+- Zıplanan adımda takip yok (dengelenen yerçekimi zıplamayı uzatmasın; her zıplama aynı yükseklik, 1.225 m). Zıplamadan önce vy = 0; sonra 0.1 sn takip ve yeniden zıplama yok (havada ikinci zıplama yok).
+- Merdiven altındaki 15°'lik geçiş kaması kaldırıldı; öngörülü takiple gereksiz.
+
+**Uzak halka ve sis (aşama 2; `FarRing`)**
+- Sis 256 m'de başlar, 512 m'de biter (`ChunkStreamer3D.farRangeMeters` = 512; sis bunun yarısında başlar). Kamera uzak düzlemi sisin bitişinin en az 1.25 katı.
+- Yakın halka değişmedi: tam detay + collider, yatayda 3 chunk (±192 m), dikeyde 5 chunk (±160 m). Ötesi, 512 m'ye kadar (yatayda 8, dikeyde 16 chunk) uzak halkadır: aynı (chunk, hücre) parçaları LOD olarak, collider'sız çizilir. Detaylar (korkuluk, basamak) atlanır; zemin, merdiven (düz rampa), kule ve duvarlar kalır.
+- Görünürlük ikisi için tek listedir (portal araması 512 m'ye kadar): kapalı kapının arkası uzakta da çizilmez.
+- Geçiş kuralı (delik, üst üste binme ve bir karelik boşluk yok, test edilir): uzak parça, yakın karşılığının mesh'i yüklendiği anda aynı karede kapanır (yakın kutudaysa sökülür). Yakın halkadan çıkan parça, uzak karşılığı hazır olmadan sökülmez; hazır olunca aynı karede yakın kapanır, uzak açılır. Yakın parça çizerken uzak karşılığı hiç çizilmez.
+- Bütçe: kurma döngüsü bir adımı, tahmini süresi (yavaş sönen en büyük adım) bütçeyi aşacaksa başlatmaz; aynı karedeki Refresh süresi bütçeden düşülür. Bölünemeyen tek adım (en çok yakın geometri) bütçeyi yine aşabilir.
 
 **Ölçümler** (seed 12345, [-6, 6]², .NET Release)
 - 169 site, 0 hata. Biçim/boy: Dev çokgen 43, Dev dikdörtgen 40, Orta dikdörtgen 48, Orta çokgen 38.
-- 11404 bant, 7400'ü dolu, bant başına ~9 parça; plan + katılar ortalama 0.05 ms, en kötü 8.3 ms (bant başına; arka planda değil, ilk sorguda).
+- 11404 bant, 7400'ü dolu, bant başına ~9 parça; plan + katılar ortalama 0.05 ms, en kötü 8.3 ms (bant başına). Aşama 2'den beri arka planda üretilir (yukarıda); boy çarpanından önce ölçüldü.
 - 1138 merdiven boşluğu, 1746 kol.

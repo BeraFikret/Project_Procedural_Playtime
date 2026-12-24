@@ -17,6 +17,10 @@ namespace ProjectProceduralPlaytime.World
     /// mesh kullanır (duvar: yalnızca Walls; "Ground": Plates + eğik çarpışma yüzeyleri). Basamaklar yalnızca
     /// çizilir, hiçbir collider'da basamak yüzü yoktur. Diğer parçalarda collider çizilen mesh'i kullanır.
     /// </para>
+    /// <para>
+    /// Uzak halkanın görünümü (hasColliders = false) yalnızca çizilir: MeshCollider'ı yoktur, fizik hazırlığı
+    /// yapılmaz (UploadRenderOnly).
+    /// </para>
     /// </summary>
     public sealed class ChunkView3D
     {
@@ -57,6 +61,11 @@ namespace ProjectProceduralPlaytime.World
         private bool hasWallRender;
         private bool hasPlateRender;
 
+        /// <summary>Şu an çizilen üçgen sayısı (kapalı renderer sayılmaz; bellek ayırmaz).</summary>
+        public long DrawnTriangleCount =>
+            ((wallRenderer.enabled ? (long)wallMesh.GetIndexCount(0) : 0L) +
+             (plateRenderer.enabled ? (long)plateMesh.GetIndexCount(0) + plateMesh.GetIndexCount(1) : 0L)) / 3;
+
         public Mesh WallMesh => wallMesh;
         public Mesh PlateMesh => plateMesh;
 
@@ -74,7 +83,7 @@ namespace ProjectProceduralPlaytime.World
 
         internal ChunkView3D(
             Transform parent, Material wallMaterial, Material floorMaterial, Material ceilingMaterial,
-            int groundLayer, Bounds meshBounds)
+            int groundLayer, Bounds meshBounds, bool hasColliders = true)
         {
             this.meshBounds = meshBounds;
             bakeTicks = new NativeArray<long>(1, Allocator.Persistent);
@@ -85,8 +94,11 @@ namespace ProjectProceduralPlaytime.World
             root.transform.SetParent(parent, false);
             wallMesh = ChunkMesh.Create(root, "StructureWalls", ShadowCastingMode.TwoSided, wallMaterial);
             wallRenderer = root.GetComponent<MeshRenderer>();
-            wallCollider = root.AddComponent<MeshCollider>();
-            wallCollider.enabled = false;
+            if (hasColliders)
+            {
+                wallCollider = root.AddComponent<MeshCollider>();
+                wallCollider.enabled = false;
+            }
 
             // Layer obje başına tektir; döşeme "Ground" olsun diye ayrı objededir.
             var plate = new GameObject("Plates") { layer = groundLayer };
@@ -94,8 +106,11 @@ namespace ProjectProceduralPlaytime.World
             plateMesh = ChunkMesh.Create(
                 plate, "StructurePlates", ShadowCastingMode.TwoSided, floorMaterial, ceilingMaterial);
             plateRenderer = plate.GetComponent<MeshRenderer>();
-            plateCollider = plate.AddComponent<MeshCollider>();
-            plateCollider.enabled = false;
+            if (hasColliders)
+            {
+                plateCollider = plate.AddComponent<MeshCollider>();
+                plateCollider.enabled = false;
+            }
 
             // Yalnızca ayrışan parçada dolar; obje değil, yalnızca mesh.
             wallColliderMesh = new Mesh { name = "StructureWallCollision", hideFlags = HideFlags.DontSave };
@@ -127,13 +142,35 @@ namespace ProjectProceduralPlaytime.World
             plateRenderer.enabled = IsShown && hasPlateRender;
 
             // Fiziği henüz hazır olmayan mesh'in collider'ını FinishBake açar.
+            if (wallCollider == null) return;
             bool isReady = State == ChunkViewState.Ready;
             wallCollider.enabled = IsShown && isReady && HasWalls;
             plateCollider.enabled = IsShown && isReady && HasPlates;
         }
 
+        /// <summary>Yalnızca çizilen (collider'sız) görünüm: mesh'leri doldurur, hemen hazırdır.</summary>
+        internal void UploadRenderOnly(StructureGeometry geometry)
+        {
+            UploadRender(geometry);
+            State = ChunkViewState.Ready;
+            ApplyShown();
+        }
+
         /// <summary>Mesh'leri doldurur ve fizik hazırlığını arka planda başlatır; geometry bundan sonra serbesttir.</summary>
         internal void UploadAndStartBake(StructureGeometry geometry)
+        {
+            UploadRender(geometry);
+            bakeHandle = new BakeMeshJob
+            {
+                Walls = WallColliderSource.GetEntityId(),
+                Plates = PlateColliderSource.GetEntityId(),
+                HasWalls = HasWalls,
+                HasPlates = HasPlates,
+                ElapsedTicks = bakeTicks,
+            }.Schedule();
+        }
+
+        private void UploadRender(StructureGeometry geometry)
         {
             IsSplit = geometry.HasSplitParts;
             MeshBuffer walls = IsSplit ? geometry.RenderWalls : geometry.Walls;
@@ -166,15 +203,6 @@ namespace ProjectProceduralPlaytime.World
                 HasWalls = walls.IndexCount > 0;
                 HasPlates = plates.IndexCount > 0;
             }
-
-            bakeHandle = new BakeMeshJob
-            {
-                Walls = WallColliderSource.GetEntityId(),
-                Plates = PlateColliderSource.GetEntityId(),
-                HasWalls = HasWalls,
-                HasPlates = HasPlates,
-                ElapsedTicks = bakeTicks,
-            }.Schedule();
         }
 
         // Collider'ın kullandığı mesh: ayrışan parçada ayrı çarpışma mesh'i, diğerlerinde çizilen mesh.
@@ -210,8 +238,12 @@ namespace ProjectProceduralPlaytime.World
         internal void Release()
         {
             bakeHandle.Complete();
-            wallCollider.enabled = false;
-            plateCollider.enabled = false;
+            if (wallCollider != null)
+            {
+                wallCollider.enabled = false;
+                plateCollider.enabled = false;
+            }
+
             HasWalls = false;
             HasPlates = false;
             IsSplit = false;

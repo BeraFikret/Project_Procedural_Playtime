@@ -128,6 +128,14 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Mesh: ").Append(s.CountMeshes(true)).Append(" çizilen / ");
             builder.Append(s.CountMeshes(false)).Append(" kurulu");
             builder.Append("   Collider: ").Append(s.CountActiveColliders());
+            if (s.HasFarRing)
+            {
+                builder.Append("\nUzak halka (LOD): ").Append(s.FarFilledPartCount).Append(" dolu / ");
+                builder.Append(s.FarLoadedPartCount).Append(" toplam   Kuyruk: ").Append(s.FarQueuedPartCount);
+                builder.Append("   Bekleyen söküm: ").Append(s.DeferredUnloadCount);
+                builder.Append("   Sis: ").Append(Mathf.RoundToInt(s.FogStartMeters)).Append('-');
+                builder.Append(Mathf.RoundToInt(s.FogEndMeters)).Append(" m");
+            }
             builder.Append("\nHavuz (parça)  Created: ").Append(s.ViewsCreated);
             builder.Append("   Reused: ").Append(s.ViewsReused);
             builder.Append("   Kapı: ").Append(s.DoorCount);
@@ -152,6 +160,7 @@ namespace ProjectProceduralPlaytime.World
             if (structureStreamer != null)
             {
                 builder.Append("   B: ").Append(structureStreamer.ShowAllCells ? "tüm hücreler" : "portal süzgeci");
+                builder.Append("   N: sıradaki dolgu tipi");
             }
         }
 

@@ -116,6 +116,91 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
+        public void PrefetchedBands_AreIdenticalToSynchronousOnes_AndNeedNoMainThreadWork()
+        {
+            int checkedBands = 0;
+            foreach (SiteCoord coord in SiteTestKit.Square(1))
+            {
+                Site first = SiteGenerator.Generate(SiteTestKit.Seed, Settings, coord);
+                Site second = SiteGenerator.Generate(SiteTestKit.Seed, Settings, coord);
+                ShaftInterior sync = first.Interior;
+                ShaftInterior prefetched = second.Interior;
+                int count = Math.Min(prefetched.BandCount, 40);
+                if (count == 0) continue;
+
+                // Önbelleğe sığan bir pencere (40 bant < 64): arka planda üretilir, bitince hazırdır.
+                var window = new Aabb(BandRegion(second, count - 1).Min, BandRegion(second, 0).Max);
+                prefetched.Prefetch(window);
+                var watch = Stopwatch.StartNew();
+                while (!prefetched.IsReady(window))
+                {
+                    Assert.Less(watch.Elapsed.TotalSeconds, 60.0, $"{coord}: arka plan üretimi bitmedi");
+                    System.Threading.Thread.Sleep(5);
+                }
+
+                Assert.That(prefetched.PendingBandCount, Is.EqualTo(0));
+                int generated = prefetched.GeneratedBandCount;
+                var a = new List<ConvexSolid>();
+                var b = new List<ConvexSolid>();
+                for (int band = 0; band < count; band++)
+                {
+                    a.Clear();
+                    b.Clear();
+                    sync.AddSolids(BandRegion(first, band), a);
+                    prefetched.AddSolids(BandRegion(second, band), b);
+                    Assert.That(b.Count, Is.EqualTo(a.Count), $"{coord} bant {band}: katı sayısı");
+                    for (int k = 0; k < a.Count; k++)
+                    {
+                        Assert.That(b[k].Bounds.Min, Is.EqualTo(a[k].Bounds.Min), $"{coord} bant {band} katı {k}");
+                        Assert.That(b[k].Bounds.Max, Is.EqualTo(a[k].Bounds.Max), $"{coord} bant {band} katı {k}");
+                        Assert.That(b[k].Faces.Count, Is.EqualTo(a[k].Faces.Count));
+                        Assert.That(b[k].Role, Is.EqualTo(a[k].Role));
+                    }
+
+                    checkedBands++;
+                }
+
+                // Hazır pencerede sorgu üretim yapmaz.
+                Assert.That(prefetched.GeneratedBandCount, Is.EqualTo(generated), $"{coord}: ana iş parçacığı yeniden üretti");
+            }
+
+            Assert.Greater(checkedBands, 0);
+            TestContext.WriteLine($"{checkedBands} bant arka planda üretildi, senkron üretimle aynı");
+        }
+
+        [Test]
+        public void BandsLeftEmptyForLackOfALanding_AreAtMost10PercentPerLayout()
+        {
+            var budgeted = new Dictionary<InteriorLayout, int>();
+            var noLanding = new Dictionary<InteriorLayout, int>();
+            var hubMiss = new Dictionary<InteriorLayout, int>();
+            foreach (SiteCoord coord in SiteTestKit.Square(6))
+            {
+                Site site = SiteGenerator.Generate(SiteTestKit.Seed, Settings, coord);
+                ShaftInterior interior = site.Interior;
+                if (interior.Layout == InteriorLayout.Empty) continue;
+
+                InteriorLayout layout = interior.Layout;
+                budgeted[layout] = (budgeted.TryGetValue(layout, out int b) ? b : 0) + interior.BudgetedBandCount;
+                noLanding[layout] = (noLanding.TryGetValue(layout, out int n) ? n : 0) + interior.NoLandingBandCount;
+                hubMiss[layout] = (hubMiss.TryGetValue(layout, out int h) ? h : 0) + interior.HubMissBandCount;
+            }
+
+            foreach (KeyValuePair<InteriorLayout, int> pair in budgeted)
+            {
+                InteriorLayout layout = pair.Key;
+                double ratio = (noLanding[layout] + hubMiss[layout]) / (double)Math.Max(1, pair.Value);
+                TestContext.WriteLine($"{layout}: {pair.Value} bütçeli bant, sahanlıksız {noLanding[layout]}, hub sığmayan {hubMiss[layout]} -> boş %{ratio * 100.0:F1}");
+            }
+
+            foreach (KeyValuePair<InteriorLayout, int> pair in budgeted)
+            {
+                double ratio = (noLanding[pair.Key] + hubMiss[pair.Key]) / (double)Math.Max(1, pair.Value);
+                Assert.LessOrEqual(ratio, 0.10, $"{pair.Key}: sahanlık yüzünden boş kalan bant oranı");
+            }
+        }
+
+        [Test]
         public void EveryPiece_ReachesAWallLanding_AndBandsVaryInDensity()
         {
             int bands = 0, filled = 0, pieces = 0;
