@@ -67,7 +67,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             TestContext.WriteLine($"seed {seed}: {trunks} trunk, iç uzunluk {shortest:F1}-{longest:F1} m");
             Assert.That(trunks, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)));
             Assert.That(shortest, Is.GreaterThan(380.0));
-            Assert.That(longest, Is.LessThan(576.0));
+            // En küçük şaft 32 m (orta Ø32): iki şaftın arası en çok site boyu - 2 × 16 m.
+            Assert.That(longest, Is.LessThan(WorldSettings.Default.SiteCellSizeMeters - 32.0));
         }
 
         [Test]
@@ -148,7 +149,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     if (chain.Depth == 2) deep++;
 
                     // Platform y = koridor ve oda zemini; rampada o kenarda tam o yükseklikte platform var.
-                    int edge = site.Shape.DoorEdge(chain.Direction8);
+                    int edge = site.Shaft.Spec.PathEdgeOfRoomEdge(site.Shape.DoorEdge(chain.Direction8));
                     Assert.That(chain.Corridor.FloorY, Is.EqualTo(chain.FloorY));
                     Assert.That(chain.Room.FloorY, Is.EqualTo(chain.FloorY));
                     if (chain.HasSecond) Assert.That((chain.SecondCorridor.FloorY, chain.SecondRoom.FloorY), Is.EqualTo((chain.FloorY, chain.FloorY)));

@@ -142,7 +142,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Assert.Less(Mathf.Max(down.HighestGap, up.HighestGap), 1.5f);
             }
 
-            Assert.AreNotEqual(RootSite.Shape.Variant, other.Shape.Variant);
+            Assert.AreNotEqual(SiteTour.ShapeKey(RootSite.Shape), SiteTour.ShapeKey(other.Shape));
         }
 
         [UnityTest]
