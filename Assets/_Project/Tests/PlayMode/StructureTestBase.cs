@@ -26,6 +26,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         protected ChunkStreamer3D streamer;
         protected Rigidbody body;
         private PhysicsMaterial noFriction;
+        private Vec3[] tourStops;
+        private int nextTourStop;
 
         [UnityTearDown]
         public IEnumerator TearDown()
@@ -52,6 +54,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 body.constraints = RigidbodyConstraints.FreezeRotation;
             }
 
+            tourStops = null;
+            nextTourStop = SiteTour.RootShaftTop;
             streamerObject = new GameObject("Streamer");
             streamerObject.SetActive(false);
             streamer = streamerObject.AddComponent<ChunkStreamer3D>();
@@ -75,7 +79,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             var cells = new List<StructureCell>();
             new SiteStructureSource().Query(
-                Seed, new Aabb(new Vec3(-2000, -400, -2000), new Vec3(2000, 100, 2000)), cells);
+                Seed, new Aabb(new Vec3(-2000, -WorldSettings.Default.MaxWorldDepthMeters - 10, -2000), new Vec3(2000, 100, 2000)), cells);
             cells.RemoveAll(c => c.Kind != CellKind.Room || TestComplex.TryGetCell(c.Id, out _) || !match(c.Rooms[0]));
             cells.Sort((a, b) => Distance(a).CompareTo(Distance(b)));
             return cells;
@@ -94,7 +98,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             throw new AssertionException("Tier 3'te oda yok.");
         }
 
-        /// <summary>Köke en yakın, haritanın dibine (-360 m) inen şaftın en alt platformu (zemin noktası).</summary>
+        /// <summary>Köke en yakın, haritanın dibine (-MaxWorldDepth, 3000 m) inen şaftın en alt platformu (zemin noktası).</summary>
         protected static Vec3 DeepestLanding(out Site site)
         {
             var source = new SiteStructureSource();
@@ -116,7 +120,18 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 }
             }
 
-            throw new AssertionException("Köke yakın 360 m'lik şaft yok.");
+            throw new AssertionException($"Köke yakın {WorldSettings.Default.MaxWorldDepthMeters} m'lik şaft yok.");
+        }
+
+        /// <summary>Uğrak noktaları (zemin; sıra SiteTour'da). İlk istekte akışın kaynağından hesaplanır.</summary>
+        protected IReadOnlyList<Vec3> TourStops => tourStops ?? (tourStops = SiteTour.Build(streamer.Source, Seed));
+
+        /// <summary>Hedefi sıradaki uğrak noktasına ışınlar (eski F5 sırası: kök şaft, trunk ortası, ..., spawn).</summary>
+        protected void TeleportToNextStop()
+        {
+            Vec3 floor = TourStops[nextTourStop];
+            nextTourStop = (nextTourStop + 1) % TourStops.Count;
+            streamer.TeleportTarget(ToVector(floor) + Vector3.up * Eye);
         }
 
         /// <summary>Akışın kendi kaynağından kök site (aynı nesneler).</summary>

@@ -106,18 +106,18 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator F5_TurunDuraklariniSiraylaGezer()
+        public IEnumerator UgrakNoktalari_ZemindeVeHepsiBaskaHucrede()
         {
             CreateStreamer();
-            Assert.AreEqual(6, streamer.TourStops.Count);
+            Assert.AreEqual(6, TourStops.Count);
             // Sıra: kök şaft, trunk ortası, komşu şaft, oda, başka çaplı şaft, spawn.
             var kinds = new[] { CellKind.Shaft, CellKind.Trunk, CellKind.Shaft, CellKind.Room, CellKind.Shaft, CellKind.Room };
             var seen = new HashSet<ulong>();
             for (int i = 0; i < 12; i++)
             {
-                streamer.TeleportToNextStop();
+                TeleportToNextStop();
                 Physics.SyncTransforms();
-                Vec3 stop = streamer.TourStops[(i + 1) % 6];
+                Vec3 stop = TourStops[(i + 1) % 6];
                 Assert.IsNotNull(streamer.TargetCell, $"durak {i + 1}");
                 Assert.AreEqual(kinds[i % 6], streamer.TargetCell.Kind, $"durak {i + 1}");
                 Assert.IsTrue(Physics.Raycast(targetObject.transform.position, Vector3.down, out RaycastHit floor, 2f));
@@ -128,7 +128,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             // Son şaft kökünkinden başka çaptadır.
-            Site other = streamer.Source.GetSite(Seed, SiteMath.SiteOf(WorldSettings.Default, streamer.TourStops[SiteTour.OtherShaftTop].X, streamer.TourStops[SiteTour.OtherShaftTop].Z));
+            Site other = streamer.Source.GetSite(Seed, SiteMath.SiteOf(WorldSettings.Default, TourStops[SiteTour.OtherShaftTop].X, TourStops[SiteTour.OtherShaftTop].Z));
             Assert.AreNotEqual(RootSite.Shape.Variant, other.Shape.Variant);
             Assert.AreSame(TestComplex.Spawn, streamer.TargetCell);
         }
@@ -190,7 +190,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             List<StructureCell> cells = RandomCells(r => r.HasFloor);
             for (int i = 0; i < 14; i++)
             {
-                if (i < 6) streamer.TeleportToNextStop();
+                if (i < 6) TeleportToNextStop();
                 else streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(cells[i].Rooms[0]));
                 yield return null;
                 yield return WaitUntilIdle();
@@ -206,7 +206,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             {
                 // Her karede başka hücreye sıçra: arka planda pişen mesh'ler yarıda bırakılır.
                 targetObject.transform.position = i % 2 == 0
-                    ? ToVector(streamer.TourStops[1 + i / 2 % 5]) + Vector3.up * Eye
+                    ? ToVector(TourStops[1 + i / 2 % 5]) + Vector3.up * Eye
                     : ChunkStreamer3D.StandingPosition(cells[i].Rooms[0]);
                 yield return null;
             }
@@ -225,7 +225,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator CokAsagiDusen_SpawnaDoner()
         {
             CreateStreamer(true);
-            // Eşiğin 1 m altı (M5: -460, haritanın dibi -360'tan 100 m aşağıda).
+            // Eşiğin 1 m altı: -(MaxWorldDepth + 100), haritanın dibinden 100 m aşağıda.
             var deep = new Vector3(500f, (float)WorldSettings.Default.FallResetY - 1f, 300f);
             targetObject.transform.position = deep;
             body.position = deep;
@@ -260,7 +260,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         // StreamingMeasurementTests ile aynı ölçüler; ilk tur JIT derlemesini de içerir.
         [UnityTest]
-        public IEnumerator Olcum_Yapilar([Values(1, 2, 3)] int round, [Values("spawn", "saft", "trunk", "derin360")] string place)
+        public IEnumerator Olcum_Yapilar([Values(1, 2, 3)] int round, [Values("spawn", "saft", "trunk", "derin3000")] string place)
         {
             var watch = Stopwatch.StartNew();
             CreateStreamer();
@@ -268,8 +268,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             {
                 // M4b'de "saft" koridordan şafta ışınlanmaydı; M5'te tur spawn'dan doğrudan şafta gider.
                 // Hedef ölçümden önce bulunur; aramanın ürettiği siteler ölçüme girmez.
-                Vec3 floor = place == "saft" ? streamer.TourStops[SiteTour.RootShaftTop]
-                    : place == "trunk" ? streamer.TourStops[SiteTour.TrunkMiddle]
+                Vec3 floor = place == "saft" ? TourStops[SiteTour.RootShaftTop]
+                    : place == "trunk" ? TourStops[SiteTour.TrunkMiddle]
                     : DeepestLanding(out _);
                 yield return WaitUntilIdle();
                 watch.Restart();

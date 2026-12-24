@@ -112,7 +112,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             CreateStreamer(true);
             Time.timeScale = 8f;
-            Vec3 otherTop = streamer.TourStops[SiteTour.OtherShaftTop];
+            Vec3 otherTop = TourStops[SiteTour.OtherShaftTop];
             Site other = streamer.Source.GetSite(Seed, SiteMath.SiteOf(Settings, otherTop.X, otherTop.Z));
             foreach (Site site in new[] { RootSite, other })
             {
@@ -167,8 +167,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
                 var walk = new WalkStats();
                 yield return WalkTo(middle + outward * 2.5f, 5f, walk);
+                // timeScale 4'te yürüyüş tek karenin fizik adımlarında bitebilir: hedef hücre bir sonraki Update'te güncellenir.
+                yield return null;
                 Assert.AreEqual(portal.LinkedCellId, streamer.TargetCell.Id, $"kenar {edge}: kapının arkasındaki koridor");
                 yield return WalkTo(middle - outward * 2f, 5f, walk);
+                yield return null;
                 Assert.AreEqual(room.Id, streamer.TargetCell.Id, $"kenar {edge}: odaya geri girildi");
                 Assert.AreEqual(0, walk.Airborne, "eşikte basamak yok");
                 doors++;
@@ -245,8 +248,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             RootTrunk(out _, out StructureCell trunk, out Site neighbor);
             var cells = new List<StructureCell>(RootSite.Cells);
             cells.AddRange(neighbor.Cells);
-            streamer.TeleportToNextStop();
-            streamer.TeleportToNextStop(); // Trunk ortası.
+            TeleportToNextStop();
+            TeleportToNextStop(); // Trunk ortası.
             yield return null;
             yield return WaitUntilIdle();
             Assert.AreEqual(trunk.Id, streamer.TargetCell.Id);
@@ -258,7 +261,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return WaitUntilIdle();
             Assert.AreEqual(0, Snapshot(cells).Count);
 
-            streamer.TeleportTarget(ToVector(streamer.TourStops[SiteTour.TrunkMiddle]) + Vector3.up * Eye);
+            streamer.TeleportTarget(ToVector(TourStops[SiteTour.TrunkMiddle]) + Vector3.up * Eye);
             yield return null;
             yield return WaitUntilIdle();
             AssertSame(before, Snapshot(cells));
@@ -271,7 +274,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             CreateStreamer(true);
             Time.timeScale = 4f;
 
-            // 360 m'lik şaftın en alt platformu: düşme eşiğinin (-460) 100 m üstü; dönülmez.
+            // Haritanın dibine inen şaftın en alt platformu: düşme eşiğinin 100 m üstü; dönülmez.
             Vec3 bottom = DeepestLanding(out Site site);
             streamer.TeleportTarget(ToVector(bottom) + Vector3.up * Eye);
             for (int i = 0; i < 60; i++) yield return new WaitForFixedUpdate();

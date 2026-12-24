@@ -257,7 +257,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator SaftaGidipDon_ColliderMeshleriBirebirAyni()
         {
             CreateStreamer(false, 0f);
-            streamer.TeleportToNextStop(); // Kök şaftın üst platformu.
+            TeleportToNextStop(); // Kök şaftın üst platformu.
             yield return null;
             yield return WaitUntilIdle();
             Dictionary<CellPart, Vector3[]> before = Snapshot();
@@ -269,7 +269,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return WaitUntilIdle();
             Assert.AreEqual(0, Snapshot().Count);
 
-            streamer.TeleportTarget(ToVector(streamer.TourStops[SiteTour.RootShaftTop]) + Vector3.up * Eye);
+            streamer.TeleportTarget(ToVector(TourStops[SiteTour.RootShaftTop]) + Vector3.up * Eye);
             yield return null;
             yield return WaitUntilIdle();
             AssertSame(before, Snapshot());

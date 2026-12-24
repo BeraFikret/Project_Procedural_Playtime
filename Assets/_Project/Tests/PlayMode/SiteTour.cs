@@ -1,12 +1,13 @@
 using System;
 using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
-namespace ProjectProceduralPlaytime.Core.Sites
+namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
     /// <summary>
-    /// Hata ayıklama turu (F5): zemin noktaları. Sıra: spawn, kök şaftın üst platformu, kökün ilk trunk'ının
+    /// Testlerin uğrak noktaları (eski F5 turu; F5 yerini noclip'e bıraktı): zemin noktaları. Sıra: spawn, kök şaftın üst platformu, kökün ilk trunk'ının
     /// ortası, o trunk'ın öbür ucundaki şaftın üst platformu, bir oda, köke en yakın başka çaplı şaftın üst
     /// platformu (komşu şaft hariç). Seed'e göre değişir ama her zaman aynı seed için aynıdır.
     /// </summary>
