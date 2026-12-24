@@ -360,16 +360,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 double length = InteriorPlanner.Length(p) / 16.0;
                 if (p.Kind == InteriorPieceKind.Connector) length = (plan.Spec.LandingEdge - p.X0) / 16.0;
                 expected += width * Math.Sqrt(length * length + Sq(p.Rise / 16.0));
-
-                // Merdivenin alçak ucundaki 15 derecelik geçiş kaması (yalnızca çarpışma) da yukarı bakar.
-                if (p.Kind == InteriorPieceKind.Stair)
-                {
-                    double slope = Math.Abs(p.Rise) / (double)InteriorPlanner.Length(p);
-                    double tan15 = Math.Tan(15.0 * Math.PI / 180.0);
-                    double f = InteriorSolids.FilletUnits / 16.0;
-                    double run = f + f * tan15 / (slope - tan15);
-                    expected += width * run / Math.Cos(15.0 * Math.PI / 180.0);
-                }
             }
 
             // Bandı chunk'lara bölerek kur; aynı bölgeyi dolgusuz hücreyle de kurup farkı al.

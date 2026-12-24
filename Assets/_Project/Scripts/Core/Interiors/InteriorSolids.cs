@@ -19,12 +19,6 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         /// <summary>Basamak kutusunun yüzeyin altına inen kısmı (metre).</summary>
         public const double StepUndersideMeters = 0.15;
 
-        /// <summary>Alçak uçtaki yumuşak geçişin sahanlığa uzanan boyu (1/16 m; 0.5 m).</summary>
-        public const int FilletUnits = 8;
-
-        // tan(15°): geçiş kamasının eğimi (yalnızca geometri, karar değil).
-        private const double FilletSlope = 0.2679491924311227;
-
         public static ConvexSolid[] Create(InteriorBand band)
         {
             if (band == null) throw new ArgumentNullException(nameof(band));
@@ -211,32 +205,11 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             result.Add(frame.StairBox(piece, 0.0, 1.0, 0.0, 1.0, piece.YStart - thickness, piece.YEnd - thickness,
                 thickness, true, SolidRole.Collision, false));
 
-            AddFillet(frame, piece, result);
-
             double width = piece.Direction % 2 == 0 ? piece.Z1 - piece.Z0 : piece.X1 - piece.X0;
             double edge = rail / width;
             double railHeight = InteriorPlanner.RailHeightMeters * StructureUnits.PerMeter;
             result.Add(frame.StairBox(piece, 0.0, 1.0, 0.0, edge, piece.YStart, piece.YEnd, railHeight, false, SolidRole.Both, true));
             result.Add(frame.StairBox(piece, 0.0, 1.0, 1.0 - edge, 1.0, piece.YStart, piece.YEnd, railHeight, false, SolidRole.Both, true));
-        }
-
-        /// <summary>
-        /// Alçak uçta, yalnızca çarpışan 15 derecelik kama: sahanlıkta FilletUnits önce başlar, merdivenin eğik
-        /// yüzeyine onu kestiği yerde katılır. 30 derecelik kırığı iki ~15 derecelik kırığa böler; yukarı yürürken
-        /// kapsül kırığa çarpıp hız kaybetmez. Yüzeyin en çok f × tan15 (~0.13 m) üstündedir (bir basamaktan az).
-        /// </summary>
-        private static void AddFillet(in Frame frame, in InteriorPiece piece, List<ConvexSolid> result)
-        {
-            double run = InteriorPlanner.Length(piece);
-            double slope = Math.Abs((double)piece.Rise) / run;
-            if (slope <= FilletSlope) return;
-
-            double f = FilletUnits;
-            double into = f * FilletSlope / (slope - FilletSlope);
-            double height = (f + into) * FilletSlope;
-            double low = Math.Min(piece.YStart, piece.YEnd);
-            if (piece.Rise < 0) result.Add(frame.StairWedge(piece, 1.0 - into / run, 1.0 + f / run, low, height, 0.0));
-            else result.Add(frame.StairWedge(piece, -f / run, into / run, low, 0.0, height));
         }
 
         // Bant çerçevesinden (1/16 m) dünyaya (metre).

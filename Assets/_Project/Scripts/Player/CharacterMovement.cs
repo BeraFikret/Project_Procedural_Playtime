@@ -23,11 +23,19 @@ public class CharacterMovement : MonoBehaviour
 
     Rigidbody rb;
 
-    // Eğim desteği: 40 dereceden az eğimli zeminde dikey hız yüzeyi izler.
-    private const float MaxSlopeAngle = 40f;
+    // Yer kontrolü ve yüzey takibi: basılabilen her yüzey zemindir (layer değil, temas eğimi).
+    private const float MaxGroundAngle = 60f;   // bu eğime kadar yerde sayılır, zıplanabilir
+    private const float MaxFollowAngle = 40f;   // bu eğime kadar dikey hız yüzeyi izler
     private const float JumpFollowPause = 0.1f;
+    private const float CastInset = 0.01f;      // küre, kapsülden bu kadar ince
+    private const float StepAllowance = 0.01f;  // bir adımda tan(40) x yol üstüne izin verilen yükselme
+    private const float GroundSkin = 0.02f;     // takipte yüzeyin bu kadar üstünde durulur: chunk sınırındaki
+                                                // collider kenarına değilmez (PhysX temas payı 0.01 m)
+    private static readonly float MaxFollowSlope = Mathf.Tan(MaxFollowAngle * Mathf.Deg2Rad);
+    private readonly RaycastHit[] groundHits = new RaycastHit[16];
     private Vector3 groundNormal = Vector3.up;
-    private float groundDistance;
+    private float groundGap;
+    private bool canFollow;
     private float followPausedUntil;
     private CapsuleCollider capsule;
 
@@ -71,7 +79,7 @@ public class CharacterMovement : MonoBehaviour
 
         if (Input.GetKeyDown(KeyCode.Space))
         {
-            if (isGrounded && stamina >= jumpStaminaCost)
+            if (isGrounded && stamina >= jumpStaminaCost && Time.time >= followPausedUntil)
             {
                 isJumping = true;
             }
@@ -94,26 +102,82 @@ public class CharacterMovement : MonoBehaviour
     void GroundCheck()
     {
         Debug.DrawRay(transform.position, Vector3.down * groundCheckDistance, Color.cyan);
-        isGrounded = Physics.Raycast(transform.position, Vector3.down, out RaycastHit groundHit, groundCheckDistance, groundMask);
-        groundNormal = isGrounded ? groundHit.normal : Vector3.up;
-        groundDistance = isGrounded ? groundHit.distance : float.MaxValue;
+
+        // Kapsül merkezinden aşağı küre; düz zeminde eski 1.2 m'lik ışının 0.2 m payıyla aynı uzaklığa bakar.
+        float radius = capsule.radius - CastInset;
+        bool hit = CastDown(Center, radius, groundCheckDistance - radius, out RaycastHit ground);
+        float angle = hit ? Vector3.Angle(ground.normal, Vector3.up) : 180f;
+        isGrounded = hit && angle <= MaxGroundAngle;
+        canFollow = hit && angle <= MaxFollowAngle;
+        groundNormal = hit ? ground.normal : Vector3.up;
+        groundGap = hit ? ground.distance - RestDistance(ground.normal) : float.MaxValue;
     }
 
-    // Yerdeyken dikey hız yüzeyi izler ve yüzeyle aradaki boşluğu aynı adımda kapatır (tepede havalanmaz);
-    // yerçekiminin yüzey boyunca bileşeni iptal edilir, böylece dururken kaymaz. Zıplamadan sonraki 0.1 sn izlenmez.
+    // Kapsülün merkezi (dünyada).
+    Vector3 Center => transform.TransformPoint(capsule.center);
+
+    // Kapsül yüzeye otururken, merkezden atılan kürenin değdiği uzaklık.
+    float RestDistance(Vector3 normal) =>
+        capsule.height * 0.5f - capsule.radius + CastInset / Mathf.Max(normal.y, 0.01f);
+
+    // En yakın zemin: kendi collider'ı, tetikleyiciler ve başlangıçta değenler sayılmaz.
+    bool CastDown(Vector3 origin, float radius, float distance, out RaycastHit nearest)
+    {
+        int count = Physics.SphereCastNonAlloc(origin, radius, Vector3.down, groundHits, distance, groundMask,
+            QueryTriggerInteraction.Ignore);
+        nearest = default;
+        bool found = false;
+        for (int i = 0; i < count; i++)
+        {
+            RaycastHit candidate = groundHits[i];
+            if (candidate.collider == capsule || candidate.distance <= 0f) continue;
+            if (found && candidate.distance >= nearest.distance) continue;
+
+            nearest = candidate;
+            found = true;
+        }
+
+        return found;
+    }
+
+    // Yerdeyken (40 dereceye kadar) kapsülün bir sonraki adımda duracağı yükseklik bulunur ve dikey hız oraya
+    // (yüzeyin GroundSkin üstü) götürür; böylece merdiven girişinde kapsülün önü eğime çarpmaz. Yükselme tan(40) x yol + 0.01 m'yi aşarsa
+    // engeldir: bulunduğun yerin normaliyle devam edilir. Zemin önde düşüyorsa (kenar) ya da kapsül yüzeye
+    // değmiyorsa normal fizik. Takip açıkken yerçekimi tamamen dengelenir (dururken kaymaz).
     void FollowSlope()
     {
-        if (!isGrounded || capsule == null || Time.time < followPausedUntil) return;
-        if (Vector3.Angle(groundNormal, Vector3.up) >= MaxSlopeAngle) return;
-
-        // Eğimde yuvarlak alt uç yüzeye merkezden biraz aşağıda değer: değme uzaklığı r / cos(eğim) ile büyür.
-        float contact = capsule.height * 0.5f - capsule.radius + capsule.radius / groundNormal.y - capsule.center.y;
-        float gap = Mathf.Max(0f, groundDistance - contact);
+        // Zıplanan adımda takip yok: yerçekimi dengesi zıplamayı uzatmasın (her zıplama aynı yükseklikte).
+        if (!canFollow || capsule == null || isJumping || Time.time < followPausedUntil) return;
 
         Vector3 velocity = rb.linearVelocity;
-        velocity.y = -(groundNormal.x * velocity.x + groundNormal.z * velocity.z) / groundNormal.y - gap / Time.fixedDeltaTime;
+        Vector3 step = new Vector3(velocity.x, 0f, velocity.z) * Time.fixedDeltaTime;
+        float allowed = MaxFollowSlope * step.magnitude + StepAllowance;
+        float radius = capsule.radius - CastInset;
+        Vector3 center = Center;
+        Vector3 start = center + step + Vector3.up * allowed;
+        float reach = 2f * allowed + RestDistance(Vector3.up) + StepAllowance;
+
+        float rise = float.NaN;
+        if (CastDown(start, radius, reach, out RaycastHit ahead))
+        {
+            rise = start.y - ahead.distance + RestDistance(ahead.normal) + GroundSkin - center.y;
+        }
+
+        if (!float.IsNaN(rise) && Mathf.Abs(rise) <= allowed)
+        {
+            velocity.y = rise / Time.fixedDeltaTime;
+        }
+        else if (!float.IsNaN(rise) && rise > allowed && groundGap <= GroundSkin + StepAllowance)
+        {
+            velocity.y = -(groundNormal.x * velocity.x + groundNormal.z * velocity.z) / groundNormal.y;
+        }
+        else
+        {
+            return;
+        }
+
         rb.linearVelocity = velocity;
-        rb.AddForce(-Vector3.ProjectOnPlane(Physics.gravity, groundNormal), ForceMode.Acceleration);
+        rb.AddForce(-Physics.gravity, ForceMode.Acceleration);
     }
 
     void Jumping ()

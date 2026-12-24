@@ -55,6 +55,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             SetupStructures(scene, player, sun, playerCamera, wall, floor, ceiling, door);
             MovePlayerIntoSpawnRoom(player.transform);
             SetupPlayerLight(player.transform);
+            SetupGroundMask(player);
 
             // Sis ayarı sahneye de yazılır; yoksa build alırken Unity sis shader'larını eleyebilir.
             atmosphere.Apply();
@@ -233,6 +234,22 @@ namespace ProjectProceduralPlaytime.EditorTools
             property.objectReferenceValue = value;
             serialized.ApplyModifiedPropertiesWithoutUndo();
             return true;
+        }
+
+        // Basılabilen her yüzey zemindir (M6a): CharacterMovement'ın groundMask'ine Default ve Ground eklenir.
+        // Var olan başka layer'lar silinmez; tekrar çalıştırmak bir şey değiştirmez.
+        private static void SetupGroundMask(GameObject player)
+        {
+            if (!player.TryGetComponent(out CharacterMovement movement)) return;
+
+            int wanted = LayerMask.GetMask("Default", "Ground");
+            var serialized = new SerializedObject(movement);
+            SerializedProperty mask = serialized.FindProperty("groundMask");
+            if (mask == null) throw new InvalidOperationException("groundMask alanı bulunamadı.");
+            if ((mask.intValue & wanted) == wanted) return;
+
+            mask.intValue |= wanted;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         // Oyuncu zaten spawn odasının içindeyse yeri değiştirilmez.
