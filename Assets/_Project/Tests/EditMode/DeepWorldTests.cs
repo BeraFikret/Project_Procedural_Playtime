@@ -195,10 +195,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     Site site = SiteGenerator.Generate(seed, Settings, coord);
                     double meters = (site.Shape.MaxPortalY - site.Shape.MinPortalY) / 16.0;
                     depth += meters;
-                    chambers += site.Chambers.Count;
+                    // Kol kapıları: oda kolları ve merdiven boşluğuna giden kollar (M6a).
+                    int arms = site.Chambers.Count + site.Stairwells.Count;
+                    chambers += arms;
                     sites++;
-                    if (meters >= 2000) (deepDepth, deepChambers) = (deepDepth + meters, deepChambers + site.Chambers.Count);
-                    if (meters <= 800) (shallowDepth, shallowChambers) = (shallowDepth + meters, shallowChambers + site.Chambers.Count);
+                    if (meters >= 2000) (deepDepth, deepChambers) = (deepDepth + meters, deepChambers + arms);
+                    if (meters <= 800) (shallowDepth, shallowChambers) = (shallowDepth + meters, shallowChambers + arms);
                 }
             }
 

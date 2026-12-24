@@ -209,6 +209,22 @@ namespace ProjectProceduralPlaytime.Core.Structures
         }
 
         /// <summary>
+        /// Kare/dikdörtgen şaft: kalın duvarlı boru (yaw 0 iken 0 güney, 1 doğu, 2 kuzey, 3 batı); yüksekliği şaft sınırına kadar.
+        /// </summary>
+        public static PrismRoom CreateRectangleShaft(
+            ulong id, int centerX, int centerZ, int halfWidth, int halfDepth, int wallCentimeters, int floorY, int height,
+            bool hasFloor = true, bool hasCeiling = false, int yawDegrees = 0)
+        {
+            if (wallCentimeters <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(wallCentimeters), wallCentimeters, "Pozitif olmalı.");
+            }
+
+            return new PrismRoom(id, RoomShape.Rectangle, centerX, centerZ, halfWidth, halfDepth, 0, 4,
+                yawDegrees, floorY, height, hasFloor, hasCeiling, wallCentimeters, false, MaxShaftHeight);
+        }
+
+        /// <summary>
         /// Dikdörtgenin yarı uzunluğu (X ekseni boyunca), en yakın 1/65536 m'ye oturtulmuş. Kenar kararları
         /// aşağı yuvarlanmış tamsayı uzunlukla verilir; ince pay yalnızca köşeleri kaydırır.
         /// </summary>

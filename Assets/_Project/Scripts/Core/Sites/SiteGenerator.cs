@@ -4,6 +4,7 @@ using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Hashing;
+using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Sites
@@ -76,6 +77,19 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private const int DrawRoomId = 8;
         private const int DrawSecondCorridorId = 9;
         private const int DrawSecondRoomId = 10;
+        private const int DrawHuman = 11;
+        private const int DrawStairwell = 12;
+
+        /// <summary>Oda yerine merdiven boşluğu denenme olasılığı (yüzde).</summary>
+        private const int HumanPercent = 30;
+
+        // Merdiven boşluğu: genişlik 8-16 m, uzunluk genişlik..24 m, derinlik 20-120 m (1 m adımlı).
+        private const int StairwellWidthMin = 128;
+        private const int StairwellWidthMax = 256;
+        private const int StairwellLengthMax = 384;
+        private const int StairwellDepthMin = 320;
+        private const int StairwellDepthMax = 1920;
+        private const int MaxBranches = 3;
 
         public static Site Generate(int worldSeed, WorldSettings settings, SiteCoord coord)
         {
@@ -90,7 +104,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             var portals = new List<RampPortal>();
             var reserved = new List<ReservedShape>
             {
-                ReservedShape.Circle(0, 0, shape.OuterRadius, shape.FloorY - FloorSlab, shape.TopY + CeilingSlab),
+                shape.Reservation(shape.FloorY - FloorSlab, shape.TopY + CeilingSlab),
             };
 
             // Trunk'lar: kapı yüksekliği kenarın kendi kararıdır; kol koridorları onların şeridine giremez.
@@ -127,10 +141,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 throw new InvalidOperationException($"{coord}: trunk kapıları rampaya sığmıyor. {error}");
             }
 
+            var stairwells = new List<StairwellChain>();
             List<ChamberChain> chambers = PlanChambers(
-                worldSeed, settings, coord, shape, centerX, centerZ, half, portals, reserved, plan);
+                worldSeed, settings, coord, shape, centerX, centerZ, half, portals, reserved, plan, stairwells);
 
-            var shaft = new Shaft(SpecFor(shape, portals), centerX, centerZ, portals);
+            // Rampa planı son kapı listesiyle bir kez daha; iç dolgu bağlantı sahanlıklarını bundan seçer.
+            ShaftSpec shaftSpec = SpecFor(shape, portals);
+            RampSegment[] rampPlan = RampPlanner.Plan(shaftSpec, portals);
+            var interior = new ShaftInterior(worldSeed, shaftSpec, rampPlan, centerX, centerZ,
+                SiteShafts.LayoutOf(worldSeed, coord, shape), settings.InteriorBandMeters);
+            var shaft = new Shaft(shaftSpec, centerX, centerZ, portals, rampPlan, interior.OpenRails);
             for (int i = 0; i < links.Count; i++)
             {
                 int expected = SlotOnShaft(worldSeed, settings, coord, portals[i].Edge, portals[i].Y);
@@ -166,7 +186,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 shaftLinks.Add(chamberLinks[i]);
             }
 
-            StructureCell shaftCell = shaft.ToCell(shaftLinks.ToArray());
+            var stairwellLinks = new PortalLink[stairwells.Count];
+            for (int i = 0; i < stairwells.Count; i++)
+            {
+                StairwellChain chain = stairwells[i];
+                stairwellLinks[i] = new PortalLink(chain.Corridor.Id, West, shape.Id, shaft.PortalSlots[chain.PortalIndex],
+                    DefaultState(chain.Corridor.Id, West));
+                shaftLinks.Add(stairwellLinks[i]);
+            }
+
+            StructureCell shaftCell = shaft.ToCell(shaftLinks.ToArray(), interior);
             cells.Add(shaftCell);
 
             var trunks = new List<StructureCell>();
@@ -180,10 +209,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
             }
 
             for (int i = 0; i < chambers.Count; i++) AddChamberCells(chambers[i], chamberLinks[i], cells);
+            for (int i = 0; i < stairwells.Count; i++) AddStairwellCells(stairwells[i], stairwellLinks[i], cells);
 
             bool hasParent = SiteTree.TryGetParent(worldSeed, coord, out SiteDirection parent);
             return new Site(coord, shape, shaft, shaftCell, hasParent, parent, links.ToArray(), chambers.ToArray(),
-                trunks.ToArray(), cells.ToArray());
+                stairwells.ToArray(), trunks.ToArray(), cells.ToArray());
         }
 
         /// <summary>
@@ -208,8 +238,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         private static List<ChamberChain> PlanChambers(
             int worldSeed, WorldSettings settings, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ,
-            long half, List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan)
+            long half, List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan,
+            List<StairwellChain> stairwells)
         {
+            int worldBottom = -settings.MaxWorldDepthMeters * StructureUnits.PerMeter;
             var chambers = new List<ChamberChain>();
             ZoneParams zone = ZoneParams.For(coord.Tier);
             ulong hash = WorldHash.Hash(worldSeed, coord.X, coord.Z, HashChannel.SiteChambers);
@@ -237,7 +269,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 for (int attempt = 0; attempt < TriesPerStratum; attempt++)
                 {
                     ulong h = SiteRandom.Draw(hash, DrawSlot + stratum * TriesPerStratum + attempt);
-                    if (TryAddChamber(h, low, high, shape, bare, half, portals, reserved, plan, usedSlots, exits, chambers)) break;
+                    if (TryAddChamber(h, low, high, shape, bare, half, worldBottom, portals, reserved, plan, usedSlots, exits,
+                            chambers, stairwells))
+                    {
+                        break;
+                    }
                 }
             }
 
@@ -246,19 +282,27 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         // Bir dilimde tek kol denemesi; yerleşirse portals, reserved ve chambers güncellenir.
         private static bool TryAddChamber(
-            ulong h, int lowSteps, int highSteps, in ShaftShape shape, in PrismRoom bare, long half, List<RampPortal> portals,
-            List<ReservedShape> reserved, List<RampSegment> plan, HashSet<int> usedSlots, List<ChamberExit> exits,
-            List<ChamberChain> chambers)
+            ulong h, int lowSteps, int highSteps, in ShaftShape shape, in PrismRoom bare, long half, int worldBottom,
+            List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan, HashSet<int> usedSlots,
+            List<ChamberExit> exits, List<ChamberChain> chambers, List<StairwellChain> stairwells)
         {
-            int direction8 = SiteRandom.Pick(h, DrawDirection, 8);
+            // Dikdörtgen şaftın kapıları yalnızca dört yana açılır.
+            int direction8 = shape.Form == ShaftForm.Polygon ? SiteRandom.Pick(h, DrawDirection, 8) : 2 * SiteRandom.Pick(h, DrawDirection, 4);
             int y = -SiteTrunks.Step * (lowSteps + SiteRandom.Pick(h, DrawSteps, highSteps - lowSteps + 1));
             int slot = CellPortal.SlotOf(shape.SectionOf(y), shape.DoorEdge(direction8));
             if (IsTooClose(portals, y) || usedSlots.Contains(slot)) return false;
 
             int angle = 45 * direction8;
-            long startX = IntTrig.Scale(shape.OuterApothem, IntTrig.Cos(angle));
-            long startZ = IntTrig.Scale(shape.OuterApothem, IntTrig.Sin(angle));
+            long startX = IntTrig.Scale(shape.OuterApothemToward(direction8), IntTrig.Cos(angle));
+            long startZ = IntTrig.Scale(shape.OuterApothemToward(direction8), IntTrig.Sin(angle));
             int length = CorridorLength(h, DrawLength);
+            if (SiteRandom.Pick(h, DrawHuman, 100) < HumanPercent && TryAddStairwell(
+                    h, direction8, angle, startX, startZ, y, length, shape, bare, half, worldBottom, slot, portals, reserved,
+                    plan, usedSlots, stairwells))
+            {
+                return true;
+            }
+
             ulong roomId = Id(h, DrawRoomId);
             if (!TryReserve(roomId, angle, startX, startZ, y, length, reserved, 0, half,
                     out ReservedShape corridorShape, out ReservedShape roomShape, out ChamberRoom room))
@@ -313,6 +357,150 @@ namespace ProjectProceduralPlaytime.Core.Sites
             PrismRoom placed2 = RoomAttach.Attach(corridor2, East, room2.EntryEdge, room2.Template);
             chain.AddSecond(exit.Edge, corridor2, placed2, room2.EntryEdge);
             return true;
+        }
+
+        // Koridor ve ucunda merdiven boşluğu; alt sahanlıklardan 1-3 kol (koridor + oda). Yerleşirse true.
+        private static bool TryAddStairwell(
+            ulong h, int direction8, int angle, long startX, long startZ, int y, int length, in ShaftShape shape,
+            in PrismRoom bare, long half, int worldBottom, int slot, List<RampPortal> portals, List<ReservedShape> reserved,
+            List<RampSegment> plan, HashSet<int> usedSlots, List<StairwellChain> stairwells)
+        {
+            ulong s = SiteRandom.Draw(h, DrawStairwell);
+            int width = StairwellWidthMin + 16 * SiteRandom.Pick(s, 1, (StairwellWidthMax - StairwellWidthMin) / 16 + 1);
+            int wellLength = width + 16 * SiteRandom.Pick(s, 2, (StairwellLengthMax - width) / 16 + 1);
+            if (!Stairwell.AreValid(wellLength, width)) return false;
+
+            int rise = Stairwell.RiseFor(wellLength);
+            int depth = StairwellDepthMin + 16 * SiteRandom.Pick(s, 3, (StairwellDepthMax - StairwellDepthMin) / 16 + 1);
+            int flights = Math.Max(2, (depth + rise - 1) / rise);
+            int floorY = y - flights * rise;
+            int topY = y + Stairwell.TopClearance;
+            if (floorY - FloorSlab < worldBottom || topY + CeilingSlab > SurfaceY - CeilingSlab) return false;
+
+            int cos = IntTrig.Cos(angle);
+            int sin = IntTrig.Sin(angle);
+            long middle = length / 2;
+            var corridorShape = ReservedShape.Box(
+                startX + IntTrig.Scale(middle, cos), startZ + IntTrig.Scale(middle, sin), middle, CorridorReserveAcross,
+                angle, y - FloorSlab, y + CorridorHeight + CeilingSlab);
+            long halfLength = wellLength / 2 + ChamberShapes.WallUnits;
+            long reach = length + halfLength;
+            long wellX = startX + IntTrig.Scale(reach, cos);
+            long wellZ = startZ + IntTrig.Scale(reach, sin);
+            var wellShape = ReservedShape.Box(wellX, wellZ, halfLength, width / 2 + ChamberShapes.WallUnits, angle,
+                floorY - FloorSlab, topY + CeilingSlab);
+
+            long inside = half - RegionMargin;
+            if (!corridorShape.IsInsideSquare(inside) || !wellShape.IsInsideSquare(inside)) return false;
+
+            for (int i = 0; i < reserved.Count; i++)
+            {
+                if (i != 0 && corridorShape.Overlaps(reserved[i], Gap)) return false;
+                if (wellShape.Overlaps(reserved[i], Gap)) return false;
+            }
+
+            portals.Add(new RampPortal(shape.DoorEdge(direction8), y));
+            if (!RampPlanner.TryPlan(SpecFor(shape, portals), portals, plan, out _))
+            {
+                portals.RemoveAt(portals.Count - 1);
+                return false;
+            }
+
+            usedSlots.Add(slot);
+            reserved.Add(corridorShape);
+            int wellIndex = reserved.Count;
+            reserved.Add(wellShape);
+
+            // Kollar: uç duvarların ortasından, sahanlık hizasında dışarı. Kapılar arası en az MinPortalSpacing.
+            var landings = new List<int> { 0 };
+            var branchAngles = new List<int>();
+            var branchLengths = new List<int>();
+            var branchRooms = new List<ChamberRoom>();
+            var branchIds = new List<ulong>();
+            int wanted = 1 + SiteRandom.Pick(s, 4, MaxBranches);
+            for (int attempt = 0; attempt < MaxBranches * 2 && branchRooms.Count < wanted; attempt++)
+            {
+                ulong b = SiteRandom.Draw(s, 100 + attempt);
+                int landing = 2 + SiteRandom.Pick(b, 1, flights - 1);
+                int landingY = y - landing * rise;
+                bool tooClose = false;
+                foreach (int other in landings) tooClose |= Math.Abs(y - other * rise - landingY) < MinPortalSpacing;
+                if (tooClose) continue;
+
+                bool east = Stairwell.LandingEdge(landing) == East;
+                int branchAngle = east ? angle : IntTrig.Normalize(angle + 180);
+                long sign = east ? 1 : -1;
+                long endX = wellX + sign * IntTrig.Scale(halfLength, cos);
+                long endZ = wellZ + sign * IntTrig.Scale(halfLength, sin);
+                int branchLength = CorridorLength(b, 2);
+                if (!TryReserve(Id(b, 3), branchAngle, endX, endZ, landingY, branchLength, reserved, wellIndex, half,
+                        out ReservedShape branchCorridor, out ReservedShape branchRoom, out ChamberRoom room))
+                {
+                    continue;
+                }
+
+                reserved.Add(branchCorridor);
+                reserved.Add(branchRoom);
+                landings.Add(landing);
+                branchAngles.Add(branchAngle);
+                branchLengths.Add(branchLength);
+                branchRooms.Add(room);
+                branchIds.Add(Id(b, 4));
+            }
+
+            // Kapılar sahanlık sırasıyla (yukarıdan aşağı) bölümlere dağılır.
+            var order = new int[branchRooms.Count];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (p, q) => landings[p + 1].CompareTo(landings[q + 1]));
+            var doors = new int[order.Length + 1];
+            for (int i = 0; i < order.Length; i++) doors[i + 1] = landings[order[i] + 1];
+
+            PrismRoom corridor = RoomAttach.Attach(
+                bare, shape.DoorEdge(direction8), West, CorridorTemplate(Id(h, DrawCorridorId), angle, y, length));
+            PrismRoom template = PrismRoom.CreateRectangle(Id(h, DrawRoomId), 0, 0, wellLength / 2, width / 2,
+                IntTrig.Normalize(angle), y, CorridorHeight);
+            PrismRoom placed = RoomAttach.Attach(corridor, East, West, template);
+            var well = new Stairwell(Id(h, DrawRoomId), placed.CenterXMeters, placed.CenterZMeters, IntTrig.Normalize(angle),
+                wellLength, width, y, flights, SiteRandom.Pick(s, 5, 2) == 1, doors);
+
+            var corridors = new PrismRoom[order.Length];
+            var rooms = new PrismRoom[order.Length];
+            var entries = new int[order.Length];
+            for (int i = 0; i < order.Length; i++)
+            {
+                int k = order[i];
+                int landing = doors[i + 1];
+                corridors[i] = RoomAttach.Attach(well.DoorRoom(i + 1), Stairwell.LandingEdge(landing), West,
+                    CorridorTemplate(branchIds[k], branchAngles[k], well.LandingY(landing), branchLengths[k]));
+                rooms[i] = RoomAttach.Attach(corridors[i], East, branchRooms[k].EntryEdge, branchRooms[k].Template);
+                entries[i] = branchRooms[k].EntryEdge;
+            }
+
+            stairwells.Add(new StairwellChain(portals.Count - 1, direction8, y, corridor, well, corridors, rooms, entries));
+            return true;
+        }
+
+        private static void AddStairwellCells(StairwellChain chain, PortalLink toShaft, List<StructureCell> cells)
+        {
+            Stairwell well = chain.Stairwell;
+            ulong corridorId = chain.Corridor.Id;
+            var toWell = new PortalLink(corridorId, East, well.Id, well.PortalSlots[0], DefaultState(corridorId, East));
+            cells.Add(new StructureCell(corridorId, CellKind.Corridor, chain.Corridor, null, new[] { toShaft, toWell }));
+
+            var wellLinks = new PortalLink[chain.BranchCorridors.Count + 1];
+            wellLinks[0] = toWell;
+            for (int i = 0; i < chain.BranchCorridors.Count; i++)
+            {
+                ulong branchId = chain.BranchCorridors[i].Id;
+                ulong roomId = chain.BranchRooms[i].Id;
+                var fromWell = new PortalLink(branchId, West, well.Id, well.PortalSlots[i + 1], DefaultState(branchId, West));
+                var toRoom = new PortalLink(branchId, East, roomId, chain.BranchRoomEntries[i], DefaultState(branchId, East));
+                wellLinks[i + 1] = fromWell;
+                cells.Add(new StructureCell(branchId, CellKind.Corridor, chain.BranchCorridors[i], null, new[] { fromWell, toRoom }));
+                cells.Add(new StructureCell(roomId, CellKind.Room, chain.BranchRooms[i], null, new[] { toRoom }));
+            }
+
+            cells.Add(well.ToCell(wellLinks));
         }
 
         // Koridor ve ucundaki oda için tamsayı şekiller; site içinde ve hiçbir şeye değmiyorsa true.

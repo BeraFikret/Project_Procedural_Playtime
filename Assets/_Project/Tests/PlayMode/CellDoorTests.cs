@@ -332,6 +332,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 RampSegment segment = shaft.Segments[i];
                 Vec3 wall = (footprint.Inner[segment.Edge] + footprint.Inner[footprint.Next(segment.Edge)]) * 0.5;
                 Vector3 inward = ToVector(footprint.Normals[segment.Edge]) * -1f;
+                // Şaft içi dolgunun bağlantı köprüsü sahanlık korkuluğunun ortasında 3 m'lik bir açıklık bırakır:
+                // orada korkuluğa değil köprüye yürünür. Bu dilimlerde açıklığın 3 m yanından denenir.
+                if (RootSite.Interior.OpenRails.Contains(i)) wall += footprint.Along(segment.Edge) * 3.0;
                 Vector3 start = ToVector(wall) + inward * 2f + Vector3.up * ((float)(segment.StartY + segment.EndY) * 0.5f + 1.3f);
                 streamer.TeleportTarget(start);
                 for (int step = 0; step < 100; step++)

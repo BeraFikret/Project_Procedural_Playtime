@@ -18,10 +18,17 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             int draw = 0;
             int Next(int count) => (int)(WorldHash.Mix64(((ulong)(uint)i << 20) + (ulong)++draw) % (ulong)count);
 
-            var variant = (ShaftVariant)Next(3);
+            int kind = Next(5);
             int depth = 60 + Next(301);
             bool cap = Next(2) == 1;
-            var shape = new ShaftShape(1UL, variant, -depth * 16, cap ? -224 - 56 * Next(5) : 56, cap);
+            int topY = cap ? -224 - 56 * Next(5) : 56;
+
+            // Üç çokgen (Ø64, Ø128, Ø256) ve iki dikdörtgen (orta 40x34 m, dev 200x144 m).
+            ShaftShape shape = kind < 3
+                ? ShaftShape.Polygon(1UL, kind == 2 ? ShaftSize.Giant : ShaftSize.Medium, 512 << kind, 16 << kind, -depth * 16, topY, cap)
+                : kind == 3
+                    ? ShaftShape.Rectangle(1UL, ShaftSize.Medium, 320, 272, -depth * 16, topY, cap)
+                    : ShaftShape.Rectangle(1UL, ShaftSize.Giant, 1600, 1152, -depth * 16, topY, cap);
             int minSteps = Math.Max(0, -FloorSteps(shape.MaxPortalY));
             int maxSteps = (-shape.MinPortalY) / 56;
             var portals = new List<RampPortal>();
@@ -31,7 +38,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 int d = Next(8);
                 int y = -56 * (minSteps + Next(maxSteps - minSteps + 1));
-                if (used[d] || portals.Exists(p => Math.Abs(p.Y - y) < 112)) continue;
+                if (!shape.HasDirection(d) || used[d] || portals.Exists(p => Math.Abs(p.Y - y) < 112)) continue;
 
                 used[d] = true;
                 portals.Add(new RampPortal(shape.DoorEdge(d), y));
@@ -68,6 +75,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 RampSegment s = plan[i];
                 Assert.That(s.StartY, Is.GreaterThanOrEqualTo(s.EndY), $"{name}: monoton iner");
                 if (s.IsLanding) Assert.That(s.StartY, Is.EqualTo(s.EndY), $"{name}: platform düz");
+                if (spec.IsCornerPathEdge(s.Edge))
+                {
+                    Assert.That(s.StartY, Is.EqualTo(s.EndY), $"{name}: köşe sahanlığı düz");
+                    Assert.That(s.IsLanding, Is.False, $"{name}: köşe kat sahanlığı sayılmaz (kapı yalnızca kollarda)");
+                }
+
                 if (i == 0) continue;
 
                 Assert.That(s.StartY, Is.EqualTo(plan[i - 1].EndY), $"{name}: dilim {i} kesintisiz");
@@ -79,15 +92,65 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             // Her kapının önünde tam o yükseklikte düz platform.
             foreach (RampPortal p in portals)
             {
-                bool found = Array.Exists(plan, s => s.IsLanding && s.Edge == p.Edge && s.StartY == p.Y / 16.0);
+                int edge = spec.PathEdgeOfRoomEdge(p.Edge);
+                bool found = Array.Exists(plan, s => s.IsLanding && s.Edge == edge && s.StartY == p.Y / 16.0);
                 Assert.That(found, $"{name}: {p} için platform yok");
             }
 
-            // Bir tur alttaki dilimle arada en az 4 m net boşluk (+ 0.4 m rampa kalınlığı).
-            for (int i = 0; i + spec.Sides < plan.Length; i++)
+            // Ardışık iki sahanlık arası en çok bir kat (14 m). Daha uzun ara yalnızca iki durumda: eğim M4b ritmini
+            // (kat / 4 kenar) aşmıyor, ya da iki portal arasında hiç ara sahanlık yok (konsa eğim ritmi aşardı).
+            double rhythm = spec.LevelRise / 16.0 / spec.SlopedEdgesFor(spec.LevelRise);
+            bool IsPortal(int index)
             {
-                Assert.That(plan[i].StartY - plan[i + spec.Sides].StartY, Is.GreaterThanOrEqualTo(4.4 - 1e-9), $"{name}: dilim {i}");
-                Assert.That(plan[i].EndY - plan[i + spec.Sides].EndY, Is.GreaterThanOrEqualTo(4.4 - 1e-9), $"{name}: dilim {i}");
+                if (index == 0) return true;
+                foreach (RampPortal p in portals)
+                {
+                    if (spec.PathEdgeOfRoomEdge(p.Edge) == plan[index].Edge && p.Y / 16.0 == plan[index].StartY) return true;
+                }
+
+                return false;
+            }
+
+            int previous = 0;
+            for (int i = 1; i < plan.Length; i++)
+            {
+                if (!plan[i].IsLanding) continue;
+
+                double rise = plan[previous].StartY - plan[i].StartY;
+                bool gentle = true;
+                for (int k = previous + 1; k < i; k++) gentle &= plan[k].StartY - plan[k].EndY <= rhythm + 1e-9;
+                bool single = IsPortal(previous) && IsPortal(i);
+                Assert.That(rise <= spec.LevelRise / 16.0 + 1e-9 || gentle || single, $"{name}: {plan[previous].StartY} -> {plan[i].StartY} m");
+                previous = i;
+            }
+
+            Assert.That(plan[previous].StartY - spec.FloorY / 16.0, Is.LessThanOrEqualTo(spec.LevelRise / 16.0 + 1e-9), $"{name}: son sahanlık zemine yakın");
+
+            // Ara sahanlıklı bir aralıkta eğim ritmi aşmaz (yürürken rampadan ayrılmamak için).
+            for (int i = 0, from = 0; i < plan.Length; i++)
+            {
+                if (!plan[i].IsLanding || i == 0) continue;
+                if (!IsPortal(i)) continue;
+
+                bool hasMiddle = false;
+                for (int k = from + 1; k < i; k++) hasMiddle |= plan[k].IsLanding;
+                if (hasMiddle)
+                {
+                    for (int k = from + 1; k < i; k++)
+                    {
+                        Assert.That(plan[k].StartY - plan[k].EndY, Is.LessThanOrEqualTo(rhythm + 1e-9), $"{name}: dilim {k} ritimden dik");
+                    }
+                }
+
+                from = i;
+            }
+
+            // Bir tur alttaki dilimle arada en az 4 m net boşluk (+ 0.4 m rampa kalınlığı).
+            int turn = spec.PathEdgeCount;
+            for (int i = 0; i + turn < plan.Length; i++)
+            {
+                Assert.That(plan[i].StartY - plan[i + turn].StartY, Is.GreaterThanOrEqualTo(4.4 - 1e-9), $"{name}: dilim {i}");
+                Assert.That(plan[i].EndY - plan[i + turn].EndY, Is.GreaterThanOrEqualTo(4.4 - 1e-9), $"{name}: dilim {i}");
             }
 
             // Eğim: rampanın gerçek yüzeylerinden ölçülür (en dik yer kısa iç kenardır).
@@ -135,9 +198,10 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             // Bir sonraki kenarda 21 m aşağısı: eğim için tam tur gerekir.
             var spec = new ShaftSpec(1UL);
             RampSegment[] plan = RampPlanner.Plan(spec, new[] { new RampPortal(32, 0), new RampPortal(33, -336) });
-            int landing = Array.FindIndex(plan, 1, s => s.IsLanding);
+            int landing = Array.FindIndex(plan, 1, s => s.IsLanding && s.StartY == -21.0);
             Assert.That(plan[landing].Edge, Is.EqualTo(33));
-            Assert.That(landing, Is.EqualTo(1 + spec.Sides), "tam bir tur eğimli dilim");
+            Assert.That(landing, Is.EqualTo(1 + spec.Sides), "tam bir tur: eğimli dilimler ve 10.5 m'de bir ara sahanlık");
+            Assert.That(Array.FindAll(plan, s => s.IsLanding && s.StartY == -10.5).Length, Is.EqualTo(1), "21 m iki kata bölünür");
         }
 
         [Test]

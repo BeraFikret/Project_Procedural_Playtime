@@ -33,5 +33,8 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         TrunkEast = 19,
         TrunkNorth = 20,
         SiteChambers = 21,
+
+        // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
+        ShaftInterior = 22,
     }
 }

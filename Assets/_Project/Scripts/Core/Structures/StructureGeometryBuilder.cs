@@ -17,10 +17,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private readonly RoomFootprint footprint = new RoomFootprint();
         private readonly PolygonClipper clipper = new PolygonClipper();
         private readonly Vec3[] polygon = new Vec3[StructureUnits.MaxSides];
+        private readonly List<ConvexSolid> interiorSolids = new List<ConvexSolid>();
 
         // Yalnızca Build süresince geçerlidir.
         private StructureGeometry output;
         private Aabb region;
+        private bool isLod;
 
         /// <summary>geometry'yi temizleyip odaların bu bölgeye düşen yüzleriyle doldurur.</summary>
         public void Build(List<PrismRoom> rooms, Aabb region, StructureGeometry geometry)
@@ -38,21 +40,30 @@ namespace ProjectProceduralPlaytime.Core.Structures
             output = null;
         }
 
-        /// <summary>geometry'yi temizleyip yalnızca bu hücrenin bölgeye düşen yüzleriyle doldurur.</summary>
-        public void Build(StructureCell cell, Aabb region, StructureGeometry geometry)
+        /// <summary>
+        /// geometry'yi temizleyip yalnızca bu hücrenin bölgeye düşen yüzleriyle doldurur. lod: uzak görünüm;
+        /// ayrıntılar (korkuluk, basamak) atlanır, merdivenin eğik yüzeyi basamakların yerine çizilir.
+        /// </summary>
+        public void Build(StructureCell cell, Aabb region, StructureGeometry geometry, bool lod = false)
         {
             if (cell == null) throw new ArgumentNullException(nameof(cell));
 
             output = geometry ?? throw new ArgumentNullException(nameof(geometry));
             this.region = region;
+            isLod = lod;
             output.Clear();
+            interiorSolids.Clear();
+            cell.Interior?.AddSolids(region, interiorSolids);
 
             // Dikey arama: yalnızca bölgenin yüksekliğine değen odalar ve katılar gezilir; sıra aynı kalır.
             AddRooms(cell, true);
             AddSolids(cell, true);
+            for (int i = 0; i < interiorSolids.Count; i++) AddSolid(interiorSolids[i], true);
             output.PlateUpIndexCount = output.Plates.IndexCount;
             AddRooms(cell, false);
             AddSolids(cell, false);
+            for (int i = 0; i < interiorSolids.Count; i++) AddSolid(interiorSolids[i], false);
+            interiorSolids.Clear();
             output = null;
         }
 
@@ -82,12 +93,30 @@ namespace ProjectProceduralPlaytime.Core.Structures
             }
         }
 
-        // Yürünebilir katının üstü ve altı döşemedir ("Ground" layer); geri kalan her yüz duvardır.
+        // Yürünebilir katının üstü ve altı döşemedir ("Ground" layer); geri kalan her yüz duvardır. Yalnızca
+        // çizilen ve yalnızca çarpışan katılar kendi tamponlarına, ilk geçişte gider.
         private void AddSolid(ConvexSolid solid, bool wallsAndUpFaces)
         {
             if (!solid.Bounds.TouchesRegion(region)) return;
+            if (isLod && (solid.IsDetail || solid.Role == SolidRole.Visual)) return;
 
             IReadOnlyList<ConvexFace> faces = solid.Faces;
+            if (solid.Role != SolidRole.Both && !isLod)
+            {
+                if (!wallsAndUpFaces) return;
+
+                for (int i = 0; i < faces.Count; i++)
+                {
+                    ConvexFace face = faces[i];
+                    MeshBuffer buffer = solid.Role == SolidRole.Collision ? output.CollisionOnly
+                        : face.Normal.Y > 0.5 ? output.VisualPlates : output.VisualWalls;
+                    for (int k = 0; k < face.Count; k++) polygon[k] = face.Corner(k);
+                    Emit(buffer, face.Count, face.Normal);
+                }
+
+                return;
+            }
+
             for (int i = 0; i < faces.Count; i++)
             {
                 ConvexFace face = faces[i];

@@ -48,7 +48,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             stops[TrunkMiddle] = new Vec3(corridor.CenterXMeters, corridor.FloorYMeters, corridor.CenterZMeters);
             stops[NeighborShaftTop] = neighborSite.Shaft.GetLandingCenter(0);
             stops[Room] = FirstRoom(source, worldSeed, neighborSite, root);
-            stops[OtherShaftTop] = OtherShaft(source, worldSeed, root.Shape.Variant, neighbor);
+            stops[OtherShaftTop] = OtherShaft(source, worldSeed, ShapeKey(root.Shape), neighbor);
             return stops;
         }
 
@@ -78,8 +78,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             throw new InvalidOperationException("Köke yakın oda bulunamadı.");
         }
 
+        /// <summary>Şaftın biçimi ve ölçüsü ("Polygon Ø256" gibi); iki şaftın aynı türden olup olmadığını söyler.</summary>
+        public static string ShapeKey(in ShaftShape shape) => $"{shape.Form} {shape.DescribeSize()}";
+
         // Komşu şaft zaten bir durak olduğu için atlanır.
-        private static Vec3 OtherShaft(SiteStructureSource source, int worldSeed, ShaftVariant variant, SiteCoord skip)
+        private static Vec3 OtherShaft(SiteStructureSource source, int worldSeed, string key, SiteCoord skip)
         {
             for (int tier = 1; tier <= SearchTiers; tier++)
             {
@@ -88,11 +91,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     if (coord == skip) continue;
 
                     Site site = source.GetSite(worldSeed, coord);
-                    if (site.Shape.Variant != variant) return site.Shaft.GetLandingCenter(0);
+                    if (ShapeKey(site.Shape) != key) return site.Shaft.GetLandingCenter(0);
                 }
             }
 
-            throw new InvalidOperationException("Köke yakın başka çaplı şaft bulunamadı.");
+            throw new InvalidOperationException("Köke yakın başka biçim ya da ölçüde şaft bulunamadı.");
         }
 
         // Kökten tam tier uzaklıktaki siteler, sabit sırayla (doğudan başlayıp saat yönünün tersine).

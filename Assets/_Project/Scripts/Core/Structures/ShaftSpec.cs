@@ -3,8 +3,13 @@ using System;
 namespace ProjectProceduralPlaytime.Core.Structures
 {
     /// <summary>
-    /// Dev şaftın parametreleri. Kararlar tamsayıdır: uzunluklar 1/16 m birimi, kalınlıklar santimetre.
+    /// Şaftın parametreleri. Kararlar tamsayıdır: uzunluklar 1/16 m birimi, kalınlıklar santimetre.
     /// Rampa en üst platformdan başlar, her katta eğimli dilimler ve bir düz platformla zemine iner.
+    /// <para>
+    /// Rampa "yol kenarları" boyunca gider. Çokgende yol kenarı oda kenarıdır. Dikdörtgende 8 yol kenarı
+    /// vardır: çift numaralılar köşedeki kare sahanlık (hep düz), tek numaralılar duvar boyunca giden koldur
+    /// (2k+1. yol kenarı k. oda kenarının yanındadır). Kapılar oda kenarındadır, yalnızca kollara açılır.
+    /// </para>
     /// </summary>
     public sealed class ShaftSpec
     {
@@ -19,10 +24,20 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         public ulong Id { get; }
 
-        /// <summary>Köşe yarıçapı (iç çapın yarısı).</summary>
+        public ShaftForm Form { get; }
+
+        /// <summary>Çokgende köşe yarıçapı (iç çapın yarısı); dikdörtgende kısa yarı kenar.</summary>
         public int Radius { get; }
 
+        /// <summary>Oda kenarı sayısı (dikdörtgende 4).</summary>
         public int Sides { get; }
+
+        /// <summary>Dikdörtgende iç yarı ölçüler (X ve Z boyunca); çokgende Radius.</summary>
+        public int HalfWidth { get; }
+        public int HalfDepth { get; }
+
+        /// <summary>Bir turdaki yol kenarı sayısı: çokgende kenar sayısı, dikdörtgende 8.</summary>
+        public int PathEdgeCount => Form == ShaftForm.Polygon ? Sides : 8;
         public int WallCentimeters { get; }
         public int FloorY { get; }
 
@@ -94,9 +109,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
             }
 
             Id = id;
+            Form = ShaftForm.Polygon;
             SectionHeight = sectionHeight;
             Radius = radius;
             Sides = sides;
+            HalfWidth = radius;
+            HalfDepth = radius;
             WallCentimeters = wallCentimeters;
             FloorY = floorY;
             TopY = topY;
@@ -110,6 +128,60 @@ namespace ProjectProceduralPlaytime.Core.Structures
             TurnsCounterClockwise = turnsCounterClockwise;
             HasCeiling = hasCeiling;
         }
+
+        // Dikdörtgen şaft: önce çokgen gibi kurulur (doğrulama), sonra biçim ve ölçüler yazılır.
+        private ShaftSpec(ShaftSpec polygon, int halfWidth, int halfDepth)
+        {
+            Id = polygon.Id;
+            Form = ShaftForm.Rectangle;
+            SectionHeight = polygon.SectionHeight;
+            Radius = Math.Min(halfWidth, halfDepth);
+            Sides = 4;
+            HalfWidth = halfWidth;
+            HalfDepth = halfDepth;
+            WallCentimeters = polygon.WallCentimeters;
+            FloorY = polygon.FloorY;
+            TopY = polygon.TopY;
+            TopLandingY = polygon.TopLandingY;
+            LevelRise = polygon.LevelRise;
+            RampWidth = polygon.RampWidth;
+            RampThicknessCentimeters = polygon.RampThicknessCentimeters;
+            RailHeightCentimeters = polygon.RailHeightCentimeters;
+            RailThicknessCentimeters = polygon.RailThicknessCentimeters;
+            StartEdge = polygon.StartEdge;
+            TurnsCounterClockwise = polygon.TurnsCounterClockwise;
+            HasCeiling = polygon.HasCeiling;
+        }
+
+        /// <summary>
+        /// Kare/dikdörtgen şaft. halfWidth X, halfDepth Z boyuncadır; startEdge bir oda kenarıdır (0 güney,
+        /// 1 doğu, 2 kuzey, 3 batı). Kolun eğimli boyu (kısa iç kenar - iki köşe sahanlığı) en az 2 m olmalı.
+        /// </summary>
+        public static ShaftSpec CreateRectangle(
+            ulong id, int halfWidth, int halfDepth, int wallCentimeters, int floorY, int topY, int topLandingY,
+            int startEdge, bool hasCeiling = false, int sectionHeight = 0, int rampWidth = 64, bool turnsCounterClockwise = true)
+        {
+            if (startEdge < 0 || startEdge > 3) throw new ArgumentOutOfRangeException(nameof(startEdge), startEdge, "0-3 olmalı.");
+            if (2 * Math.Min(halfWidth, halfDepth) - 2 * rampWidth < 32)
+            {
+                throw new ArgumentOutOfRangeException(nameof(halfWidth), halfWidth, "Rampa kolu en az 2 m olmalı.");
+            }
+
+            var polygon = new ShaftSpec(id, Math.Min(halfWidth, halfDepth), StructureUnits.MinSides, wallCentimeters, floorY, topY,
+                topLandingY, rampWidth: rampWidth, startEdge: startEdge, turnsCounterClockwise: turnsCounterClockwise,
+                hasCeiling: hasCeiling, sectionHeight: sectionHeight);
+            return new ShaftSpec(polygon, halfWidth, halfDepth);
+        }
+
+        /// <summary>Kapının (oda kenarı) yanındaki yol kenarı.</summary>
+        public int PathEdgeOfRoomEdge(int roomEdge) => Form == ShaftForm.Polygon ? roomEdge : 2 * roomEdge + 1;
+
+        /// <summary>Yol kenarının yanındaki oda kenarı; dikdörtgenin köşe sahanlığında -1.</summary>
+        public int RoomEdgeOfPathEdge(int pathEdge) =>
+            Form == ShaftForm.Polygon ? pathEdge : pathEdge % 2 == 1 ? (pathEdge - 1) / 2 : -1;
+
+        /// <summary>Yol kenarı hep düz mü (dikdörtgenin köşe sahanlığı)?</summary>
+        public bool IsCornerPathEdge(int pathEdge) => Form == ShaftForm.Rectangle && pathEdge % 2 == 0;
 
         /// <summary>Bu yükseklikteki kapının bölümü (0 en üstteki); SectionHeight 0 ise 0.</summary>
         public int SectionOf(int y) => SectionHeight > 0 ? SectionOf(y, TopY, FloorY, SectionHeight) : 0;
@@ -142,14 +214,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private static int LastBand(int topY, int floorY, int sectionHeight) =>
             Math.Max(FirstBand(topY, sectionHeight), BandOf(floorY + PrismRoom.MinHeight, sectionHeight));
 
-        /// <summary>İnerken bir sonraki kenar.</summary>
-        public int NextEdge(int edge) => (edge + (TurnsCounterClockwise ? 1 : Sides - 1)) % Sides;
+        /// <summary>İnerken bir sonraki yol kenarı.</summary>
+        public int NextEdge(int edge) => (edge + (TurnsCounterClockwise ? 1 : PathEdgeCount - 1)) % PathEdgeCount;
 
-        /// <summary>İniş yönünde from kenarından to kenarına kaç adım (aynı kenarsa 0).</summary>
+        /// <summary>İniş yönünde from yol kenarından to yol kenarına kaç adım (aynı kenarsa 0).</summary>
         public int StepsBetween(int from, int to)
         {
             int forward = TurnsCounterClockwise ? to - from : from - to;
-            return ((forward % Sides) + Sides) % Sides;
+            return ((forward % PathEdgeCount) + PathEdgeCount) % PathEdgeCount;
         }
 
         /// <summary>
@@ -158,6 +230,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// </summary>
         public int SlopedEdgesFor(int rise)
         {
+            if (Form == ShaftForm.Rectangle)
+            {
+                // Kolun eğimli boyu: kısa iç kenar eksi iki köşe sahanlığı.
+                long arm = 2L * Math.Min(HalfWidth, HalfDepth) - 2L * RampWidth;
+                long armRun = arm * MaxSlopeQ16;
+                return (int)((((long)rise << 16) + armRun - 1) / armRun);
+            }
+
             // İç köşelerin yarıçapı genişlik / cos(pi/N) kadar kısadır.
             long cos = StructureUnits.CosQ16(Sides);
             int innerRadius = Radius - (int)((((long)RampWidth << 16) + cos - 1) / cos);

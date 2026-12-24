@@ -235,14 +235,21 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var plan = new List<RampSegment>();
             double planMs = 0.0;
             int plans = 0;
-            foreach (ShaftVariant variant in new[] { ShaftVariant.Spiral64, ShaftVariant.Spiral128, ShaftVariant.Spiral256 })
+            int floor = -Settings.MaxWorldDepthMeters * 16;
+            foreach (ShaftShape shape in new[]
+                     {
+                         ShaftShape.Polygon(1UL, ShaftSize.Medium, 512, 16, floor, 56, false),
+                         ShaftShape.Polygon(1UL, ShaftSize.Giant, 1024, 32, floor, 56, false),
+                         ShaftShape.Polygon(1UL, ShaftSize.Giant, 2048, 64, floor, 56, false),
+                         ShaftShape.Rectangle(1UL, ShaftSize.Giant, 2048, 2048, floor, 56, false),
+                     })
             {
-                var shape = new ShaftShape(1UL, variant, -Settings.MaxWorldDepthMeters * 16, 56, false);
+                // Dikdörtgende köşegen yön yoktur: beşinci kapı yine doğuda, en dipte.
                 var portals = new[]
                 {
                     new RampPortal(shape.DoorEdge(0), -112), new RampPortal(shape.DoorEdge(2), -560),
                     new RampPortal(shape.DoorEdge(4), -1792), new RampPortal(shape.DoorEdge(6), -3360),
-                    new RampPortal(shape.DoorEdge(1), shape.MinPortalY / 56 * 56),
+                    new RampPortal(shape.DoorEdge(shape.HasDirection(1) ? 1 : 0), shape.MinPortalY / 56 * 56),
                 };
                 ShaftSpec spec = shape.ToSpec(-112, shape.DoorEdge(0));
                 Assert.That(RampPlanner.TryPlan(spec, portals, plan, out string error), error);
@@ -250,7 +257,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 for (int i = 0; i < 100; i++) RampPlanner.TryPlan(spec, portals, plan, out _);
                 planMs += watch.Elapsed.TotalMilliseconds / 100.0;
                 plans++;
-                TestContext.WriteLine($"RampPlanner {variant} {Settings.MaxWorldDepthMeters} m, 5 kapı: {plan.Count} dilim, {watch.Elapsed.TotalMilliseconds / 100.0:F3} ms");
+                TestContext.WriteLine($"RampPlanner {shape.Form} {shape.DescribeSize()} {Settings.MaxWorldDepthMeters} m, 5 kapı: {plan.Count} dilim, {watch.Elapsed.TotalMilliseconds / 100.0:F3} ms");
             }
 
             TestContext.WriteLine(
@@ -304,11 +311,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             int seed = SiteTestKit.Seed;
             var map = new StringBuilder();
             map.Append("Ağaç haritası, seed ").Append(seed).Append(" ([-6,6]², kuzey üstte)\n");
-            map.Append("Hücre: ok = ebeveyn yönü (@ kök), harf = şaft çapı (a Ø64, b Ø128, c Ø256), sayı = tier\n");
+            map.Append("Hücre: ok = ebeveyn yönü (@ kök), harf = şaft (G dev çokgen, R dev dikdörtgen, m orta çokgen, r orta dikdörtgen), sayı = tier\n");
             map.Append("Bağlar: - | ağaç, = : ek bağlantı\n\n");
             int sites = 0, chambers = 0, deep = 0, extra = 0, cells = 0;
             var lengths = new List<double>();
-            var variants = new int[3];
+            var kinds = new int[4];
             double depth = 0.0;
             for (int z = Range; z >= -Range; z--)
             {
@@ -323,11 +330,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     chambers += site.Chambers.Count;
                     foreach (ChamberChain chain in site.Chambers) if (chain.HasSecond) deep++;
                     foreach (StructureCell trunk in site.Trunks) lengths.Add(2 * trunk.Rooms[0].HalfWidthMeters);
-                    variants[(int)site.Shape.Variant]++;
+                    int kind = (int)site.Shape.Size * 2 + (int)site.Shape.Form;
+                    kinds[kind]++;
                     depth += site.Shape.DepthMeters;
 
                     char arrow = !site.HasParent ? '@' : "><^v"[ArrowIndex(site.ParentDirection)];
-                    row.Append(arrow).Append("abc"[(int)site.Shape.Variant]).Append(site.Tier.ToString().PadLeft(2));
+                    row.Append(arrow).Append("GRmr"[kind]).Append(site.Tier.ToString().PadLeft(2));
                     row.Append(x < Range ? LinkChar(site, SiteDirection.East, '-', '=') : ' ');
                     below.Append(LinkChar(site, SiteDirection.South, " | ", " : ")).Append("  ");
                     foreach (SiteLink link in site.Links) if (link.IsOwned && !link.IsTree) extra++;
@@ -342,12 +350,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             foreach (double l in lengths) sum += l;
             map.Append('\n');
             map.Append($"Site {sites}, hücre {cells} (site başına {cells / (double)sites:F1})\n");
-            map.Append($"Şaft: Ø64 {variants[0]}, Ø128 {variants[1]}, Ø256 {variants[2]}; ortalama derinlik {depth / sites:F0} m\n");
+            map.Append($"Şaft: dev çokgen (G) {kinds[0]}, dev dikdörtgen (R) {kinds[1]}, orta çokgen (m) {kinds[2]}, orta dikdörtgen (r) {kinds[3]}; ortalama derinlik {depth / sites:F0} m\n");
             map.Append($"Oda kolu: site başına {chambers / (double)sites:F2}, iki odalı {deep} (%{100.0 * deep / Math.Max(1, chambers):F0})\n");
             map.Append($"Trunk: {lengths.Count} (ek bağlantı {extra}), iç uzunluk en kısa {lengths[0]:F1} m, " +
                        $"ortalama {sum / lengths.Count:F1} m, en uzun {lengths[lengths.Count - 1]:F1} m\n");
             TestContext.WriteLine(map.ToString());
-            Assert.That(map.ToString(), Does.Contain("@c 0"));
+            Assert.That(map.ToString(), Does.Contain("@G 0"));
         }
 
         private static int ArrowIndex(SiteDirection direction) =>

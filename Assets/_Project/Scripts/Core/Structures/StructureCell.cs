@@ -34,6 +34,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Ek katıların dikey araması (Solids sırasıyla; rampa dilimleri ve korkuluklar ikişer parça).</summary>
         public VerticalRuns SolidRuns { get; }
 
+        /// <summary>İstendikçe üretilen iç dolgu (şaft içi); yoksa null. Bounds'u büyütmez: hep hücrenin içindedir.</summary>
+        public ICellInterior Interior { get; }
+
         /// <param name="links">Bu hücreye dokunmayan bağlantılar yok sayılır.</param>
         public StructureCell(
             ulong id, CellKind kind, PrismRoom room, ConvexSolid[] solids = null, PortalLink[] links = null)
@@ -46,12 +49,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// ancak ayrı bölümlerde olabilir). Portal numarası odaIndeksi × 64 + kenardır.
         /// </summary>
         public StructureCell(
-            ulong id, CellKind kind, PrismRoom[] rooms, ConvexSolid[] solids = null, PortalLink[] links = null)
+            ulong id, CellKind kind, PrismRoom[] rooms, ConvexSolid[] solids = null, PortalLink[] links = null,
+            ICellInterior interior = null)
         {
             if (rooms == null || rooms.Length == 0) throw new ArgumentException("En az bir oda gerekir.", nameof(rooms));
 
             Id = id;
             Kind = kind;
+            Interior = interior;
             this.rooms = (PrismRoom[])rooms.Clone();
             this.solids = solids ?? NoSolids;
             footprints = new RoomFootprint[rooms.Length];

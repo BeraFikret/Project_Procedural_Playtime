@@ -201,13 +201,16 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         /// </summary>
         protected static List<Vector3> RampPath(Shaft shaft, int fromLanding, int toLanding)
         {
+            ShaftSpec spec = shaft.Spec;
+            Assert.IsTrue(spec.TurnsCounterClockwise, "yol saat yönü tersine dönen rampalar için");
             var footprint = new RoomFootprint();
-            footprint.Compute(shaft.Room);
+            footprint.Compute(Shaft.BareRoom(spec, shaft.Room.CenterXMeters, shaft.Room.CenterZMeters));
             var path = new List<Vector3> { ToVector(shaft.GetLandingCenter(fromLanding)) };
             int landings = 0;
             bool started = false;
-            foreach (RampSegment segment in shaft.Segments)
+            for (int i = 0; i < shaft.Segments.Count; i++)
             {
+                RampSegment segment = shaft.Segments[i];
                 if (segment.IsLanding)
                 {
                     if (landings == toLanding) break;
@@ -216,9 +219,20 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
                 if (!started) continue;
 
-                Vector3 corner = ToVector(footprint.InsetCorner(footprint.Next(segment.Edge), 2.0));
-                corner.y = (float)segment.EndY;
-                path.Add(corner);
+                // Çokgende dilimin sonu duvardan 2 m içerideki köşe; dikdörtgenin köşe sahanlığında iki duvardan 2 m.
+                Vector3 point;
+                if (spec.IsCornerPathEdge(segment.Edge))
+                {
+                    point = ToVector(footprint.InsetCorner(spec.RoomEdgeOfPathEdge(spec.NextEdge(segment.Edge)), 2.0));
+                }
+                else
+                {
+                    shaft.GetSegmentLine(i, 2.0, out _, out Vec3 end);
+                    point = ToVector(end);
+                }
+
+                point.y = (float)segment.EndY;
+                path.Add(point);
             }
 
             path.Add(ToVector(shaft.GetLandingCenter(toLanding)));

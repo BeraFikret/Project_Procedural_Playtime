@@ -127,9 +127,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 yield return null;
             }
 
-            // Son şaft kökünkinden başka çaptadır.
+            // Son şaft kökünkinden başka biçim ya da ölçüdedir.
             Site other = streamer.Source.GetSite(Seed, SiteMath.SiteOf(WorldSettings.Default, TourStops[SiteTour.OtherShaftTop].X, TourStops[SiteTour.OtherShaftTop].Z));
-            Assert.AreNotEqual(RootSite.Shape.Variant, other.Shape.Variant);
+            Assert.AreNotEqual(SiteTour.ShapeKey(RootSite.Shape), SiteTour.ShapeKey(other.Shape));
             Assert.AreSame(TestComplex.Spawn, streamer.TargetCell);
         }
 
