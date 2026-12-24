@@ -216,7 +216,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator CokAsagiDusen_SpawnaDoner()
         {
             CreateStreamer(true);
-            var deep = new Vector3(500f, -401f, 300f);
+            // Eşiğin 1 m altı (M5: -460, haritanın dibi -360'tan 100 m aşağıda).
+            var deep = new Vector3(500f, (float)WorldSettings.Default.FallResetY - 1f, 300f);
             targetObject.transform.position = deep;
             body.position = deep;
             body.linearVelocity = new Vector3(3f, -80f, 0f);

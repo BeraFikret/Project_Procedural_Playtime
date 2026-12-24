@@ -17,7 +17,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             Assert.That(Settings.GeneratorMode, Is.EqualTo(GeneratorMode.Structures));
             Assert.That(Settings.ChunkHeightMeters, Is.EqualTo(32.0));
-            Assert.That(Settings.FallResetY, Is.EqualTo(-400.0));
+            // M5 kararı: en derin taban -360 m (MaxWorldDepthMeters), düşme sınırı onun 100 m altı.
+            Assert.That(Settings.FallResetY, Is.EqualTo(-460.0));
+            Assert.That(Settings.MaxWorldDepthMeters, Is.EqualTo(360));
+            Assert.That(Settings.SiteCellSizeMeters, Is.EqualTo(640));
+            Assert.That(Settings.ExtraLinkProbability, Is.EqualTo(0.15));
+            Assert.That(Settings.SiteCacheCapacity, Is.EqualTo(64));
+            Assert.That(() => new WorldSettings(maxWorldDepthMeters: 400), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(extraLinkProbability: 1.5), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(chunkHeightMeters: 0.0), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(fallResetY: double.NaN), Throws.InstanceOf<ArgumentOutOfRangeException>());
         }

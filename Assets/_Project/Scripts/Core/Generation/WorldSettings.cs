@@ -15,9 +15,21 @@ namespace ProjectProceduralPlaytime.Core.Generation
         public double ChunkHeightMeters { get; }
 
         /// <summary>
-        /// Oyuncu bu yüksekliğin altına düşerse spawn'a döner. GEÇİCİ: düşme kuralı tasarlanınca değişecek.
+        /// Oyuncu bu yüksekliğin altına düşerse spawn'a döner: en derin taban (-360) + 100 m.
         /// </summary>
         public double FallResetY { get; }
+
+        /// <summary>Yapı hattında site ızgarasının hücre boyu (metre). Her site hücresinin ortasında bir şaft vardır.</summary>
+        public int SiteCellSizeMeters { get; }
+
+        /// <summary>Ağaç kenarı olmayan iki komşu site arasında ek (döngü yapan) trunk olma olasılığı, [0, 1].</summary>
+        public double ExtraLinkProbability { get; }
+
+        /// <summary>Site önbelleğinin (LRU) kapasitesi.</summary>
+        public int SiteCacheCapacity { get; }
+
+        /// <summary>Haritanın toplam derinliği (metre): hiçbir yapının tabanı y = -MaxWorldDepthMeters'ın altına inmez.</summary>
+        public int MaxWorldDepthMeters { get; }
 
         /// <summary>Bir hücrenin kenar uzunluğu (metre).</summary>
         public double CellSizeMeters { get; }
@@ -92,8 +104,35 @@ namespace ProjectProceduralPlaytime.Core.Generation
             int maxVolumeSizeCells = 5,
             GeneratorMode generatorMode = GeneratorMode.Structures,
             double chunkHeightMeters = 32.0,
-            double fallResetY = -400.0)
+            double fallResetY = -460.0,
+            int siteCellSizeMeters = 640,
+            double extraLinkProbability = 0.15,
+            int siteCacheCapacity = 64,
+            int maxWorldDepthMeters = 360)
         {
+            // Site 2 şaft çapından (256 m) ve iki koridordan geniş olmalı.
+            if (siteCellSizeMeters < 320)
+            {
+                throw new ArgumentOutOfRangeException(nameof(siteCellSizeMeters), siteCellSizeMeters, "En az 320 m olmalı.");
+            }
+
+            if (!(extraLinkProbability >= 0.0 && extraLinkProbability <= 1.0))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(extraLinkProbability), extraLinkProbability, "0 ile 1 arasında olmalı.");
+            }
+
+            if (siteCacheCapacity < 1)
+            {
+                throw new ArgumentOutOfRangeException(nameof(siteCacheCapacity), siteCacheCapacity, "En az 1 olmalı.");
+            }
+
+            // Şaft en az 60 m derindir; şaft yüksekliği en çok 364 m'dir (PrismRoom.MaxShaftHeight).
+            if (maxWorldDepthMeters < 60 || maxWorldDepthMeters > 360)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maxWorldDepthMeters), maxWorldDepthMeters, "60 ile 360 arasında olmalı.");
+            }
+
             ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
 
             if (chunkSizeInCells <= 0)
@@ -160,6 +199,10 @@ namespace ProjectProceduralPlaytime.Core.Generation
             GeneratorMode = generatorMode;
             ChunkHeightMeters = chunkHeightMeters;
             FallResetY = fallResetY;
+            SiteCellSizeMeters = siteCellSizeMeters;
+            ExtraLinkProbability = extraLinkProbability;
+            SiteCacheCapacity = siteCacheCapacity;
+            MaxWorldDepthMeters = maxWorldDepthMeters;
             CellSizeMeters = cellSizeMeters;
             ChunkSizeInCells = chunkSizeInCells;
             WallProbability = wallProbability;

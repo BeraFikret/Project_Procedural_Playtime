@@ -24,5 +24,14 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         VolumeClearHeight = 12,
         PlaceholderRoomCount = 13,
         PlaceholderRoom = 14,
+
+        // M5 site sistemi. Girdi: site hücresi (x, z) ya da kenarın sahibi olan (batı/güney) site.
+        SiteParent = 15,
+        SiteLinkEast = 16,
+        SiteLinkNorth = 17,
+        SiteShaft = 18,
+        TrunkEast = 19,
+        TrunkNorth = 20,
+        SiteChambers = 21,
     }
 }
