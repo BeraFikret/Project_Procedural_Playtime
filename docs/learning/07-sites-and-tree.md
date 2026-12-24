@@ -64,7 +64,32 @@ Yani her kenar yönü için iki şeklin o yöndeki "gölgesine" bakarız. Gölge
 
 ## 6. Önbellek: aynı siteyi neden tekrar tekrar üretmiyoruz?
 
-Bir site üretmek yaklaşık 1-2 ms sürer. Oyuncu yürürken aynı siteye her karede birçok kez sorulur (hangi hücredeyim, ne görünüyor, kapının arkasında ne var). **SiteCache** son kullanılan 64 siteyi tutar (LRU: en uzun süredir kullanılmayanı atar). Önbellek yalnızca hızdır: kapatınca sonuç **birebir aynıdır**. Bunu bir test denetliyor.
+Bir site üretmek, şaft ne kadar derinse o kadar uzun sürer: 300 m'lik bir şaft birkaç ms, 3000 m'lik bir şaft Unity'de ~18 ms. Oyuncu yürürken aynı siteye her karede birçok kez sorulur (hangi hücredeyim, ne görünüyor, kapının arkasında ne var). **SiteCache** son kullanılan 64 siteyi tutar (LRU: en uzun süredir kullanılmayanı atar). Önbellek yalnızca hızdır: kapatınca sonuç **birebir aynıdır**. Bunu bir test denetliyor.
+
+## 6b. Kilometrelerce derinlik
+
+Harita artık **3000 m** derin (`WorldSettings.MaxWorldDepthMeters`). Kök şaft 900 m, diğerleri 300-3000 m. Bu kadar uzun bir şaftı akıcı tutmak için üç fikir var:
+
+- **Sabit bölümler.** Bir odanın her kenarına tek kapı konabilir. 3000 m'lik bir şaftta aynı kenara çok kapı düşer, o yüzden şaftı **84 m'lik** üst üste dilimlere (bölümlere) bölüyoruz. Bölüm sınırları dünyada sabittir: y = -0.5, -84.5, -168.5, ... Böylece komşu site, bizim şaftımızı hiç üretmeden "trunk kapısı hangi bölümde?" sorusunu cevaplayabilir. Kapının numarası `bölüm × 64 + kenar`.
+- **Y indeksi.** Rampa binlerce dilimden oluşur. Oyuncunun bulunduğu 32 m'lik chunk için hepsine tek tek bakmak yavaş olurdu. Dilimler aşağı doğru sıralı olduğu için **ikili arama** (binary search) ile o yüksekliğe değen dilimleri hemen buluyoruz (`VerticalRuns`). Şaft 300 m de olsa 3000 m de olsa sorgu aynı hızdadır.
+- **Arka planda üretim.** Derin bir site 2 ms'den uzun sürer: bir karede yapılırsa oyun takılır. Bu yüzden komşu siteleri başka bir iş parçacığında (`Task.Run`) önceden üretiyoruz. Üretim saf fonksiyon olduğu için hangi iş parçacığında yapılırsa yapılsın sonuç birebir aynıdır.
+
+Oda sayısı da derinlikle büyür: ortalama **her ~80 m'de bir** kol kapısı (`ChamberDoorSpacingMeters`).
+
+## 6c. Noclip: dünyayı uçarak gezmek
+
+F5 ışınlanması kaldırıldı; yerine **noclip** geldi (yalnızca Editor ve Development build'de):
+
+| Tuş | Ne yapar |
+|---|---|
+| V | Noclip aç/kapa |
+| WASD | Bakış yönünde uç |
+| Space | Yukarı |
+| Ctrl / Shift | Yavaş / hızlı |
+| Fare tekerleği | Temel hız (5-300 m/sn, F3 ekranında) |
+| B | Portal süzgeci: kapalıyken çevredeki bütün hücreler görünür |
+
+Noclip açıkken çarpışma, yerçekimi ve düşme güvenliği kapalıdır. `CharacterMovement` kodu **değişmedi**: `NoclipController` onu sadece geçici olarak kapatıyor (`enabled = false`), noclip kapanınca geri açıyor. Bu, başkasının yazdığı bir bileşene dokunmadan davranışı değiştirmenin yaygın bir yoludur.
 
 ## 7. Dosya haritası
 
@@ -77,16 +102,21 @@ Bir site üretmek yaklaşık 1-2 ms sürer. Oyuncu yürürken aynı siteye her k
 | `Core/Sites/ChamberShapes.cs`, `ReservedShape.cs`, `IntTrig.cs` | Oda biçimi; çakışıyor mu? |
 | `Core/Sites/SiteGenerator.cs` | Bir sitenin bütün hücreleri |
 | `Core/Sites/SiteCache.cs`, `SiteStructureSource.cs` | Bu bölgede hangi hücreler var? |
-| `Core/Sites/SiteTour.cs` | F5 durakları |
+| `Core/Structures/VerticalRuns.cs` | Bu yüksekliğe hangi rampa dilimleri değiyor? |
+| `World/NoclipController.cs` | Noclip (V, B, tekerlek) |
+| `Tests/PlayMode/SiteTour.cs` | Testlerin uğrak noktaları (eski F5 durakları) |
 | `Core/Structures/RampPlanner.cs` | Rampa kapılara nasıl uğrar? |
 | `Core/Structures/TestComplex.cs` | Spawn kompleksi (kök sitenin sabit içeriği) |
 | `World/StreamingDebugHud.cs` | F3 ekranındaki site, tier ve şaft bilgisi |
 
 ## 8. Kendin dene
 
-1. F3'ü aç ve spawn'dan F5 ile gez. Her durakta "Site", "Tier" ve "Ebeveyn" nasıl değişiyor? Komşu sitede ebeveyn neden hep köke doğru?
+1. F3'ü aç, V ile noclip'e geç ve komşu sitelere uç. Her sitede "Site", "Tier" ve "Ebeveyn" nasıl değişiyor? Komşu sitede ebeveyn neden hep köke doğru?
 2. Kâğıda (2, 1) sitesinden köke giden iki olası yolu çiz. İkisi de kaç adım? Neden hiçbiri 3'ten uzun olamaz?
 3. Bir şaftın doğu ve kuzey trunk'ları aynı yüksekliğe düşebilir mi? `SiteTrunks.ClassOf`'a bakıp cevapla.
 4. `WorldSettings.ExtraLinkProbability` 0 olsaydı haritada kaç döngü olurdu? 1 olsaydı?
 5. Bir tur 64 kenarlı Ø256 şaftta 20 m aşağıdaki bir sonraki kenara kapı istenirse ne olur? (İpucu: `RampPlanner` eğimi 20°'nin altında tutmak için ne ekler?)
 6. EditMode testlerini çalıştır ve `Diagnostics_TreeMap_AndStatistics` çıktısındaki haritada kendi yaptığın bir ebeveyn zincirini oklarla takip et.
+7. Noclip'te bir şafttan aşağı 300 m/sn ile in (tekerleği yukarı çevir). F3'teki GameObject sayısı inerken büyüyor mu? Neden büyümemesi gerekir?
+8. y = -1000 m'deki bir kapı kaçıncı bölümdedir? (İpucu: bant sınırları -0.5 - 84·j.)
+9. B'ye bas: hangi hücreler birden göründü? Normalde onları neden çizmiyoruz?

@@ -74,6 +74,8 @@
 - Boşluğa açılan kapıdan bakınca çevredeki odalar **görünmez**, yalnızca gri vardır. Bu bilerek böyledir (bkz. 9, "Hücre ve görünürlük").
 - Hacimlerin üst kat kenarları açık kalabilir: oyuncu balkondan düşebilir ve rampalar kapalıyken **geri çıkamaz**.
 - Başlangıç noktasından çok uzaklaşınca **float hassasiyeti** nedeniyle titreme olur. Çözüm (**origin shifting**) v1.0 sonrasına bırakıldı.
+- **Derin siteler ağırdır:** 3000 m'lik bir site Mono'da ~18-63 ms'de üretilir ve ~2.4 MB tutar (64'lük önbellek ~150 MB). Üretim arka plandadır, ama oyun başlarken ilk kare ~70-150 ms sürer ve büyük site ayırmaları (GC) ara sıra birkaç ms'lik kare takılması yapabilir. Çözüm adayları: rampa ve korkuluk katılarını sıkıştırmak, önbelleği küçültmek.
+- **Noclip'te uzağa ışınlanma yok:** F5 kaldırıldı; uzak bir yere noclip ile uçulur (en çok 300 m/sn, Shift ile 1200 m/sn). 1200 m/sn'de önceden üretim yetişmeyebilir; o zaman site ana iş parçacığında üretilir (kısa takılma).
 
 ## 9. Kesinleşen kararlar
 
@@ -222,7 +224,7 @@
 - Duvarlar da gölge düşürür (odaların çevresi boş olduğu için güneş yandan da gelir).
 
 *Düşme güvenliği (geçici)*
-- Oyuncu y < -460 m'ye (`WorldSettings.FallResetY`) düşerse spawn odasına döner: haritanın dibi (-360 m, bkz. bölüm 12) + 100 m. Bu bir yer tutucudur.
+- Oyuncu y < -(MaxWorldDepth + 100) = **-3100 m**'ye (`WorldSettings.FallResetY`, `MaxWorldDepthMeters`'tan hesaplanır) düşerse spawn odasına döner: haritanın dibinin (-3000 m, bkz. bölüm 12) 100 m altı. Bu bir yer tutucudur. Noclip açıkken kapalıdır.
 
 *Sahne*
 - `WorldMode` objesindeki `WorldModeSelector`, Play'de iki kök objeden birini açar: `StructureWorld` ya da `WorldStreamer` (Legacy). İkisi de sahnede **kapalı** kaydedilir. Seçicinin başlangıç değeri `WorldSettings.GeneratorMode`'dan gelir, Inspector'dan değiştirilir.
@@ -286,12 +288,15 @@
 - Seed'den bağımsızdır. **Spawn odası** orijindedir: yarıçap 10 m, yükseklik 4 m, zemin y = 0. **16 kenarlıdır**, çünkü 24 kenarda bir kenar 2.6 m olur ve kapıya (2.8 m) yetmez. Köşeleri yarım adım kaydırılmıştır (`HalfStep`), böylece kapılı kenarlar tam +X, +Z ve -Z yönüne bakar.
 - Koridor 60 × 4 × 3 m, kök şaftın y = 0 platformuna açılır. Yan odalar 6 × 6 × 3 m. Gözlem odasının yalnızca penceresi vardır, içine girilemez.
 - Kapı varsayılanları: koridorun iki ucu ve güney odası kapalı, kuzey odası açık.
-- Kök şaftın kendisi site üreticisinden gelir (iki bölüm, trunk ve kol kapılarıyla). `TestComplex` yalnızca yerini, ölçüsünü ve koridora bağlantısını tutar. Kök sitenin kolları spawn kutusuna giremez (bölüm 12).
+- Kök şaftın kendisi site üreticisinden gelir (900 m, 84 m'lik bölümler, trunk ve kol kapılarıyla). `TestComplex` yalnızca yerini, ölçüsünü ve koridora bağlantısını tutar. Kök sitenin kolları spawn kutusuna giremez (bölüm 12).
 - Ad tarihseldir ("test" kompleksi); içerik artık kalıcıdır. Yeniden adlandırma ayrı bir iş olarak bekliyor.
 
-**F5 turu** (`SiteTour`, yalnızca Editor ve Development build)
-- Sırayla: kök şaftın üst platformu → kökün ilk (doğu) trunk'ının ortası → o trunk'ın öbür ucundaki şaftın platformu → bir oda → köke en yakın, başka çaplı şaftın üst platformu (komşu şaft hariç) → spawn.
-- Duraklar seed'e bağlıdır, ilk F5'te hesaplanır (başlangıcı yavaşlatmasın).
+**Noclip** (`NoclipController`, `.World`; yalnızca Editor ve Development build) — M5'teki **F5 ışınlanmasının yerine** geçti
+- **V** aç/kapa. WASD bakış yönünde uçar, Space yukarı, Ctrl yavaş (×0.25), Shift hızlı (×4). Fare tekerleği temel hızı değiştirir: 5-300 m/sn, HUD'da (F3) görünür.
+- Açıkken: Rigidbody kinematik ve `detectCollisions = false` (çarpışma ve yerçekimi yok), düşme güvenliği kapalı, hedefin çevresi aynı karede kurulmaz. `CharacterMovement` **değiştirilmedi**: `[SerializeField] Behaviour` alanıyla geçici olarak kapatılır. `PlayerLook` açık kalır.
+- Noclip'te portal süzgeci atlanır: yükleme kutusundaki (yatay ±(3+1) chunk, dikey ±(5+1) chunk) bütün hücreler görünür. **B** bu modu aç/kapa yapar. Kapılar da aynı kutuyla sınırlıdır.
+- Kapanınca hız sıfırlanır; gövde, hareket bileşeni, düşme güvenliği ve normal görünürlük eski haline döner.
+- Eski F5 durakları (`SiteTour`) artık yalnızca PlayMode testlerinin yardımcısıdır (`Tests/PlayMode/SiteTour.cs`).
 
 **Açık maddeler**
 - **Hücre içinde hücre:** mağarada asılı laboratuvar gibi iç içe hücreler için görünürlük ve "hangi hücredeyim" kuralı henüz tanımlı değil (M7).
@@ -313,7 +318,7 @@
 - **Kaynak** (`SiteStructureSource : IStructureSource`): bölgeye değen siteleri **ve batı/güney komşularını** okur. Bir site yalnızca kendi hücresine yapı koyar; tek istisna, sahibi olduğu doğu ve kuzey trunk'larıdır (komşuya taşar). Bu yüzden "en büyük yapı" sınırı (`MaxStructureExtentMeters`) bu kaynakta gerekmez; 575 m'lik trunk da doğru bulunur. Sıra: Z, sonra X artan; site içinde `Site.Cells` sırası. Isınınca bellek ayırmaz.
 - **Ağaç:** kök dışındaki her site, köke yaklaştıran 4-komşularından birini ebeveyn seçer (iki aday varsa hash, tek aday varsa o). Karar yalnızca (seed, hücre)'ye bağlıdır. Her adım tier'ı 1 azalttığı için zincir tam tier adımda köke varır: **döngü olamaz** ve her site köke bağlıdır.
 - **Ek bağlantılar:** ağaç dışı her komşu çifti için hash(sıralı çift) < `ExtraLinkProbability` (0.15) ise ek trunk. Kenar kimliği **sahip** sitesidir (batı/güney uç), iki uçtan aynı karar çıkar. Ağaç kenarları hep vardır.
-- **Derinlik:** harita en çok **360 m** derindir (`MaxWorldDepthMeters`, kök şaftın 120 m'sinin 3 katı). Hiçbir yapının tabanı y = -360'ın altına inmez. Derinlik = y = 0'ın altındaki taban mesafesi.
+- **Derinlik:** harita en çok **3000 m** derindir (`MaxWorldDepthMeters`; M5'in 360 m kararının yerine geçti). Hiçbir yapının tabanı y = -3000'in altına inmez. Derinlik = y = 0'ın altındaki taban mesafesi. Kök şaft **900 m** (`RootShaftDepthMeters`), diğer şaftlar **300-3000 m** (`MinShaftDepthMeters`..`MaxWorldDepthMeters`). Testler bu sayıları `WorldSettings`'ten okur.
 
 **Şaft varyantları** (`ShaftShape`, `SiteShafts`)
 
@@ -324,16 +329,17 @@
 | Spiral256 | 256 m | 64 | 12.56 m | %30 |
 
 - Duvar 1.0 m, zemin var. Kenar sayısı 8'in katıdır, bu yüzden 8 yönün (0, 45, …, 315°) her birine tam bakan bir kenar vardır (`DoorEdge(d8) = d8 × N / 8`).
-- Derinlik 60-360 m. Tier arttıkça derine eğilim (`ZoneParams`): "iki seçimin büyüğü" olasılığı `min(80, 4 × tier)` %. Tier 3'ten sonra bazıları tam dibe (-360) iner: `min(30, 1.5 × (tier - 2))` %. Eğilim tier ~20'ye kadar sürer (ilk taslakta tier 8'de doyuyordu; testte görüldü, yavaşlatıldı).
+- Derinlik 300-3000 m. Tier arttıkça derine eğilim (`ZoneParams`): "iki seçimin büyüğü" olasılığı `min(80, 4 × tier)` %. Tier 3'ten sonra bazıları tam dibe (-3000) iner: `min(30, 1.5 × (tier - 2))` %. Eğilim tier ~20'ye kadar sürer.
 - Üst: kökte açık (+3.5). Diğerlerinde %50 açık (+3.5), %50 kapaklı (üst y = -14 … -28 m, 3.5 m adımlı, tavanlı).
-- `PrismRoom.MaxShaftHeight` = 364 m (üstü açık en derin şaft 363.5 m).
-- **Kök şaft M4b'deki gibidir:** Ø256, taban -120, üstü açık, aynı kimlik. Spawn odası, koridor, kuzey/güney/gözlem odaları kök sitenin sabit içeriğidir (`TestComplex.FixedCells`).
+- `PrismRoom.MaxShaftHeight` = 3004 m (üstü açık en derin şaft 3003.5 m).
+- **Kök şaft:** Ø256, taban **-900**, üstü açık, M4b'deki kimlik. Spawn odası, koridor, kuzey/güney/gözlem odaları kök sitenin sabit içeriğidir (`TestComplex.FixedCells`).
 
 **RampPlanner** (Core)
 - Girdi: kapı listesi (kenar, y). Çıktı: tek, monoton sarmal rampa. Her kapıda düz platform; aralarda eğim ≤ 20° (gerekirse tam turlar eklenir); bir tur alttaki dilimle arada ≥ 4 m net boşluk (+ 0.4 m rampa); 4 m geniş, 0.4 m kalın, iç kenarda 1.1 m korkuluk (M4b ölçüleri). Son kapıdan sonra M4b ritmi (14 m'de bir platform) zemine kadar sürer.
 - Kapılar y azalan, sonra kenar artan sırayla işlenir; istek sırası sonucu değiştirmez. Olanaksız istek açık bir hata metniyle reddedilir (`TryPlan`).
 - Tek kapılı istek M4b'nin sabit rampasıdır (birebir aynı dilimler, test edilir).
-- **Aynı kenarda iki kapı:** en az bir tur aralıkla ve boşluk tutuyorsa izinlidir. `PrismRoom` kenar başına tek kapı tuttuğu için şaft o noktada **bölümlere** ayrılır (üst bölümün zemini, alt bölümün tavanı yok; birbirine değerler). Kapı numarası `slot = bölüm × 64 + kenar`. Bugün yalnızca kök şaft bölümlüdür (spawn kapısı ve batı trunk'ı 32. kenarda).
+- **Sabit bölümler:** `PrismRoom` kenar başına tek kapı tuttuğu için site şaftları **84 m'lik sabit bantlara** bölünür (`ShaftShape.SectionHeight` = 1344 birim; bant sınırları y = -0.5 - 84·j m). Üst bölümün zemini, alt bölümün tavanı yok; birbirine değerler. Kapı numarası `slot = bölüm × 64 + kenar`; bölüm yalnızca şaftın biçiminden ve kapının y'sinden hesaplanır (`SiteGenerator.SlotOnShaft`), bu yüzden komşu site karşı şaftı üretmeden aynı numarayı bulur. Bir bölümde bir kenara tek kapı konur; kapı bant sınırına taşmaz. Kökte spawn kapısı (y = 0) bölüm 0'da, batı trunk'ı (≤ -14 m) daha alttaki bir bölümdedir; ikisi de 32. kenarda. 3000 m'lik şaft 36 bölümdür.
+- **Y indeksi:** hücrenin odaları ve katıları (rampa dilimleri, korkuluk) Y'ye göre azalan parçalara bölünür (`VerticalRuns`), her parçada ikili arama yapılır. Bir chunk sorgusu yalnızca o yüksekliğe değen bölüm ve dilimlere bakar (en çok 2 bölüm, 3 parça, fazladan aday yok); maliyet şaft boyuna bağlı değildir. Site içinde de hücreler alt kenara göre sıralıdır (`Site.AddTouching`); 96 m'den uzun hücreler (şaftlar) hep denenir. Test edilir.
 
 **Trunk**
 - Bir ağaç ya da ek kenarının iki şaftı arasında, merkezleri birleştiren eksende düz koridor hücresi (`CellKind.Trunk`): 4 m × 3 m, iki ucunda kapı, zemin ve tavan. İç uzunluk 382-575 m (iki şaftın çapına göre). Kesin uzunluk `PrismRoom.WithExactHalfWidth` ile verilir, kapılar iki şaftın dış yüzüne ±1e-3 m oturur.
@@ -343,7 +349,8 @@
 - Uzun trunk chunk'lara kırpılır (575 m → 10 dolu parça); alan korunur.
 
 **Oda kolları** (`ChamberChain`)
-- Şaftın boş 8-yönlerinden (trunk yönleri ve kökte batı hariç), hash ile 0-4 kol denenir (tier ≤ 2'de en az 1; çarpışırsa o da atlanabilir). Her kol: kapıdan dışa doğru düz koridor (4 × 3 m, 8-40 m) + uç oda. %50 olasılıkla odanın başka bir kenarından aynı yükseklikte ikinci koridor + oda (toplam derinlik ≤ 2).
+- **Kol sayısı derinlikle ölçeklenir:** şaftın kapı aralığı eşit **dilimlere** bölünür, dilim başına bir kol; dilim sayısı = aralık / `ChamberDoorSpacingMeters` (80 m; tier ≤ 2'de en az 1). Her dilimde en çok 3 deneme: rastgele y ve 8 yönden biri; çarpışan, aynı bölümde aynı kenara düşen ya da rampaya sığmayan deneme atlanır. Gerçekleşen ortalama: [-6, 6]², dört seed, **78.6 m'de bir** kol kapısı (derin şaftlarda 78.3, sığlarda 82.2 m); trunk'larla birlikte 71 m. Test edilir.
+- Her kol: kapıdan dışa doğru düz koridor (4 × 3 m, 8-40 m) + uç oda. %50 olasılıkla odanın başka bir kenarından aynı yükseklikte ikinci koridor + oda (toplam derinlik ≤ 2). Uzun sekizgende pah kenarının ortası normalden yana kayar; ikinci koridor o kaymayla (`ChamberExit.Tangent`) çıkar.
 - Oda biçimleri (M4a'dan): dikdörtgen %40, yuvarlak N-gen %30 (N ∈ 12, 18, 20, 24, 30: çıkış normalleri tam derece), sekizgen %30. Yükseklik 2.5-40 m, y = +3.5'u geçmez. Zemin = platform y'si.
 - Kol yüksekliği 3.5 m adımlı, şaftın her kapısından ≥ 7 m uzakta.
 - **Çarpışma:** tamsayı şekillerle (`ReservedShape`: kutu ve daire, site merkezine göre 1/16 m, Q16 trigonometri tablosu `IntTrig`) dışbükey SAT + Y aralığı, 1 m boşlukla. Şafta, trunk şeritlerine, kökte spawn kutusuna ve önceki kollara karşı sınanır; site karesinin 2 m içinde kalır. Çarpışan ya da rampaya sığmayan kol **atlanır**. Kararlar float trigonometrisine bağlı değildir; gerçek konumlar double'dır ve yalnızca kapıları hizalar.
@@ -356,24 +363,28 @@
 - Site merkezinde jitter ve kıvrımlı trunk: M6.
 - Mağara, asılı laboratuvar, maden, yüzey binası: M7. Kayıt (WorldState): M8.
 - Bölge estetiği (malzeme, ışık, ses): `ZoneParams` şimdilik yalnızca derinlik eğilimi ve kol sayısı tutar.
-- **Site üretimi akışı bekletebilir:** bir site ortalama ~1 ms'de, en kötü ~10 ms'de üretilir ve bütçeye girmez. Yeni bir site sırasına girerken bir karede kısa takılma olabilir. Çözüm adayı: komşu siteleri arka planda önceden üretmek.
+- **Site üretimi arka plandadır:** 3000 m'lik bir site Unity'de (Mono) ortalama ~18 ms, en kötü ~63 ms sürer (2 ms sınırını aşar). Hedefin sitesi değişince akış 5 × 5 komşuyu (`PrefetchRadius` 2) `Task.Run` ile önceden üretir; bitenler ana iş parçacığında, her karenin başında önbelleğe alınır (`CompletePrefetches`). Sonuç birebir aynıdır (saf fonksiyon; test edilir). Halkalar yakından uzağa sıraya girer. Bitmemiş bir site istenirse: iş başlamışsa beklenir (kalan süresi baştan üretmekten kısadır); kuyrukta, başka işlerin arkasındaysa beklenmez, ana iş parçacığı onu kendisi üretir ve arka plandaki sonuç atılır (`SitePrefetchJob`). Akış başlarken yükleme kutusunun siteleri paralel üretilip beklenir (`PrepareNow`). Uzağa ışınlanınca (test) ilk kare eksik siteleri yine eşzamanlı üretir.
+- **Bellek:** derin siteler ağırdır (site başına ~2.4 MB, 64'lük önbellek ~150 MB). Çoğu rampa dilimi ve korkuluk katısıdır. Sıkıştırma ya da daha küçük önbellek ayrı bir iş.
 - `TestComplex` adı tarihsel; yeniden adlandırılması bekliyor.
 
 **World tarafı (M5 aşama 2)**
 - `ChunkStreamer3D` kaynağı `SiteStructureSource`'tur. Hücre/portal görünürlüğü ve iki kademeli akış (M4b) aynen sürer; yalnızca hücrelerin geldiği yer değişti.
 - HUD (F3): site hücresi, tier, ebeveyn yönü, şaft çapı/derinliği/kapağı, bağlantı ve kol sayısı, hücre türü (trunk dahil).
-- F5 turu: bölüm 11.
+- Noclip (V, B, tekerlek) ve HUD'daki hızı: bölüm 11. F5 kaldırıldı.
 
-**Ölçümler** (seed 12345, batchmode, `-nographics`)
+**Ölçümler** (seed 12345, batchmode, `-nographics`; M5 → kilometrelik derinlik)
 
 | Yer | Dolu parça | GameObject | Collider | Mesh (çizilen/kurulu) | İlk kare ms |
 |---|---|---|---|---|---|
-| Spawn (M4b → M5) | 26 → 26 | 61 → 61 | 33 → 33 | 28/52 → 28/52 | ~1.1 → ~4.3-7 |
-| Kök şaft üstü (M4b → M5) | 110 → 119 | 231 → 261 | 113 → 157 | 111/163 → 146/200 | ~0.2 → ~3.5-6.7 |
-| Trunk ortası (478 m) | 14 | 93 | 31 | 28/28 | ~1.4 |
-| 360 m şaftın dibi | 77 | 227 | 116 | 105/117 | ~7-13 |
+| Spawn | 26 → 26 | 61 → 61 | 33 → 33 | 28/52 → 28/52 | ~4.3-7 → ~70-150 |
+| Kök şaft üstü | 119 → 128 | 261 → 275 | 157 → 140 | 146/200 → 132/194 | ~3.5-6.7 → ~2-40 |
+| Trunk ortası (478 m) | 14 → 14 | 93 → 93 | 31 → 31 | 28/28 → 28/28 | ~1.4 → ~1-100 |
+| En derin şaftın dibi (360 → 3000 m) | 77 → 72 | 227 → 211 | 116 → 107 | 105/117 → 103/107 | ~7-13 → ~190-250 |
 
-- Spawn'ın ilk karesi pahalılaştı: ilk sorgu kök siteyi ve batı/güney komşularını üretir (site başına ~1 ms). Tek seferliktir.
-- Uzun trunk boyunca dört gidiş-dönüş: en çok 16 trunk parçası (sınır 9 × 2 × 2), 218 GameObject; havuz ilk geçişten sonra yeni görünüm yaratmaz (98 yaratılan, 410 yeniden kullanılan).
-- RampPlanner, 360 m'lik şaftta 5 kapıyla: 0.002-0.004 ms (134-268 dilim).
-- Bellek: site başına ~245 KB, 64 sitelik önbellek ~15 MB.
+- "İlk kare" bir **ışınlanmanın** (yalnızca testlerde) ya da başlangıcın karesidir; hedef sitesi ve batı/güney komşuları o karede yoksa üretilir. Arka plandaki üretim aynı anda CPU'yu paylaştığı için değer gürültülüdür. Başlangıçta yükleme kutusunun siteleri paralel üretilir (`PrepareNow`): sıralı üretimde ~300 ms idi.
+- Yürüyüşte ve uçuşta site önceden hazırdır: 3000 m'lik şaftta 300 m/sn noclip inişinde en uzun Refresh 0.5-1.8 ms, en uzun kurma karesi 2.1 ms (bütçe 2 ms + bir adım), bütçeyi 0.5 ms'den çok aşan kare yok; en çok 424-426 GameObject, 277 mesh; ikinci inişte yeni görünüm yaratılmaz. 44 site arka planda, 2 site ana iş parçacığında üretildi.
+- 3000 m'lik şaftın dibinde (y -2996) en alt platform ve son üç katın rampası collider'lıdır (47 nokta, ±0.1 m).
+- Uzun trunk boyunca dört gidiş-dönüş: en çok 16 trunk parçası (sınır 9 × 2 × 2), 318 GameObject; havuz ilk geçişten sonra yeni görünüm yaratmaz.
+- Site üretimi (Unity, Mono, [-6, 6]²): ortalama 11.3 ms, en yavaş 63 ms (3000 m, Ø64); 3000 m'lik siteler ortalama 17.9 ms. .NET'te (Release) aynı siteler ~4× hızlı.
+- RampPlanner, 3000 m'lik şaftta 5 kapıyla: 0.010-0.012 ms (774-842 dilim).
+- Bellek: site başına ~2.4 MB (rampa dilimi ortalama 953), 64 sitelik önbellek ~150 MB.
