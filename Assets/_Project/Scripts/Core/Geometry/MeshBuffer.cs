@@ -87,6 +87,24 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             }
         }
 
+        /// <summary>source'un bütün köşelerini sona ekler; eklenenlerin ilk sırasını döndürür.</summary>
+        internal int AppendVertices(MeshBuffer source)
+        {
+            while (VertexCount + source.VertexCount > vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
+            Array.Copy(source.vertices, 0, vertices, VertexCount, source.VertexCount);
+            int first = VertexCount;
+            VertexCount += source.VertexCount;
+            return first;
+        }
+
+        /// <summary>source'un [start, start + count) indekslerini, köşe sırası first kadar kaydırarak ekler.</summary>
+        internal void AppendIndices(MeshBuffer source, int start, int count, int first)
+        {
+            while (IndexCount + count > indices.Length) Array.Resize(ref indices, indices.Length * 2);
+            for (int i = 0; i < count; i++) indices[IndexCount + i] = source.indices[start + i] + first;
+            IndexCount += count;
+        }
+
         private void AddVertex(Vec3 position, Vec3 normal, double u, double v)
         {
             vertices[VertexCount++] = new MeshVertex(

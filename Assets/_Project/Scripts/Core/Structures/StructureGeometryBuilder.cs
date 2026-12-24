@@ -64,6 +64,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             AddSolids(cell, false);
             for (int i = 0; i < interiorSolids.Count; i++) AddSolid(interiorSolids[i], false);
             interiorSolids.Clear();
+            output.ComposeSplit();
             output = null;
         }
 
