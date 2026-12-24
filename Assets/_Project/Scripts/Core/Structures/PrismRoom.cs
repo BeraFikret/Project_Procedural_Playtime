@@ -24,7 +24,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         public const int MinHeight = 40;    // 2.5 m
         public const int MaxHeight = 640;   // 40 m
-        public const int MaxShaftHeight = 4800; // 300 m
+        public const int MaxShaftHeight = 5824; // 364 m: 360 m derinlik + üstü açık şaftın 3.5 m'si
         public const int VerticalStep = 4;  // 0.25 m
 
         /// <summary>Merkezin ince kaydırması bu birimdedir (köşelerin oturduğu ızgara).</summary>
@@ -47,6 +47,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
         // Merkezin 1/16 m'den ince payı (1/65536 m). Yalnızca iki odayı tam hizalamak içindir, karara girmez.
         private readonly int fineX;
         private readonly int fineZ;
+
+        // Dikdörtgenin yarı uzunluğunun 1/16 m'den ince payı (1/65536 m). İki şaft arasındaki koridor
+        // iki ucunda da tam hizalansın diye; karara girmez.
+        private readonly int fineHalfWidth;
 
         public ulong Id { get; }
         public RoomShape Shape { get; }
@@ -88,6 +92,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public double CenterXMeters => StructureUnits.ToMeters(CenterX) + fineX / (double)FinePerMeter;
         public double CenterZMeters => StructureUnits.ToMeters(CenterZ) + fineZ / (double)FinePerMeter;
 
+        /// <summary>Yarı genişlik, ince payıyla (metre). Köşeler bununla hesaplanır.</summary>
+        public double HalfWidthMeters => StructureUnits.ToMeters(HalfWidth) + fineHalfWidth / (double)FinePerMeter;
+
         private PrismRoom(
             ulong id, RoomShape shape, int centerX, int centerZ, int halfWidth, int halfDepth, int chamfer,
             int sideCount, int yawDegrees, int floorY, int height, bool hasFloor, bool hasCeiling,
@@ -102,7 +109,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             if (height < MinHeight || height > maxHeight || height % VerticalStep != 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(height), height, "En az 2.5 m, en çok 40 m (şaftta 300 m), 0.25 m adımlı olmalı.");
+                throw new ArgumentOutOfRangeException(nameof(height), height, "En az 2.5 m, en çok 40 m (şaftta 364 m), 0.25 m adımlı olmalı.");
             }
 
             if (floorY % VerticalStep != 0)
@@ -130,6 +137,15 @@ namespace ProjectProceduralPlaytime.Core.Structures
             sills = null;
             fineX = 0;
             fineZ = 0;
+            fineHalfWidth = 0;
+        }
+
+        // Yarı uzunluğu ince ayarlanmış kopya.
+        private PrismRoom(in PrismRoom source, int halfWidth, int fineHalfWidth)
+        {
+            this = source;
+            HalfWidth = halfWidth;
+            this.fineHalfWidth = fineHalfWidth;
         }
 
         // Kenarları değişmiş kopya.
@@ -170,9 +186,13 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 yawDegrees, floorY, height, hasFloor, hasCeiling, StandardWallCentimeters, halfStep);
         }
 
-        /// <summary>Dev şaft: çok kenarlı, kalın duvarlı, zeminli, üstü açık boru. Kenarlar eksenlere hizalıdır.</summary>
+        /// <summary>
+        /// Dev şaft: çok kenarlı, kalın duvarlı boru; varsayılanı zeminli ve üstü açık. Kenarlar eksenlere
+        /// hizalıdır. Üst üste konan şaft bölümleri zeminsiz ya da tavansız olabilir.
+        /// </summary>
         public static PrismRoom CreateShaft(
-            ulong id, int centerX, int centerZ, int radius, int sides, int wallCentimeters, int floorY, int height)
+            ulong id, int centerX, int centerZ, int radius, int sides, int wallCentimeters, int floorY, int height,
+            bool hasFloor = true, bool hasCeiling = false)
         {
             if (sides < StructureUnits.MinSides || sides > StructureUnits.MaxSides)
             {
@@ -185,7 +205,23 @@ namespace ProjectProceduralPlaytime.Core.Structures
             }
 
             return new PrismRoom(id, RoomShape.Round, centerX, centerZ, radius, radius, 0, sides,
-                0, floorY, height, true, false, wallCentimeters, true, MaxShaftHeight);
+                0, floorY, height, hasFloor, hasCeiling, wallCentimeters, true, MaxShaftHeight);
+        }
+
+        /// <summary>
+        /// Dikdörtgenin yarı uzunluğu (X ekseni boyunca), en yakın 1/65536 m'ye oturtulmuş. Kenar kararları
+        /// aşağı yuvarlanmış tamsayı uzunlukla verilir; ince pay yalnızca köşeleri kaydırır.
+        /// </summary>
+        public PrismRoom WithExactHalfWidth(double meters)
+        {
+            if (Shape != RoomShape.Rectangle)
+            {
+                throw new InvalidOperationException("Yalnızca dikdörtgenin uzunluğu ince ayarlanır.");
+            }
+
+            Split(meters, out int units, out int fine);
+            if (units <= 0) throw new ArgumentOutOfRangeException(nameof(meters), meters, "Pozitif olmalı.");
+            return new PrismRoom(this, units, fine);
         }
 
         public static PrismRoom CreateOctagon(
@@ -292,7 +328,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 // Duvar x 1.5, yukarı yuvarlanmış: köşe gönyesi en çok x kök 2 uzar.
                 int margin = (WallCentimeters * StructureUnits.PerMeter * 3 / 2 + 99) / 100;
                 if (Shape == RoomShape.Round) return HalfWidth + margin;
-                return StructureUnits.SquareRoot((long)HalfWidth * HalfWidth + (long)HalfDepth * HalfDepth) + 1 + margin;
+                long halfWidth = HalfWidth + (fineHalfWidth > 0 ? 1 : 0);
+                return StructureUnits.SquareRoot(halfWidth * halfWidth + (long)HalfDepth * HalfDepth) + 1 + margin;
             }
         }
 
@@ -333,7 +370,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             SideCount == other.SideCount && YawDegrees == other.YawDegrees && FloorY == other.FloorY &&
             Height == other.Height && HasFloor == other.HasFloor && HasCeiling == other.HasCeiling &&
             WallCentimeters == other.WallCentimeters && HalfStep == other.HalfStep &&
-            fineX == other.fineX && fineZ == other.fineZ &&
+            fineX == other.fineX && fineZ == other.fineZ && fineHalfWidth == other.fineHalfWidth &&
             lowEdges == other.lowEdges && highEdges == other.highEdges && SameSills(sills, other.sills);
 
         private static bool SameSills(int[] a, int[] b)

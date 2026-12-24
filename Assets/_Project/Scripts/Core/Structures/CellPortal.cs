@@ -11,6 +11,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         public int Edge { get; }
 
+        /// <summary>
+        /// Hücre içindeki tekil numara: odaIndeksi × 64 + kenar. Tek odalı hücrede kenarın kendisidir.
+        /// PortalLink ve DoorId bunu kullanır.
+        /// </summary>
+        public int Slot => SlotOf(RoomIndex, Edge);
+
         /// <summary>Door, Window ya da Open.</summary>
         public EdgeState Kind { get; }
 
@@ -38,5 +44,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
             HasLink = linkedCellId.HasValue;
             LinkedCellId = linkedCellId.GetValueOrDefault();
         }
+
+        /// <summary>Oda indeksi ve kenardan portal numarası.</summary>
+        public static int SlotOf(int roomIndex, int edge) => roomIndex * StructureUnits.MaxSides + edge;
     }
 }

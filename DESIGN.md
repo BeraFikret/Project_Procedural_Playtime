@@ -222,7 +222,7 @@
 - Duvarlar da gölge düşürür (odaların çevresi boş olduğu için güneş yandan da gelir).
 
 *Düşme güvenliği (geçici)*
-- Oyuncu y < -400 m'ye (`WorldSettings.FallResetY`) düşerse spawn odasına döner. Bu bir yer tutucudur.
+- Oyuncu y < -460 m'ye (`WorldSettings.FallResetY`) düşerse spawn odasına döner: haritanın dibi (-360 m, bkz. bölüm 12) + 100 m. Bu bir yer tutucudur.
 
 *Sahne*
 - `WorldMode` objesindeki `WorldModeSelector`, Play'de iki kök objeden birini açar: `StructureWorld` ya da `WorldStreamer` (Legacy). İkisi de sahnede **kapalı** kaydedilir. Seçicinin başlangıç değeri `WorldSettings.GeneratorMode`'dan gelir, Inspector'dan değiştirilir.
@@ -299,3 +299,62 @@
 - **WorldState kaydı:** kapı durumları (delta) diske yazılmıyor; kayıt sistemi gelince `DoorStateStore` oradan beslenecek.
 - **Rastgele şaft yerleşimi** M4c'nin site sistemindedir; bugün tek, sabit bir şaft vardır.
 - Merdiven/köprü (M5), grid modülleri ve maden (M6-7), yüzey binası sonraki aşamalardadır.
+
+## 12. Site ağacı (M5: dünya iskeleti)
+
+**Bağlam**
+- Dünya **sitelerden** oluşur. Her site = bir şaft + onun alt ağacı (trunk koridorları, oda kolları).
+- Siteler, köke (spawn şaftı) doğru bir **ağaç** kurar. Köke Manhattan uzaklığı = **tier**.
+- Kapsam dışı: grid modülleri (M6), mağara / asılı laboratuvar / maden / yüzey binası (M7), model kiti (M8).
+
+**Kesinleşen kararlar**
+- **Site ızgarası:** `WorldSettings.SiteCellSizeMeters` = 640. Izgara, kök şaftın merkezi bir site merkezi olacak biçimde kaydırılmıştır (kök şaft x ≈ +199.55 m). Şaft merkezi hücre merkezindedir, jitter yoktur.
+- **Üretim:** `SiteGenerator.Generate(seed, ayarlar, siteHücresi)` saf fonksiyondur. Yalnızca `WorldHash` ve tamsayı / sabit noktalı parametreler. `UnityEngine.Random`, `System.Random`, `GetHashCode` yasak. Yeni hash kanalları (15-21) eskilerin sonuna eklendi.
+- **SiteCache:** LRU, varsayılan 64 site (`SiteCacheCapacity`). Önbellekli ve önbelleksiz sonuç birebir aynıdır (test edilir).
+- **Kaynak** (`SiteStructureSource : IStructureSource`): bölgeye değen siteleri **ve batı/güney komşularını** okur. Bir site yalnızca kendi hücresine yapı koyar; tek istisna, sahibi olduğu doğu ve kuzey trunk'larıdır (komşuya taşar). Bu yüzden "en büyük yapı" sınırı (`MaxStructureExtentMeters`) bu kaynakta gerekmez; 575 m'lik trunk da doğru bulunur. Sıra: Z, sonra X artan; site içinde `Site.Cells` sırası. Isınınca bellek ayırmaz.
+- **Ağaç:** kök dışındaki her site, köke yaklaştıran 4-komşularından birini ebeveyn seçer (iki aday varsa hash, tek aday varsa o). Karar yalnızca (seed, hücre)'ye bağlıdır. Her adım tier'ı 1 azalttığı için zincir tam tier adımda köke varır: **döngü olamaz** ve her site köke bağlıdır.
+- **Ek bağlantılar:** ağaç dışı her komşu çifti için hash(sıralı çift) < `ExtraLinkProbability` (0.15) ise ek trunk. Kenar kimliği **sahip** sitesidir (batı/güney uç), iki uçtan aynı karar çıkar. Ağaç kenarları hep vardır.
+- **Derinlik:** harita en çok **360 m** derindir (`MaxWorldDepthMeters`, kök şaftın 120 m'sinin 3 katı). Hiçbir yapının tabanı y = -360'ın altına inmez. Derinlik = y = 0'ın altındaki taban mesafesi.
+
+**Şaft varyantları** (`ShaftShape`, `SiteShafts`)
+
+| Varyant | İç çap | Kenar | Kenar boyu | Pay |
+|---|---|---|---|---|
+| Spiral64 | 64 m | 16 | 12.49 m | %30 |
+| Spiral128 | 128 m | 32 | 12.55 m | %40 |
+| Spiral256 | 256 m | 64 | 12.56 m | %30 |
+
+- Duvar 1.0 m, zemin var. Kenar sayısı 8'in katıdır, bu yüzden 8 yönün (0, 45, …, 315°) her birine tam bakan bir kenar vardır (`DoorEdge(d8) = d8 × N / 8`).
+- Derinlik 60-360 m. Tier arttıkça derine eğilim (`ZoneParams`): "iki seçimin büyüğü" olasılığı `min(80, 4 × tier)` %. Tier 3'ten sonra bazıları tam dibe (-360) iner: `min(30, 1.5 × (tier - 2))` %. Eğilim tier ~20'ye kadar sürer (ilk taslakta tier 8'de doyuyordu; testte görüldü, yavaşlatıldı).
+- Üst: kökte açık (+3.5). Diğerlerinde %50 açık (+3.5), %50 kapaklı (üst y = -14 … -28 m, 3.5 m adımlı, tavanlı).
+- `PrismRoom.MaxShaftHeight` = 364 m (üstü açık en derin şaft 363.5 m).
+- **Kök şaft M4b'deki gibidir:** Ø256, taban -120, üstü açık, aynı kimlik. Spawn odası, koridor, kuzey/güney/gözlem odaları kök sitenin sabit içeriğidir (`TestComplex.FixedCells`).
+
+**RampPlanner** (Core)
+- Girdi: kapı listesi (kenar, y). Çıktı: tek, monoton sarmal rampa. Her kapıda düz platform; aralarda eğim ≤ 20° (gerekirse tam turlar eklenir); bir tur alttaki dilimle arada ≥ 4 m net boşluk (+ 0.4 m rampa); 4 m geniş, 0.4 m kalın, iç kenarda 1.1 m korkuluk (M4b ölçüleri). Son kapıdan sonra M4b ritmi (14 m'de bir platform) zemine kadar sürer.
+- Kapılar y azalan, sonra kenar artan sırayla işlenir; istek sırası sonucu değiştirmez. Olanaksız istek açık bir hata metniyle reddedilir (`TryPlan`).
+- Tek kapılı istek M4b'nin sabit rampasıdır (birebir aynı dilimler, test edilir).
+- **Aynı kenarda iki kapı:** en az bir tur aralıkla ve boşluk tutuyorsa izinlidir. `PrismRoom` kenar başına tek kapı tuttuğu için şaft o noktada **bölümlere** ayrılır (üst bölümün zemini, alt bölümün tavanı yok; birbirine değerler). Kapı numarası `slot = bölüm × 64 + kenar`. Bugün yalnızca kök şaft bölümlüdür (spawn kapısı ve batı trunk'ı 32. kenarda).
+
+**Trunk**
+- Bir ağaç ya da ek kenarının iki şaftı arasında, merkezleri birleştiren eksende düz koridor hücresi (`CellKind.Trunk`): 4 m × 3 m, iki ucunda kapı, zemin ve tavan. İç uzunluk 382-575 m (iki şaftın çapına göre). Kesin uzunluk `PrismRoom.WithExactHalfWidth` ile verilir, kapılar iki şaftın dış yüzüne ±1e-3 m oturur.
+- Yükseklik `y = -3.5 × k`. k, iki şaftın kapı aralığından hash ile seçilir (tier arttıkça derine). **Yükseklik sınıfları:** k = sınıf + 8t; doğu-batı trunk'ı sınıf 0 (sahibin X'i çift) ya da 4 (tek); kuzey-güney trunk'ı 2 (Z çift) ya da 6 (tek). Bu yüzden bir şaftın dört trunk'ı en az 7 m aralıklıdır ve rampaya hep sığar.
+- **Kök kuralı:** spawn koridorunun kapısı kök şaftta y = 0'dadır. Köke bağlanan bütün trunk'lar y ≤ -7 m (k ≥ 2), batı trunk'ı y ≤ -14 m (k ≥ 4; spawn kompleksinin altından geçer). Test edilir.
+- Kapılar iki şaftın eksene bakan kenarında, platformdadır; kapı her iki şaftın RampPlanner'ına eklenir.
+- Uzun trunk chunk'lara kırpılır (575 m → 10 dolu parça); alan korunur.
+
+**Oda kolları** (`ChamberChain`)
+- Şaftın boş 8-yönlerinden (trunk yönleri ve kökte batı hariç), hash ile 0-4 kol denenir (tier ≤ 2'de en az 1; çarpışırsa o da atlanabilir). Her kol: kapıdan dışa doğru düz koridor (4 × 3 m, 8-40 m) + uç oda. %50 olasılıkla odanın başka bir kenarından aynı yükseklikte ikinci koridor + oda (toplam derinlik ≤ 2).
+- Oda biçimleri (M4a'dan): dikdörtgen %40, yuvarlak N-gen %30 (N ∈ 12, 18, 20, 24, 30: çıkış normalleri tam derece), sekizgen %30. Yükseklik 2.5-40 m, y = +3.5'u geçmez. Zemin = platform y'si.
+- Kol yüksekliği 3.5 m adımlı, şaftın her kapısından ≥ 7 m uzakta.
+- **Çarpışma:** tamsayı şekillerle (`ReservedShape`: kutu ve daire, site merkezine göre 1/16 m, Q16 trigonometri tablosu `IntTrig`) dışbükey SAT + Y aralığı, 1 m boşlukla. Şafta, trunk şeritlerine, kökte spawn kutusuna ve önceki kollara karşı sınanır; site karesinin 2 m içinde kalır. Çarpışan ya da rampaya sığmayan kol **atlanır**. Kararlar float trigonometrisine bağlı değildir; gerçek konumlar double'dır ve yalnızca kapıları hizalar.
+- Trunk şeritleri yalnızca kendi sitesinin yarısındadır; komşu sitenin kolları kendi karesinde kaldığı için komşunun trunk'ına değemez.
+
+**Erişilebilirlik**
+- Kapı durumu fark etmeden, spawn odasından portal grafında enine arama [-6, 6]² içindeki **bütün** hücrelere varır (gözlem odasına yalnızca pencereden). Test edilir.
+
+**Açık maddeler**
+- Site merkezinde jitter ve kıvrımlı trunk: M6.
+- Mağara, asılı laboratuvar, maden, yüzey binası: M7. Kayıt (WorldState): M8.
+- Bölge estetiği (malzeme, ışık, ses): `ZoneParams` şimdilik yalnızca derinlik eğilimi ve kol sayısı tutar.
+- World tarafı (akışın yeni kaynağa geçmesi, HUD, F5 turu) aşama 2'dedir; `PlaceholderStructureSource` o zamana dek durur.

@@ -3,8 +3,9 @@ using System;
 namespace ProjectProceduralPlaytime.Core.Structures
 {
     /// <summary>
-    /// İki hücrenin duvarındaki aynı geçit: (A, kenar) ile (B, kenar). Kapının sahibi A'dır.
-    /// Hiçbir yere açılmayan portalın bağlantısı yoktur.
+    /// İki hücrenin duvarındaki aynı geçit: (A, portal numarası) ile (B, portal numarası). Kapının sahibi
+    /// A'dır. Numara CellPortal.Slot'tur; tek odalı hücrede kenarın kendisidir. Hiçbir yere açılmayan
+    /// portalın bağlantısı yoktur.
     /// </summary>
     public readonly struct PortalLink
     {

@@ -124,7 +124,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         // Odanın merkezine göre, döndürülmemiş köşe.
         private static Vec3 LocalCorner(in PrismRoom room, int i)
         {
-            double w = StructureUnits.ToMeters(room.HalfWidth);
+            double w = room.HalfWidthMeters;
             double d = StructureUnits.ToMeters(room.HalfDepth);
             if (room.Shape == RoomShape.Round)
             {

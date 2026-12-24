@@ -20,8 +20,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public int WallCentimeters { get; }
         public int FloorY { get; }
 
-        /// <summary>Duvarın üstü. Şaftın tavanı yoktur.</summary>
+        /// <summary>Duvarın üstü; kapaklı şaftta tavanın alt yüzü.</summary>
         public int TopY { get; }
+
+        /// <summary>Üstü kapalı mı (kapak)? Değilse duvarın üstü açıktır.</summary>
+        public bool HasCeiling { get; }
 
         /// <summary>En üst iniş platformunun yüzeyi.</summary>
         public int TopLandingY { get; }
@@ -42,7 +45,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             ulong id, int radius = 2048, int sides = 64, int wallCentimeters = 100, int floorY = -1920, int topY = 56,
             int topLandingY = 0, int levelRise = 224, int rampWidth = 64, int rampThicknessCentimeters = 40,
             int railHeightCentimeters = 110, int railThicknessCentimeters = 15, int startEdge = 32,
-            bool turnsCounterClockwise = true)
+            bool turnsCounterClockwise = true, bool hasCeiling = false)
         {
             ThrowIfNotPositive(levelRise, nameof(levelRise));
             ThrowIfNotPositive(rampWidth, nameof(rampWidth));
@@ -83,6 +86,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
             RailThicknessCentimeters = railThicknessCentimeters;
             StartEdge = startEdge;
             TurnsCounterClockwise = turnsCounterClockwise;
+            HasCeiling = hasCeiling;
+        }
+
+        /// <summary>İnerken bir sonraki kenar.</summary>
+        public int NextEdge(int edge) => (edge + (TurnsCounterClockwise ? 1 : Sides - 1)) % Sides;
+
+        /// <summary>İniş yönünde from kenarından to kenarına kaç adım (aynı kenarsa 0).</summary>
+        public int StepsBetween(int from, int to)
+        {
+            int forward = TurnsCounterClockwise ? to - from : from - to;
+            return ((forward % Sides) + Sides) % Sides;
         }
 
         /// <summary>
