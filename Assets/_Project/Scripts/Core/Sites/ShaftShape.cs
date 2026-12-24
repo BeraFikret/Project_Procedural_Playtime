@@ -19,6 +19,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Platform duvar üstünün ya da kapağın en az 3.5 m altındadır.</summary>
         public const int TopClearance = 56;
 
+        /// <summary>Şaft borusunun sabit bölüm yüksekliği: 84 m (1/16 m). Bir bölümde bir kenarda tek kapı olur.</summary>
+        public const int SectionHeight = 1344;
+
         public ulong Id { get; }
         public ShaftVariant Variant { get; }
         public int Radius { get; }
@@ -50,6 +53,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Derinlik (metre): y = 0'ın altındaki taban uzaklığı.</summary>
         public double DepthMeters => -StructureUnits.ToMeters(FloorY);
 
+        /// <summary>Bu yükseklikteki kapının şaft bölümü; yalnızca ölçülere bağlıdır (komşu siteler de hesaplar).</summary>
+        public int SectionOf(int y) => ShaftSpec.SectionOf(y, TopY, FloorY, SectionHeight);
+
         /// <summary>45 derecelik 8 yönden birine (0 = +X, saat yönünün tersine) bakan kenar.</summary>
         public int DoorEdge(int direction8) => direction8 * Sides / 8;
 
@@ -67,7 +73,8 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         /// <summary>Verilen kapılarla şaftın ölçüleri; en yüksek kapı en üst platformdur.</summary>
         public ShaftSpec ToSpec(int topLandingY, int startEdge) => new ShaftSpec(
-            Id, Radius, Sides, WallCentimeters, FloorY, TopY, topLandingY, startEdge: startEdge, hasCeiling: HasCeiling);
+            Id, Radius, Sides, WallCentimeters, FloorY, TopY, topLandingY, startEdge: startEdge, hasCeiling: HasCeiling,
+            sectionHeight: SectionHeight);
 
         /// <summary>Kapısız boru; dış yüz ortaları için.</summary>
         public PrismRoom BareRoom(double centerX, double centerZ) =>

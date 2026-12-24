@@ -4,6 +4,7 @@ using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Pooling;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using Unity.Jobs;
@@ -19,6 +20,11 @@ namespace ProjectProceduralPlaytime.World
     /// <para>
     /// Dolu parçanın fazları: (1) geometri, (2) mesh yükleme, (3) fizik hazırlığı (arka planda),
     /// (4) collider'ı açma. Ana iş parçacığındaki fazlar kare başına bütçeyle sınırlıdır.
+    /// </para>
+    /// <para>
+    /// Hedefin sitesi değişince çevredeki 5×5 site arka planda üretilir (sonuç aynıdır, yalnızca bekleme
+    /// kalkar). Noclip açıkken düşme güvenliği ve hedefin hemen çevresinin aynı karede kurulması kapanır;
+    /// ShowAllCells ise portal süzgecini atlar, yükleme kutusundaki bütün hücreler görünür.
     /// </para>
     /// </summary>
     [DefaultExecutionOrder(-100)]
@@ -44,9 +50,7 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private float visibilityGraceSeconds = (float)CellStreamingPlanner.DefaultGraceSeconds;
 
         private readonly WorldSettings settings = WorldSettings.Default;
-
-        // GEÇİCİ kaynak; M4c'de site sistemiyle değişecek.
-        private readonly IStructureSource source = new PlaceholderStructureSource();
+        private readonly SiteStructureSource source = new SiteStructureSource();
 
         private readonly DoorStateStore doorStates = new DoorStateStore();
         private readonly List<StructureCell> rendered = new List<StructureCell>();
@@ -73,7 +77,9 @@ namespace ProjectProceduralPlaytime.World
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
-        private int nextTourStop = 1;
+        private bool hasTargetSite;
+        private bool isNoclip;
+        private bool showAllCells;
 
         // Geometrisi hazır, mesh'i henüz yüklenmemiş görünüm.
         private ChunkView3D buildingView;
@@ -88,6 +94,55 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Hedefin bulunduğu hücre; boşluktaysa null.</summary>
         public StructureCell TargetCell { get; private set; }
+
+        /// <summary>Hedefin üstünde bulunduğu site (HUD için); site karesi değişince yenilenir.</summary>
+        public Site TargetSite { get; private set; }
+
+        /// <summary>Yapıların kaynağı (testler ve HUD için).</summary>
+        public SiteStructureSource Source => source;
+
+        /// <summary>Komşu sitelerin arka planda üretildiği yarıçap (site).</summary>
+        public const int PrefetchRadius = 2;
+
+        /// <summary>
+        /// Noclip (serbest uçuş): düşme güvenliği kapalı, hedefin çevresi aynı karede kurulmaz (çarpışma yok).
+        /// Kapanınca ShowAllCells de kapanır.
+        /// </summary>
+        public bool IsNoclip
+        {
+            get => isNoclip;
+            set
+            {
+                if (isNoclip == value) return;
+
+                isNoclip = value;
+                if (!value) showAllCells = false;
+                if (pool != null) Refresh();
+            }
+        }
+
+        /// <summary>
+        /// Portal süzgecini atlar: yükleme kutusundaki bütün hücreler görünür. Yalnızca noclip açıkken
+        /// açılabilir.
+        /// </summary>
+        public bool ShowAllCells
+        {
+            get => showAllCells;
+            set
+            {
+                bool next = value && isNoclip;
+                if (showAllCells == next) return;
+
+                showAllCells = next;
+                if (pool != null) Refresh();
+            }
+        }
+
+        /// <summary>Son Refresh'in (görünürlük, plan, kapılar, yakın çevre) süresi (milisaniye).</summary>
+        public float LastRefreshMs { get; private set; }
+
+        /// <summary>Şimdiye kadarki en uzun Refresh (milisaniye).</summary>
+        public float MaxRefreshMs { get; private set; }
 
         public int RenderedCellCount => rendered.Count;
         public int PreparedCellCount => prepared.Count;
@@ -126,7 +181,7 @@ namespace ProjectProceduralPlaytime.World
         public int BakedPartCount { get; private set; }
 
         /// <summary>Spawn odasının ortasında, ayakta duruş yüksekliği.</summary>
-        public static Vector3 SpawnPosition => StandingPosition(PlaceholderStructureSource.SpawnRoom);
+        public static Vector3 SpawnPosition => StandingPosition(SiteStructureSource.SpawnRoom);
 
         /// <summary>
         /// Ayarları koddan verir (testler ve sahne kurulum script'i için). Awake'ten önce çağrılmalıdır.
@@ -215,16 +270,6 @@ namespace ProjectProceduralPlaytime.World
             return count;
         }
 
-        /// <summary>Hata ayıklama: hedefi test kompleksinin sıradaki durağına ışınlar.</summary>
-        public void TeleportToNextStop()
-        {
-            if (pool == null || target == null) return;
-
-            Vec3 floor = TestComplex.Stops[nextTourStop];
-            nextTourStop = (nextTourStop + 1) % TestComplex.Stops.Count;
-            TeleportTarget(new Vector3((float)floor.X, (float)floor.Y + TargetHeightAboveFloor, (float)floor.Z));
-        }
-
         /// <summary>
         /// Hedefi taşır, hızını sıfırlar ve yakın çevresini tek seferde kurar; o karede kısa bir takılma olabilir.
         /// </summary>
@@ -262,7 +307,15 @@ namespace ProjectProceduralPlaytime.World
             planner = new CellStreamingPlanner(
                 settings, new ChunkStreamingPlanner3D(loadRadius, verticalRadius, unloadMargin), visibilityGraceSeconds);
             CreatePool();
+            PrepareSitesAround(target.position);
             Refresh();
+        }
+
+        // Başlangıçta ilk sorgunun okuyacağı siteler (yükleme kutusu) paralel üretilir: sıralı üretimden kısa
+        // sürer. Işınlanmada yapılmaz: normal görünürlüğün henüz istemediği siteleri de bekletirdi.
+        private void PrepareSitesAround(Vector3 position)
+        {
+            source.PrepareNow(worldSeed, LoadBox(ChunkAt(position)));
         }
 
         private void OnDestroy()
@@ -277,13 +330,15 @@ namespace ProjectProceduralPlaytime.World
             LastBuildMs = 0f;
             if (target == null) return;
 
-            // GEÇİCİ düşme güvenliği: dünyanın altına düşen oyuncu başlangıca döner.
-            if (target.position.y < settings.FallResetY)
+            // GEÇİCİ düşme güvenliği: dünyanın altına düşen oyuncu başlangıca döner (noclip'te kapalı).
+            if (!isNoclip && target.position.y < settings.FallResetY)
             {
                 TeleportTarget(SpawnPosition);
                 return;
             }
 
+            source.CompletePrefetches();
+            UpdateTargetSite();
             doors.Tick(Time.deltaTime);
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
@@ -323,6 +378,32 @@ namespace ProjectProceduralPlaytime.World
                 horizontal * horizontal * vertical);
         }
 
+        // Yalnızca site karesi değişince kaynağa sorar; önbellekte olan site bellek ayırmaz.
+        private void UpdateTargetSite()
+        {
+            Vector3 position = target.position;
+            SiteCoord coord = SiteMath.SiteOf(settings, position.x, position.z);
+            if (hasTargetSite && TargetSite.Coord == coord) return;
+
+            TargetSite = source.GetSite(worldSeed, coord);
+            hasTargetSite = true;
+
+            // Yakındaki siteler hazır olsun: sorgu onları istediğinde ana iş parçacığı beklemesin. Önce yakın
+            // halka sıraya girer (iş havuzu onları önce bitirir).
+            for (int ring = 1; ring <= PrefetchRadius; ring++)
+            {
+                for (int dz = -ring; dz <= ring; dz++)
+                {
+                    for (int dx = -ring; dx <= ring; dx++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dz)) != ring) continue;
+
+                        source.Prefetch(worldSeed, new SiteCoord(coord.X + dx, coord.Z + dz));
+                    }
+                }
+            }
+        }
+
         private Chunk3Coord ChunkAt(Vector3 position) => Chunk3Math.FromWorld(settings, position.x, position.y, position.z);
 
         // Her karede çalışır: oyuncu hücresinin içindeyken yalnızca birkaç karşılaştırmadır.
@@ -336,21 +417,47 @@ namespace ProjectProceduralPlaytime.World
         // Görünür kümeyi ve yükleme planını yeniler, kademesi değişen parçaları bu karede açıp kapatır.
         private void Refresh()
         {
+            long start = Stopwatch.GetTimestamp();
+            UpdateTargetSite();
             Vector3 position = target.position;
             Vec3 eye = ToVec3(position);
             TargetChunk = ChunkAt(position);
             TargetCell = locator.Find(eye, TargetCell);
-            visibility.Compute(TargetCell, eye, doorStates, rendered, prepared);
+            if (showAllCells)
+            {
+                // Portal süzgeci yok: yükleme kutusuna değen her hücre çizilir.
+                source.Query(worldSeed, LoadBox(TargetChunk), rendered);
+                prepared.Clear();
+            }
+            else
+            {
+                visibility.Compute(TargetCell, eye, doorStates, rendered, prepared);
+            }
 
             // Sökülen kapı yarım kalan animasyonunu kaydedebilir; sürüm bu yüzden önce okunur.
             seenDoorVersion = doorStates.Version;
-            doors.Sync(rendered);
+            double chunk = settings.ChunkWorldSizeMeters;
+            doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
             nextLoadIndex = 0;
             for (int i = 0; i < unloadList.Count; i++) Unload(unloadList[i]);
             foreach (ChunkView3D view in views.Values) view.SetShown(IsRendered(view.Part));
-            BuildNeighborhoodNow();
+
+            // Uçarken basılacak zemin yok: yakın parçalar da bütçeyle kurulur.
+            if (!isNoclip) BuildNeighborhoodNow();
+            LastRefreshMs = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
+            MaxRefreshMs = Mathf.Max(MaxRefreshMs, LastRefreshMs);
+        }
+
+        // Yükleme yarıçapındaki chunk'ların kutusu.
+        private Aabb LoadBox(Chunk3Coord center)
+        {
+            Aabb low = Chunk3Math.BoundsOf(
+                settings, new Chunk3Coord(center.X - loadRadius, center.Y - verticalRadius, center.Z - loadRadius));
+            Aabb high = Chunk3Math.BoundsOf(
+                settings, new Chunk3Coord(center.X + loadRadius, center.Y + verticalRadius, center.Z + loadRadius));
+            return new Aabb(low.Min, high.Max);
         }
 
         // Yarım kalmış kurulum iptal edilir; arka plandaki iş bitince havuza döner.

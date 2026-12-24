@@ -24,7 +24,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         public const int MinHeight = 40;    // 2.5 m
         public const int MaxHeight = 640;   // 40 m
-        public const int MaxShaftHeight = 5824; // 364 m: 360 m derinlik + üstü açık şaftın 3.5 m'si
+        public const int MaxShaftHeight = 48064; // 3004 m: 3000 m derinlik + üstü açık şaftın 3.5 m'si (yuvarlanmış)
         public const int VerticalStep = 4;  // 0.25 m
 
         /// <summary>Merkezin ince kaydırması bu birimdedir (köşelerin oturduğu ızgara).</summary>

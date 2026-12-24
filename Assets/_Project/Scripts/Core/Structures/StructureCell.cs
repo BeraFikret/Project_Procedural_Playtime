@@ -28,6 +28,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public IReadOnlyList<ConvexSolid> Solids => solids;
         public IReadOnlyList<CellPortal> Portals => portals;
 
+        /// <summary>Odaların dikey araması (Rooms sırasıyla; şaftın bölümleri tek parçadır).</summary>
+        public VerticalRuns RoomRuns { get; }
+
+        /// <summary>Ek katıların dikey araması (Solids sırasıyla; rampa dilimleri ve korkuluklar ikişer parça).</summary>
+        public VerticalRuns SolidRuns { get; }
+
         /// <param name="links">Bu hücreye dokunmayan bağlantılar yok sayılır.</param>
         public StructureCell(
             ulong id, CellKind kind, PrismRoom room, ConvexSolid[] solids = null, PortalLink[] links = null)
@@ -61,6 +67,21 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             portals = portalList.ToArray();
             foreach (ConvexSolid solid in this.solids) Bounds = Aabb.Union(Bounds, solid.Bounds);
+
+            var bottoms = new double[rooms.Length];
+            var tops = new double[rooms.Length];
+            for (int i = 0; i < rooms.Length; i++) GetVerticalRange(rooms[i], out bottoms[i], out tops[i]);
+            RoomRuns = new VerticalRuns(bottoms, tops);
+
+            bottoms = new double[this.solids.Length];
+            tops = new double[this.solids.Length];
+            for (int i = 0; i < this.solids.Length; i++)
+            {
+                bottoms[i] = this.solids[i].Bounds.Min.Y;
+                tops[i] = this.solids[i].Bounds.Max.Y;
+            }
+
+            SolidRuns = new VerticalRuns(bottoms, tops);
         }
 
         /// <summary>Portalı numarasıyla bulur; yoksa -1.</summary>
@@ -88,15 +109,20 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         private bool Contains(Vec3 point, bool withWalls)
         {
-            for (int i = 0; i < rooms.Length; i++)
+            // Yalnızca bu yüksekliğe değen odalar (şaftta bir ya da iki bölüm).
+            for (int run = 0; run < RoomRuns.RunCount; run++)
             {
-                GetVerticalRange(rooms[i], out double bottom, out double top);
-                if (point.Y < bottom || point.Y > top) continue;
-                if (withWalls
-                    ? footprints[i].ContainsOuter(point.X, point.Z)
-                    : footprints[i].ContainsInner(point.X, point.Z))
+                RoomRuns.GetRange(run, point.Y, point.Y, out int start, out int end);
+                for (int i = start; i < end; i++)
                 {
-                    return true;
+                    GetVerticalRange(rooms[i], out double bottom, out double top);
+                    if (point.Y < bottom || point.Y > top) continue;
+                    if (withWalls
+                        ? footprints[i].ContainsOuter(point.X, point.Z)
+                        : footprints[i].ContainsInner(point.X, point.Z))
+                    {
+                        return true;
+                    }
                 }
             }
 

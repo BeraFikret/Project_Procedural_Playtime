@@ -13,6 +13,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
     /// (komşularla ortak karar) → oda kolları (sabit sırayla; çarpışan ya da rampaya sığmayan atlanır) →
     /// RampPlanner ile şaft → hücreler ve portal bağlantıları.
     /// <para>
+    /// Oda kolları şaftın boyuna göre ölçeklenir: kapı aralığı ChamberDoorSpacingMeters'lık dilimlere
+    /// bölünür, her dilime bir kol denenir (birkaç denemeyle). Şaft borusu sabit 84 m'lik bölümlerdir;
+    /// bir bölümde bir kenarda tek kapı olabilir.
+    /// </para>
+    /// <para>
     /// Çarpışma kararları tamsayı şekillerle (ReservedShape, site merkezine göre 1/16 m) verilir; gerçek
     /// konumlar double'dır ve yalnızca kapıları hizalar.
     /// </para>
@@ -48,6 +53,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         private const int SecondLevelPercent = 50;
 
+        // Bir dilimde oda kolu için en çok deneme sayısı.
+        private const int TriesPerStratum = 3;
+
         // Dikdörtgen koridorun uçları: batı (geldiği yer) ve doğu (gittiği yer).
         private const int West = 3;
         private const int East = 1;
@@ -57,7 +65,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private const int CorridorReserveAcross = CorridorHalfWidth + ChamberShapes.WallUnits;
 
         // Her karar kendi numarasını kullanır; numaralar değişirse dünya değişir.
-        private const int DrawCount = 1;
         private const int DrawSlot = 100;
         private const int DrawDirection = 1;
         private const int DrawSteps = 2;
@@ -121,7 +128,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             }
 
             List<ChamberChain> chambers = PlanChambers(
-                worldSeed, coord, shape, centerX, centerZ, half, links, portals, reserved, plan);
+                worldSeed, settings, coord, shape, centerX, centerZ, half, portals, reserved, plan);
 
             var shaft = new Shaft(SpecFor(shape, portals), centerX, centerZ, portals);
             for (int i = 0; i < links.Count; i++)
@@ -180,18 +187,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
         }
 
         /// <summary>
-        /// Şaftın verilen kapısının hücredeki numarası (CellPortal.Slot). Yalnızca kök şaft bölümlüdür: batı
-        /// trunk'ı spawn kapısıyla aynı kenardadır, o ve altındaki kapılar ikinci bölümdedir. Komşu siteler de
-        /// bunu yalnızca trunk yüksekliğinden hesaplar.
+        /// Şaftın verilen kapısının hücredeki numarası (CellPortal.Slot): bölüm × 64 + kenar. Bölümler sabittir
+        /// (ShaftShape.SectionOf), bu yüzden komşu site bunu yalnızca şaftın ölçülerinden hesaplar.
         /// </summary>
-        public static int SlotOnShaft(int worldSeed, WorldSettings settings, SiteCoord coord, int edge, int y)
-        {
-            if (!coord.IsRoot) return edge;
-
-            int westY = SiteTrunks.TrunkY(worldSeed, settings, new SiteCoord(-1, 0), true);
-            bool isLower = y < westY || (y == westY && edge >= TestComplex.RootShaftDoorEdge);
-            return CellPortal.SlotOf(isLower ? 1 : 0, edge);
-        }
+        public static int SlotOnShaft(int worldSeed, WorldSettings settings, SiteCoord coord, int edge, int y) =>
+            CellPortal.SlotOf(SiteShafts.ShapeOf(worldSeed, settings, coord).SectionOf(y), edge);
 
         // En yüksek kapı en üst platformdur; eşitlikte küçük kenar (RampPlanner ile aynı sıra).
         private static ShaftSpec SpecFor(in ShaftShape shape, List<RampPortal> portals)
@@ -207,96 +207,112 @@ namespace ProjectProceduralPlaytime.Core.Sites
         }
 
         private static List<ChamberChain> PlanChambers(
-            int worldSeed, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ, long half,
-            List<SiteLink> links, List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan)
+            int worldSeed, WorldSettings settings, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ,
+            long half, List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan)
         {
             var chambers = new List<ChamberChain>();
             ZoneParams zone = ZoneParams.For(coord.Tier);
             ulong hash = WorldHash.Hash(worldSeed, coord.X, coord.Z, HashChannel.SiteChambers);
-            int count = zone.MinChambers + SiteRandom.Pick(hash, DrawCount, zone.MaxChambers - zone.MinChambers + 1);
-
-            // Trunk yönleri (ve kökte spawn koridorunun yönü) kola kapalıdır.
-            var used = new bool[8];
-            foreach (SiteLink link in links) used[2 * (int)link.Direction] = true;
-            if (coord.IsRoot) used[4] = true;
 
             int minSteps = Math.Max(0, -WorldMath.FloorDiv(shape.MaxPortalY, SiteTrunks.Step));
             if (coord.IsRoot) minSteps = Math.Max(minSteps, SiteTrunks.RootMinSteps);
             int maxSteps = WorldMath.FloorDiv(-shape.MinPortalY, SiteTrunks.Step);
+            int range = maxSteps - minSteps + 1;
+
+            // Kapı aralığı eşit dilimlere bölünür; her dilimde bir kol (ortalama her ~80 m'de bir kapı).
+            int spacingSteps = Math.Max(1, settings.ChamberDoorSpacingMeters * StructureUnits.PerMeter / SiteTrunks.Step);
+            int strata = Math.Min(range, Math.Max(zone.MinChambers, range / spacingSteps));
+
+            // Aynı bölümde aynı kenara ikinci kapı konamaz (trunk'lar ve spawn kapısı dahil).
+            var usedSlots = new HashSet<int>();
+            foreach (RampPortal portal in portals) usedSlots.Add(CellPortal.SlotOf(shape.SectionOf(portal.Y), portal.Edge));
+
             PrismRoom bare = shape.BareRoom(centerX, centerZ);
-            var free = new List<int>(8);
             var exits = new List<ChamberExit>();
 
-            for (int slot = 0; slot < count; slot++)
+            for (int stratum = 0; stratum < strata; stratum++)
             {
-                ulong h = SiteRandom.Draw(hash, DrawSlot + slot);
-                free.Clear();
-                for (int i = 0; i < used.Length; i++) if (!used[i]) free.Add(i);
-                if (free.Count == 0) break;
-
-                int direction8 = free[SiteRandom.Pick(h, DrawDirection, free.Count)];
-                int y = -SiteTrunks.Step * (minSteps + SiteRandom.Pick(h, DrawSteps, maxSteps - minSteps + 1));
-                if (IsTooClose(portals, y)) continue;
-
-                int angle = 45 * direction8;
-                long startX = IntTrig.Scale(shape.OuterApothem, IntTrig.Cos(angle));
-                long startZ = IntTrig.Scale(shape.OuterApothem, IntTrig.Sin(angle));
-                int length = CorridorLength(h, DrawLength);
-                ulong roomId = Id(h, DrawRoomId);
-                if (!TryReserve(roomId, angle, startX, startZ, y, length, reserved, 0, half,
-                        out ReservedShape corridorShape, out ReservedShape roomShape, out ChamberRoom room))
+                int low = minSteps + (int)((long)range * stratum / strata);
+                int high = minSteps + (int)((long)range * (stratum + 1) / strata) - 1;
+                for (int attempt = 0; attempt < TriesPerStratum; attempt++)
                 {
-                    continue;
+                    ulong h = SiteRandom.Draw(hash, DrawSlot + stratum * TriesPerStratum + attempt);
+                    if (TryAddChamber(h, low, high, shape, bare, half, portals, reserved, plan, usedSlots, exits, chambers)) break;
                 }
-
-                portals.Add(new RampPortal(shape.DoorEdge(direction8), y));
-                if (!RampPlanner.TryPlan(SpecFor(shape, portals), portals, plan, out _))
-                {
-                    portals.RemoveAt(portals.Count - 1);
-                    continue;
-                }
-
-                used[direction8] = true;
-                reserved.Add(corridorShape);
-                int roomIndex = reserved.Count;
-                reserved.Add(roomShape);
-
-                PrismRoom corridor = RoomAttach.Attach(
-                    bare, shape.DoorEdge(direction8), West, CorridorTemplate(Id(h, DrawCorridorId), angle, y, length));
-                PrismRoom placed = RoomAttach.Attach(corridor, East, room.EntryEdge, room.Template);
-                var chain = new ChamberChain(portals.Count - 1, direction8, y, corridor, placed, room.EntryEdge);
-                chambers.Add(chain);
-
-                // İkinci seviye: odanın başka bir kenarından aynı yükseklikte bir koridor ve oda daha.
-                if (SiteRandom.Pick(h, DrawSecond, 100) >= SecondLevelPercent) continue;
-
-                ChamberShapes.GetExits(room, exits);
-                if (exits.Count == 0) continue;
-
-                ChamberExit exit = exits[SiteRandom.Pick(h, DrawExit, exits.Count)];
-                int angle2 = IntTrig.Normalize(angle + exit.LocalAngle);
-                long reach = length + room.EntryApothem;
-                long roomX = startX + IntTrig.Scale(reach, IntTrig.Cos(angle));
-                long roomZ = startZ + IntTrig.Scale(reach, IntTrig.Sin(angle));
-                long start2X = roomX + IntTrig.Scale(exit.Apothem, IntTrig.Cos(angle2));
-                long start2Z = roomZ + IntTrig.Scale(exit.Apothem, IntTrig.Sin(angle2));
-                int length2 = CorridorLength(h, DrawSecondLength);
-                if (!TryReserve(Id(h, DrawSecondRoomId), angle2, start2X, start2Z, y, length2, reserved, roomIndex, half,
-                        out ReservedShape corridor2Shape, out ReservedShape room2Shape, out ChamberRoom room2))
-                {
-                    continue;
-                }
-
-                reserved.Add(corridor2Shape);
-                reserved.Add(room2Shape);
-                PrismRoom withExit = placed.WithEdge(exit.Edge, EdgeState.Door);
-                PrismRoom corridor2 = RoomAttach.Attach(
-                    withExit, exit.Edge, West, CorridorTemplate(Id(h, DrawSecondCorridorId), angle2, y, length2));
-                PrismRoom placed2 = RoomAttach.Attach(corridor2, East, room2.EntryEdge, room2.Template);
-                chain.AddSecond(exit.Edge, corridor2, placed2, room2.EntryEdge);
             }
 
             return chambers;
+        }
+
+        // Bir dilimde tek kol denemesi; yerleşirse portals, reserved ve chambers güncellenir.
+        private static bool TryAddChamber(
+            ulong h, int lowSteps, int highSteps, in ShaftShape shape, in PrismRoom bare, long half, List<RampPortal> portals,
+            List<ReservedShape> reserved, List<RampSegment> plan, HashSet<int> usedSlots, List<ChamberExit> exits,
+            List<ChamberChain> chambers)
+        {
+            int direction8 = SiteRandom.Pick(h, DrawDirection, 8);
+            int y = -SiteTrunks.Step * (lowSteps + SiteRandom.Pick(h, DrawSteps, highSteps - lowSteps + 1));
+            int slot = CellPortal.SlotOf(shape.SectionOf(y), shape.DoorEdge(direction8));
+            if (IsTooClose(portals, y) || usedSlots.Contains(slot)) return false;
+
+            int angle = 45 * direction8;
+            long startX = IntTrig.Scale(shape.OuterApothem, IntTrig.Cos(angle));
+            long startZ = IntTrig.Scale(shape.OuterApothem, IntTrig.Sin(angle));
+            int length = CorridorLength(h, DrawLength);
+            ulong roomId = Id(h, DrawRoomId);
+            if (!TryReserve(roomId, angle, startX, startZ, y, length, reserved, 0, half,
+                    out ReservedShape corridorShape, out ReservedShape roomShape, out ChamberRoom room))
+            {
+                return false;
+            }
+
+            portals.Add(new RampPortal(shape.DoorEdge(direction8), y));
+            if (!RampPlanner.TryPlan(SpecFor(shape, portals), portals, plan, out _))
+            {
+                portals.RemoveAt(portals.Count - 1);
+                return false;
+            }
+
+            usedSlots.Add(slot);
+            reserved.Add(corridorShape);
+            int roomIndex = reserved.Count;
+            reserved.Add(roomShape);
+
+            PrismRoom corridor = RoomAttach.Attach(
+                bare, shape.DoorEdge(direction8), West, CorridorTemplate(Id(h, DrawCorridorId), angle, y, length));
+            PrismRoom placed = RoomAttach.Attach(corridor, East, room.EntryEdge, room.Template);
+            var chain = new ChamberChain(portals.Count - 1, direction8, y, corridor, placed, room.EntryEdge);
+            chambers.Add(chain);
+
+            // İkinci seviye: odanın başka bir kenarından aynı yükseklikte bir koridor ve oda daha.
+            if (SiteRandom.Pick(h, DrawSecond, 100) >= SecondLevelPercent) return true;
+
+            ChamberShapes.GetExits(room, exits);
+            if (exits.Count == 0) return true;
+
+            ChamberExit exit = exits[SiteRandom.Pick(h, DrawExit, exits.Count)];
+            int angle2 = IntTrig.Normalize(angle + exit.LocalAngle);
+            long reach = length + room.EntryApothem;
+            long roomX = startX + IntTrig.Scale(reach, IntTrig.Cos(angle));
+            long roomZ = startZ + IntTrig.Scale(reach, IntTrig.Sin(angle));
+            // Kenarın ortası: normal doğrultusunda apothem, yana Tangent (uzun sekizgenin pahı).
+            long start2X = roomX + IntTrig.Scale(exit.Apothem, IntTrig.Cos(angle2)) - IntTrig.Scale(exit.Tangent, IntTrig.Sin(angle2));
+            long start2Z = roomZ + IntTrig.Scale(exit.Apothem, IntTrig.Sin(angle2)) + IntTrig.Scale(exit.Tangent, IntTrig.Cos(angle2));
+            int length2 = CorridorLength(h, DrawSecondLength);
+            if (!TryReserve(Id(h, DrawSecondRoomId), angle2, start2X, start2Z, y, length2, reserved, roomIndex, half,
+                    out ReservedShape corridor2Shape, out ReservedShape room2Shape, out ChamberRoom room2))
+            {
+                return true;
+            }
+
+            reserved.Add(corridor2Shape);
+            reserved.Add(room2Shape);
+            PrismRoom withExit = placed.WithEdge(exit.Edge, EdgeState.Door);
+            PrismRoom corridor2 = RoomAttach.Attach(
+                withExit, exit.Edge, West, CorridorTemplate(Id(h, DrawSecondCorridorId), angle2, y, length2));
+            PrismRoom placed2 = RoomAttach.Attach(corridor2, East, room2.EntryEdge, room2.Template);
+            chain.AddSecond(exit.Edge, corridor2, placed2, room2.EntryEdge);
+            return true;
         }
 
         // Koridor ve ucundaki oda için tamsayı şekiller; site içinde ve hiçbir şeye değmiyorsa true.

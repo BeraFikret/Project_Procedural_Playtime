@@ -1,22 +1,22 @@
 using System.Text;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine;
 
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Chunk akışının sayılarını sol üstte gösterir (F3). F5 ışınlar: yapı hattında test kompleksinin sıradaki durağına, eski
-    /// hatta en yakın yüksek hacme (rampalar açıksa en yakın rampanın başına). F5 yalnızca Editor'de ve
-    /// Development build'de çalışır.
+    /// Chunk akışının sayılarını sol üstte gösterir (F3). Noclip (V) açıksa temel hızı, hızı ve portal süzgecinin
+    /// durumunu (B) da gösterir.
     /// </summary>
     public class StreamingDebugHud : MonoBehaviour
     {
         private const float TextUpdateInterval = 0.25f;
         private const float FpsSmoothing = 0.05f;
 
-        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 265f);
+        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 325f);
 
         [Tooltip("Eski hat (LegacyGrid). Yapı hattında boş bırakılır.")]
         [SerializeField] private ChunkStreamer streamer;
@@ -24,6 +24,8 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private ChunkStreamer3D structureStreamer;
         [Tooltip("Bakılan kapının durumu için; boş bırakılabilir.")]
         [SerializeField] private DoorInteractor doorInteractor;
+        [Tooltip("Noclip hızı için; boş bırakılabilir.")]
+        [SerializeField] private NoclipController noclip;
         [SerializeField] private bool visible;
 
         private readonly StringBuilder builder = new StringBuilder(512);
@@ -43,6 +45,12 @@ namespace ProjectProceduralPlaytime.World
         {
             this.structureStreamer = structureStreamer;
             this.doorInteractor = doorInteractor;
+        }
+
+        /// <summary>Noclip referansını koddan verir.</summary>
+        public void Configure(NoclipController noclip)
+        {
+            this.noclip = noclip;
         }
 
         private bool HasStreamer => streamer != null || structureStreamer != null;
@@ -66,38 +74,11 @@ namespace ProjectProceduralPlaytime.World
                 nextTextTime = 0f;
             }
 
-            if (Debug.isDebugBuild && Input.GetKeyDown(KeyCode.F5)) Teleport();
-
             // Metin her karede değil, saniyede ~4 kez yenilenir.
             if (visible && HasStreamer && Time.unscaledTime >= nextTextTime)
             {
                 nextTextTime = Time.unscaledTime + TextUpdateInterval;
                 RebuildText();
-            }
-        }
-
-        private void Teleport()
-        {
-            if (structureStreamer != null)
-            {
-                structureStreamer.TeleportToNextStop();
-                nextTextTime = 0f;
-                return;
-            }
-
-            if (streamer == null) return;
-
-            bool found = streamer.RampsEnabled
-                ? streamer.TryFindNearestDownRamp(out _, out Vector3 position)
-                : streamer.TryFindNearestTallVolume(out _, out position);
-            if (found)
-            {
-                streamer.TeleportTarget(position);
-                nextTextTime = 0f;
-            }
-            else
-            {
-                Debug.Log("StreamingDebugHud: Yakında ışınlanacak yer yok; F5 yok sayıldı.", this);
             }
         }
 
@@ -123,7 +104,7 @@ namespace ProjectProceduralPlaytime.World
             if (structureStreamer != null) AppendStructures();
             else if (!TryAppendLegacy()) return; // Streamer kurulamamış.
 
-            if (Debug.isDebugBuild) builder.Append("\nF5: ışınlan");
+            AppendNoclip();
             content.text = builder.ToString();
         }
 
@@ -132,6 +113,7 @@ namespace ProjectProceduralPlaytime.World
             ChunkStreamer3D s = structureStreamer;
             Chunk3Coord center = s.TargetChunk;
             builder.Append("   Chunk: ").Append(center.X).Append(", ").Append(center.Y).Append(", ").Append(center.Z);
+            AppendSite(s.TargetSite);
             builder.Append("\nHücre: ");
             AppendCell(s.TargetCell);
             builder.Append("\nRendered: ").Append(s.RenderedCellCount).Append(" hücre");
@@ -155,6 +137,64 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("\nBakılan kapı: ").Append(DoorName(doorInteractor != null ? doorInteractor.LookedDoor : null));
         }
 
+        private void AppendNoclip()
+        {
+            if (!Debug.isDebugBuild || noclip == null) return;
+            if (!noclip.IsActive)
+            {
+                builder.Append("\nV: noclip");
+                return;
+            }
+
+            builder.Append("\nNoclip: temel hız ").Append(Mathf.RoundToInt(noclip.BaseSpeed)).Append(" m/sn (tekerlek)");
+            builder.Append(", hız ").Append(Mathf.RoundToInt(noclip.CurrentSpeed)).Append(" m/sn");
+            if (structureStreamer != null)
+            {
+                builder.Append("   B: ").Append(structureStreamer.ShowAllCells ? "tüm hücreler" : "portal süzgeci");
+            }
+        }
+
+        private void AppendSite(Site site)
+        {
+            builder.Append("\nSite: ");
+            if (site == null)
+            {
+                builder.Append("yok");
+                return;
+            }
+
+            builder.Append(site.Coord.X).Append(", ").Append(site.Coord.Z);
+            builder.Append("   Tier: ").Append(site.Tier);
+            builder.Append("   Ebeveyn: ").Append(site.HasParent ? SiteDirectionName(site.ParentDirection) : "yok (kök)");
+            ShaftShape shape = site.Shape;
+            builder.Append("\nŞaft: Ø").Append(VariantDiameter(shape.Variant));
+            builder.Append(", derinlik ").Append(Mathf.RoundToInt((float)shape.DepthMeters)).Append(" m");
+            builder.Append(shape.HasCeiling ? ", kapaklı" : ", üstü açık");
+            builder.Append("   Bağlantı: ").Append(site.Links.Count);
+            builder.Append("   Oda kolu: ").Append(site.Chambers.Count);
+        }
+
+        private static string VariantDiameter(ShaftVariant variant)
+        {
+            switch (variant)
+            {
+                case ShaftVariant.Spiral64: return "64";
+                case ShaftVariant.Spiral128: return "128";
+                default: return "256";
+            }
+        }
+
+        private static string SiteDirectionName(SiteDirection direction)
+        {
+            switch (direction)
+            {
+                case SiteDirection.East: return "doğu (+x)";
+                case SiteDirection.North: return "kuzey (+z)";
+                case SiteDirection.West: return "batı (-x)";
+                default: return "güney (-z)";
+            }
+        }
+
         private void AppendCell(StructureCell cell)
         {
             if (cell == null)
@@ -175,6 +215,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 case CellKind.Corridor: return "koridor";
                 case CellKind.Shaft: return "şaft";
+                case CellKind.Trunk: return "trunk";
                 default: return "oda";
             }
         }

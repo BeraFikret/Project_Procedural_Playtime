@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
@@ -112,7 +113,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void TestComplex_FromSpawn()
         {
-            var source = new PlaceholderStructureSource();
+            var source = new SiteStructureSource();
             var doors = new DoorStateStore();
             var rendered = new List<StructureCell>();
             var prepared = new List<StructureCell>();
@@ -124,7 +125,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             doors.Set(TestComplex.Spawn.Portals[0], DoorState.Opening);
             visibility.Compute(TestComplex.Spawn, new Vec3(0, 1, 0), doors, rendered, prepared);
             Assert.That(rendered, Does.Contain(TestComplex.Corridor));
-            Assert.That(prepared, Is.EqualTo(new[] { TestComplex.SouthRoom, TestComplex.ShaftCell }));
+            Assert.That(prepared, Is.EqualTo(new[] { TestComplex.SouthRoom, source.GetSite(1, SiteCoord.Root).ShaftCell }));
         }
     }
 }

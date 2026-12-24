@@ -14,14 +14,16 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         private static readonly WorldSettings Settings = WorldSettings.Default;
 
         [Test]
-        public void RootShaft_IsTheM4bShaft()
+        public void RootShaft_IsFixed_AndAsDeepAsTheSetting()
         {
             foreach (int seed in SiteTestKit.Seeds)
             {
                 ShaftShape root = SiteShafts.ShapeOf(seed, Settings, SiteCoord.Root);
+                int floor = -Settings.RootShaftDepthMeters * 16;
                 Assert.That(root.Variant, Is.EqualTo(ShaftVariant.Spiral256));
-                Assert.That((root.Id, root.FloorY, root.TopY, root.HasCeiling), Is.EqualTo((TestComplex.RootShaftId, -1920, 56, false)));
-                Assert.That(root.DepthMeters, Is.EqualTo(120.0));
+                Assert.That((root.Id, root.FloorY, root.TopY, root.HasCeiling), Is.EqualTo((TestComplex.RootShaftId, floor, 56, false)));
+                Assert.That(root.DepthMeters, Is.EqualTo((double)Settings.RootShaftDepthMeters));
+                Assert.That(TestComplex.RootShaftSpec.FloorY, Is.EqualTo(floor));
             }
         }
 
@@ -38,8 +40,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 ShaftShape s = SiteShafts.ShapeOf(SiteTestKit.Seed, Settings, c);
                 total++;
                 variants[(int)s.Variant]++;
-                Assert.That(s.DepthMeters, Is.InRange(60.0, 360.0));
-                Assert.That(s.FloorY, Is.GreaterThanOrEqualTo(-Settings.MaxWorldDepthMeters * 16), "harita 360 m'den derin değil");
+                Assert.That(s.DepthMeters, Is.InRange((double)Settings.MinShaftDepthMeters, Settings.MaxWorldDepthMeters));
+                Assert.That(s.FloorY, Is.GreaterThanOrEqualTo(-Settings.MaxWorldDepthMeters * 16), "harita MaxWorldDepth'ten derin değil");
                 Assert.That(s.FloorY % 16, Is.Zero, "tam metre");
                 Assert.That(s.TopY - s.FloorY, Is.LessThanOrEqualTo(PrismRoom.MaxShaftHeight));
                 if (s.HasCeiling)
@@ -53,7 +55,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     Assert.That(s.TopY, Is.EqualTo(56), "üstü açık şaft yüzeye çıkar");
                 }
 
-                if (s.FloorY == -360 * 16) fullDepth++;
+                if (s.FloorY == -Settings.MaxWorldDepthMeters * 16) fullDepth++;
                 int band = Math.Min(c.Tier / 5, 6);
                 depthByTier.TryGetValue(band, out (double Sum, int Count) acc);
                 depthByTier[band] = (acc.Sum + s.DepthMeters, acc.Count + 1);

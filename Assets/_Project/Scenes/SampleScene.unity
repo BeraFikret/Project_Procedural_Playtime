@@ -417,6 +417,7 @@ MonoBehaviour:
   streamer: {fileID: 0}
   structureStreamer: {fileID: 465088819}
   doorInteractor: {fileID: 983008624}
+  noclip: {fileID: 983008625}
   visible: 0
 --- !u!114 &465088818
 MonoBehaviour:
@@ -716,6 +717,7 @@ MonoBehaviour:
   streamer: {fileID: 861036108}
   structureStreamer: {fileID: 0}
   doorInteractor: {fileID: 0}
+  noclip: {fileID: 0}
   visible: 0
 --- !u!114 &861036107
 MonoBehaviour:
@@ -786,6 +788,7 @@ GameObject:
   - component: {fileID: 983008617}
   - component: {fileID: 983008623}
   - component: {fileID: 983008624}
+  - component: {fileID: 983008625}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -975,6 +978,25 @@ MonoBehaviour:
   m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.DoorInteractor
   cameraTransform: {fileID: 87059381}
   streamer: {fileID: 465088819}
+--- !u!114 &983008625
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 983008616}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5003dc0c7561cb14e9634e405ac503ad, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.NoclipController
+  view: {fileID: 87059381}
+  movement: {fileID: 983008617}
+  structureStreamer: {fileID: 465088819}
+  baseSpeed: 20
+  fastMultiplier: 4
+  slowMultiplier: 0.25
+  wheelFactor: 1.25
 --- !u!1 &1381576934
 GameObject:
   m_ObjectHideFlags: 0

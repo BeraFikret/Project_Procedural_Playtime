@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Pooling;
 using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine;
@@ -8,6 +10,7 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>
     /// Görünen hücrelerin kapıları. Kapı iki hücrenin ortak malıdır: en az biri görünüyorsa sahnededir,
     /// böylece sahibi olan hücre yalnızca "hazır" durumdayken de öbür taraftan görülür ve yolu keser.
+    /// Yalnızca gözün yükleme kutusundaki kapılar kurulur: 3 km'lik şaftın uzaktaki kapıları sahneye girmez.
     /// </summary>
     internal sealed class DoorViewSet
     {
@@ -62,7 +65,10 @@ namespace ProjectProceduralPlaytime.World
         public bool TryGet(ulong doorId, out DoorView view) => byId.TryGetValue(doorId, out view);
 
         /// <summary>Görünen hücrelerin eksik kapılarını ekler, artık gerekmeyenleri havuza döndürür.</summary>
-        public void Sync(List<StructureCell> rendered)
+        /// <param name="eye">Gözün konumu.</param>
+        /// <param name="horizontal">Kapının göze en çok yatay uzaklığı (her eksende, metre).</param>
+        /// <param name="vertical">Kapının eşiğinin göze en çok dikey uzaklığı (metre).</param>
+        public void Sync(List<StructureCell> rendered, Vec3 eye, double horizontal, double vertical)
         {
             stamp++;
             for (int i = 0; i < rendered.Count; i++)
@@ -70,7 +76,10 @@ namespace ProjectProceduralPlaytime.World
                 StructureCell cell = rendered[i];
                 for (int p = 0; p < cell.Portals.Count; p++)
                 {
-                    if (cell.Portals[p].Kind == EdgeState.Door) Touch(cell, p);
+                    if (cell.Portals[p].Kind == EdgeState.Door && IsInRange(cell, cell.Portals[p], eye, horizontal, vertical))
+                    {
+                        Touch(cell, p);
+                    }
                 }
             }
 
@@ -101,6 +110,15 @@ namespace ProjectProceduralPlaytime.World
         {
             foreach (DoorView view in alive) view.Destroy();
             alive.Clear();
+        }
+
+        private static bool IsInRange(StructureCell cell, in CellPortal portal, Vec3 eye, double horizontal, double vertical)
+        {
+            cell.Rooms[portal.RoomIndex].GetOpeningHeights(portal.Edge, out double sill, out _);
+            if (Math.Abs(sill - eye.Y) > vertical) return false;
+
+            Vec3 middle = cell.GetFootprint(portal.RoomIndex).OuterMiddle(portal.Edge);
+            return Math.Abs(middle.X - eye.X) <= horizontal && Math.Abs(middle.Z - eye.Z) <= horizontal;
         }
 
         private void Touch(StructureCell cell, int portalIndex)

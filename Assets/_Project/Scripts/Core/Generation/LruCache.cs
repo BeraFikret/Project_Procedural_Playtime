@@ -70,6 +70,26 @@ namespace ProjectProceduralPlaytime.Core.Generation
             return value;
         }
 
+        /// <summary>Anahtar saklanıyor mu? Kullanım sırasını ve sayaçları değiştirmez.</summary>
+        public bool Contains(TKey key) => nodesByKey.ContainsKey(key);
+
+        /// <summary>
+        /// Başka yerde (ör. arka planda) üretilmiş değeri saklar; anahtar zaten varsa bir şey yapmaz. Değer,
+        /// create'in bu anahtar için vereceğiyle aynı olmalıdır.
+        /// </summary>
+        public void Add(TKey key, TValue value)
+        {
+            if (nodesByKey.ContainsKey(key)) return;
+
+            if (nodesByKey.Count >= Capacity)
+            {
+                nodesByKey.Remove(usageOrder.Last.Value.Key);
+                usageOrder.RemoveLast();
+            }
+
+            nodesByKey.Add(key, usageOrder.AddFirst(new KeyValuePair<TKey, TValue>(key, value)));
+        }
+
         /// <summary>Saklananları siler, Hits ve Misses sayaçlarını sıfırlar.</summary>
         public void Clear()
         {

@@ -4,6 +4,7 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
@@ -22,7 +23,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             yield return Case("Yaw'lı 13-gen", PrismRoom.CreateRound(1, 7, 9, 200, 13, 211, 4, 640));
             yield return Case("Sekizgen", PrismRoom.CreateOctagon(1, 0, 0, 160, 120, 50, 15, 0, 64));
             yield return Case("Boru", PrismRoom.CreateRound(1, 0, 0, 100, 24, 5, 0, 480, false, false));
-            yield return Case("Spawn odası", PlaceholderStructureSource.SpawnRoom);
+            yield return Case("Spawn odası", SiteStructureSource.SpawnRoom);
             yield return Case("Kapı ve pencere", PrismRoom.CreateRectangle(1, 0, 0, 80, 48, 37, 0, 48)
                 .WithEdge(0, EdgeState.Door).WithEdge(1, EdgeState.Window));
             yield return Case("Zeminsiz, kapılı", PrismRoom.CreateRectangle(1, 0, 0, 80, 48, 37, 0, 48, false, false)
@@ -255,7 +256,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void Build_DoesNotAllocate_WhenWarm()
         {
-            var source = new PlaceholderStructureSource();
+            var source = new SiteStructureSource();
             var rooms = new List<PrismRoom>(16);
             var builder = new StructureGeometryBuilder();
             var geometry = new StructureGeometry();

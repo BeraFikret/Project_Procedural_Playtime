@@ -3,7 +3,7 @@ using System;
 namespace ProjectProceduralPlaytime.Core.Sites
 {
     /// <summary>
-    /// Derinlik katmanına (tier) göre bölge ayarları. Şimdilik yalnızca derinlik eğilimi ve oda sayısı;
+    /// Derinlik katmanına (tier) göre bölge ayarları. Şimdilik yalnızca derinlik eğilimi ve en az oda sayısı;
     /// estetik (malzeme, ışık, ses) sonraki aşamada eklenecek.
     /// </summary>
     public readonly struct ZoneParams
@@ -14,15 +14,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Şaftın haritanın dibine (MaxWorldDepth) kadar inme olasılığı (yüzde).</summary>
         public int FullDepthPercent { get; }
 
+        /// <summary>
+        /// En az kaç oda kolu denenir. Asıl sayı şaftın boyundan gelir (WorldSettings.ChamberDoorSpacingMeters).
+        /// </summary>
         public int MinChambers { get; }
-        public int MaxChambers { get; }
 
-        private ZoneParams(int deepPercent, int fullDepthPercent, int minChambers, int maxChambers)
+        private ZoneParams(int deepPercent, int fullDepthPercent, int minChambers)
         {
             DeepPercent = deepPercent;
             FullDepthPercent = fullDepthPercent;
             MinChambers = minChambers;
-            MaxChambers = maxChambers;
         }
 
         /// <summary>
@@ -36,8 +37,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             return new ZoneParams(
                 Math.Min(80, 4 * tier),
                 tier < 3 ? 0 : Math.Min(30, 3 * (tier - 2) / 2),
-                tier <= 2 ? 1 : 0,
-                4);
+                tier <= 2 ? 1 : 0);
         }
     }
 }

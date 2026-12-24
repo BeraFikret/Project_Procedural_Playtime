@@ -14,6 +14,13 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
         public static readonly int[] Seeds = { 12345, 0, -7, 99 };
 
+        private static readonly SiteStructureSource Shared = new SiteStructureSource();
+
+        /// <summary>Seed 12345'in kök sitesi (paylaşılan kaynaktan).</summary>
+        public static Site RootSite => Shared.GetSite(Seed, SiteCoord.Root);
+
+        public static StructureCell RootShaftCell => RootSite.ShaftCell;
+
         /// <summary>[-radius, radius]² site hücreleri, Z sonra X artan.</summary>
         public static IEnumerable<SiteCoord> Square(int radius)
         {

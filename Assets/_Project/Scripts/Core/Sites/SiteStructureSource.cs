@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -11,11 +12,19 @@ namespace ProjectProceduralPlaytime.Core.Sites
     /// olduğu doğu ve kuzey trunk'larıdır, onlar komşu hücreye taşar. Bu yüzden bölgeye değen hücreler, bölgenin
     /// sitelerinde ve onların batı/güney komşularında aranır. Sıra: siteler (Z, sonra X artan), site içinde
     /// Site.Cells sırası. Önbelleği olduğu için thread-safe değildir.
+    /// <para>
+    /// Prefetch siteyi arka planda üretir (saf fonksiyon, paylaşılan durum yok); sonuç ana iş parçacığında,
+    /// CompletePrefetches ya da ilk GetSite ile önbelleğe girer. Sonuç senkron üretimle birebir aynıdır.
+    /// </para>
     /// </summary>
     public sealed class SiteStructureSource : IStructureSource
     {
         private readonly WorldSettings settings;
         private readonly SiteCache cache;
+        private readonly Dictionary<SiteKey, SitePrefetchJob> pending = new Dictionary<SiteKey, SitePrefetchJob>();
+        private readonly List<SiteKey> finished = new List<SiteKey>();
+        private readonly List<int> scratch = new List<int>();
+        private readonly List<StructureCell> touching = new List<StructureCell>();
 
         /// <param name="useCache">false ise her site her istekte yeniden üretilir (yalnızca testler için).</param>
         public SiteStructureSource(WorldSettings settings = null, bool useCache = true)
@@ -32,8 +41,120 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Orijindeki sabit başlangıç odası.</summary>
         public static PrismRoom SpawnRoom => TestComplex.Spawn.Rooms[0];
 
-        public Site GetSite(int worldSeed, SiteCoord coord) =>
-            cache != null ? cache.Get(worldSeed, coord) : SiteGenerator.Generate(worldSeed, settings, coord);
+        /// <summary>Arka planda üretilmekte olan site sayısı.</summary>
+        public int PendingCount => pending.Count;
+
+        /// <summary>Arka planda üretilip önbelleğe alınan site sayısı.</summary>
+        public long PrefetchedCount { get; private set; }
+
+        /// <summary>Ana iş parçacığında üretilmek zorunda kalınan site sayısı (önbellek kapalıyken her istek).</summary>
+        public long GeneratedNowCount { get; private set; }
+
+        public Site GetSite(int worldSeed, SiteCoord coord)
+        {
+            if (cache == null)
+            {
+                GeneratedNowCount++;
+                return SiteGenerator.Generate(worldSeed, settings, coord);
+            }
+
+            if (pending.Count > 0 && !cache.Contains(worldSeed, coord) &&
+                pending.TryGetValue(new SiteKey(worldSeed, coord), out SitePrefetchJob job))
+            {
+                // Başlamış iş beklenir (kalan süresi baştan üretmekten kısadır). Kuyrukta, başka işlerin arkasında
+                // bekleyen iş beklenmez: site burada üretilir, sonuç aynıdır; arka plandaki sonuç atılır.
+                pending.Remove(new SiteKey(worldSeed, coord));
+                if (job.HasStarted)
+                {
+                    cache.Add(job.Task.Result, worldSeed);
+                    PrefetchedCount++;
+                }
+                else
+                {
+                    GeneratedNowCount++;
+                    cache.Add(SiteGenerator.Generate(worldSeed, settings, coord), worldSeed);
+                }
+            }
+            else if (!cache.Contains(worldSeed, coord))
+            {
+                GeneratedNowCount++;
+            }
+
+            return cache.Get(worldSeed, coord);
+        }
+
+        /// <summary>Siteyi önbellekte yoksa arka planda üretmeye başlar. Önbellek kapalıysa bir şey yapmaz.</summary>
+        public void Prefetch(int worldSeed, SiteCoord coord)
+        {
+            if (cache == null || cache.Contains(worldSeed, coord)) return;
+
+            var key = new SiteKey(worldSeed, coord);
+            if (pending.ContainsKey(key)) return;
+
+            pending.Add(key, new SitePrefetchJob(worldSeed, settings, coord));
+        }
+
+        /// <summary>
+        /// Bölgenin sorgusunun okuyacağı siteleri (değen siteler ve batı/güney komşuları) hemen hazırlar:
+        /// eksik olanlar paralel üretilir, hepsi beklenir. Akış başlarken kullanılır; sıralı üretimden kısa sürer,
+        /// sonuç aynıdır. Bellek ayırır.
+        /// </summary>
+        public void PrepareNow(int worldSeed, Aabb bounds)
+        {
+            if (cache == null) return;
+
+            GetRange(bounds, out SiteCoord min, out SiteCoord max);
+            var keys = new List<SiteKey>();
+            var tasks = new List<Task<Site>>();
+            for (int z = min.Z; z <= max.Z; z++)
+            {
+                for (int x = min.X; x <= max.X; x++)
+                {
+                    var coord = new SiteCoord(x, z);
+                    if (cache.Contains(worldSeed, coord)) continue;
+
+                    var key = new SiteKey(worldSeed, coord);
+                    Task<Site> task;
+                    if (pending.TryGetValue(key, out SitePrefetchJob job) && job.HasStarted) task = job.Task;
+                    else task = Task.Run(() => SiteGenerator.Generate(worldSeed, settings, coord)); // Kuyruktaki iş beklenmez.
+
+                    pending.Remove(key);
+                    keys.Add(key);
+                    tasks.Add(task);
+                }
+            }
+
+            for (int i = 0; i < tasks.Count; i++)
+            {
+                cache.Add(tasks[i].Result, keys[i].Seed);
+                PrefetchedCount++;
+            }
+        }
+
+        /// <summary>
+        /// Biten arka plan işlerini önbelleğe alır; bitmeyenleri beklemez. Ana iş parçacığından, her karede
+        /// çağrılabilir: bekleyen iş yoksa bellek ayırmaz.
+        /// </summary>
+        public int CompletePrefetches()
+        {
+            if (pending.Count == 0) return 0;
+
+            finished.Clear();
+            foreach (KeyValuePair<SiteKey, SitePrefetchJob> pair in pending)
+            {
+                if (pair.Value.Task.IsCompleted) finished.Add(pair.Key);
+            }
+
+            for (int i = 0; i < finished.Count; i++)
+            {
+                Task<Site> task = pending[finished[i]].Task;
+                pending.Remove(finished[i]);
+                cache.Add(task.Result, finished[i].Seed);
+                PrefetchedCount++;
+            }
+
+            return finished.Count;
+        }
 
         /// <inheritdoc/>
         public void Query(int worldSeed, Aabb bounds, List<StructureCell> output)
@@ -46,11 +167,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             {
                 for (int x = min.X; x <= max.X; x++)
                 {
-                    IReadOnlyList<StructureCell> cells = GetSite(worldSeed, new SiteCoord(x, z)).Cells;
-                    for (int i = 0; i < cells.Count; i++)
-                    {
-                        if (cells[i].Bounds.TouchesRegion(bounds)) output.Add(cells[i]);
-                    }
+                    GetSite(worldSeed, new SiteCoord(x, z)).AddTouching(bounds, output, scratch);
                 }
             }
         }
@@ -66,10 +183,12 @@ namespace ProjectProceduralPlaytime.Core.Sites
             {
                 for (int x = min.X; x <= max.X; x++)
                 {
-                    IReadOnlyList<StructureCell> cells = GetSite(worldSeed, new SiteCoord(x, z)).Cells;
-                    for (int i = 0; i < cells.Count; i++)
+                    // Önce hücrenin kesin kutusu: hücre sorgusuyla aynı hücreler (oda kutusu daha bol tutulur).
+                    touching.Clear();
+                    GetSite(worldSeed, new SiteCoord(x, z)).AddTouching(bounds, touching, scratch);
+                    for (int i = 0; i < touching.Count; i++)
                     {
-                        IReadOnlyList<PrismRoom> rooms = cells[i].Rooms;
+                        IReadOnlyList<PrismRoom> rooms = touching[i].Rooms;
                         for (int r = 0; r < rooms.Count; r++)
                         {
                             if (rooms[r].Bounds.TouchesRegion(bounds)) output.Add(rooms[r]);
@@ -88,13 +207,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
             CellPortal portal = from.Portals[portalIndex];
             if (!portal.HasLink) return false;
 
-            // Bağlı hücre aynı sitede ya da (trunk ile) komşu sitededir.
+            // Bağlı hücre aynı sitede ya da (trunk ile) komşu sitededir; önce kendi sitesine bakılır.
             Aabb box = from.Bounds;
             SiteCoord center = SiteMath.SiteOf(settings, (box.Min.X + box.Max.X) * 0.5, (box.Min.Z + box.Max.Z) * 0.5);
+            if (GetSite(worldSeed, center).TryGetCell(portal.LinkedCellId, out linked)) return true;
+
             for (int dz = -1; dz <= 1; dz++)
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
+                    if (dx == 0 && dz == 0) continue;
                     if (GetSite(worldSeed, new SiteCoord(center.X + dx, center.Z + dz)).TryGetCell(portal.LinkedCellId, out linked))
                     {
                         return true;

@@ -4,6 +4,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
@@ -28,33 +30,30 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return null;
         }
 
+        // M5: üretilen odaların pencereleri yoktur (yalnızca kapı); pencere, sabit gözlem odasında denenir
+        // (CellDoorTests.Pencere_KomsuyuGosterir_AmaGecirmez). Burada her üç biçimden kapılar denenir.
         [UnityTest]
-        public IEnumerator YuvarlakOda_KapidanGecilir_PenceredenGecilmez()
+        public IEnumerator UretilenOdalar_KapidanGecilir([Values(RoomShape.Round, RoomShape.Rectangle, RoomShape.Octagon)] RoomShape shape)
         {
             CreateStreamer(true);
-            int doors = 0, windows = 0;
-            foreach (StructureCell cell in RandomCells(r => r.Shape == RoomShape.Round && r.HasFloor && r.FloorYMeters > -150.0))
+            int doors = 0;
+            foreach (StructureCell cell in RandomCells(r => r.Shape == shape))
             {
                 PrismRoom room = cell.Rooms[0];
-                for (int edge = 0; edge < room.SideCount; edge++)
+                for (int edge = 0; edge < room.SideCount && doors < 5; edge++)
                 {
-                    EdgeState state = room.GetEdge(edge);
-                    bool isDoor = state == EdgeState.Door && doors < 5;
-                    if (!isDoor && (state != EdgeState.Window || windows >= 5)) continue;
+                    if (room.GetEdge(edge) != EdgeState.Door) continue;
 
                     float passed = 0f;
-                    yield return WalkThrough(cell, edge, isDoor, value => passed = value);
-                    if (isDoor) Assert.Greater(passed, 1.5f, $"Kapıdan geçemedi: {room} kenar {edge}");
-                    else Assert.Less(passed, 0f, $"Pencereden geçti: {room} kenar {edge}");
-                    if (isDoor) doors++;
-                    else windows++;
+                    yield return WalkThrough(cell, edge, true, value => passed = value);
+                    Assert.Greater(passed, 1.5f, $"Kapıdan geçemedi: {room} kenar {edge}");
+                    doors++;
                 }
 
-                if (doors >= 5 && windows >= 5) break;
+                if (doors >= 5) break;
             }
 
             Assert.AreEqual(5, doors);
-            Assert.AreEqual(5, windows);
         }
 
         // Duvarın iç yüzüne 2 m kala başlar, dışarı doğru yürür; kapsül merkezinin iç yüzü ne kadar geçtiğini verir.
@@ -107,21 +106,31 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         [UnityTest]
-        public IEnumerator F5_KompleksinDuraklariniSiraylaGezer()
+        public IEnumerator UgrakNoktalari_ZemindeVeHepsiBaskaHucrede()
         {
             CreateStreamer();
-            var expected = new[] { TestComplex.Corridor, TestComplex.ShaftCell, TestComplex.ShaftCell, TestComplex.Spawn };
-            var heights = new[] { 0f, 0f, -112f, 0f };
-            for (int i = 0; i < 8; i++)
+            Assert.AreEqual(6, TourStops.Count);
+            // Sıra: kök şaft, trunk ortası, komşu şaft, oda, başka çaplı şaft, spawn.
+            var kinds = new[] { CellKind.Shaft, CellKind.Trunk, CellKind.Shaft, CellKind.Room, CellKind.Shaft, CellKind.Room };
+            var seen = new HashSet<ulong>();
+            for (int i = 0; i < 12; i++)
             {
-                streamer.TeleportToNextStop();
+                TeleportToNextStop();
                 Physics.SyncTransforms();
-                Assert.AreSame(expected[i % 4], streamer.TargetCell);
+                Vec3 stop = TourStops[(i + 1) % 6];
+                Assert.IsNotNull(streamer.TargetCell, $"durak {i + 1}");
+                Assert.AreEqual(kinds[i % 6], streamer.TargetCell.Kind, $"durak {i + 1}");
                 Assert.IsTrue(Physics.Raycast(targetObject.transform.position, Vector3.down, out RaycastHit floor, 2f));
-                Assert.AreEqual(heights[i % 4], floor.point.y, 0.001f);
+                Assert.AreEqual((float)stop.Y, floor.point.y, 0.001f);
                 Assert.AreEqual(LayerMask.NameToLayer("Ground"), floor.collider.gameObject.layer);
+                if (i < 6) Assert.IsTrue(seen.Add(streamer.TargetCell.Id), "her durak başka bir hücre");
                 yield return null;
             }
+
+            // Son şaft kökünkinden başka çaptadır.
+            Site other = streamer.Source.GetSite(Seed, SiteMath.SiteOf(WorldSettings.Default, TourStops[SiteTour.OtherShaftTop].X, TourStops[SiteTour.OtherShaftTop].Z));
+            Assert.AreNotEqual(RootSite.Shape.Variant, other.Shape.Variant);
+            Assert.AreSame(TestComplex.Spawn, streamer.TargetCell);
         }
 
         [UnityTest]
@@ -151,7 +160,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 // Mesh aynı ama fizik motoru eskisini tutuyor olabilir: ışınlarla da denetlenir.
                 Physics.SyncTransforms();
                 AssertEdges(TestComplex.Spawn);
-                AssertHeadroom(PlaceholderStructureSource.SpawnRoom);
+                AssertHeadroom(SiteStructureSource.SpawnRoom);
             }
         }
 
@@ -175,13 +184,13 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             TestContext.WriteLine($"GameObject {objects}, yaratılan parça {created}, kapı {doors}");
         }
 
-        // Kompleksin dört durağı ve on rastgele oda.
+        // Turun altı durağı ve sekiz rastgele oda.
         private IEnumerator Lap()
         {
             List<StructureCell> cells = RandomCells(r => r.HasFloor);
             for (int i = 0; i < 14; i++)
             {
-                if (i < 4) streamer.TeleportToNextStop();
+                if (i < 6) TeleportToNextStop();
                 else streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(cells[i].Rooms[0]));
                 yield return null;
                 yield return WaitUntilIdle();
@@ -197,7 +206,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             {
                 // Her karede başka hücreye sıçra: arka planda pişen mesh'ler yarıda bırakılır.
                 targetObject.transform.position = i % 2 == 0
-                    ? ToVector(TestComplex.Stops[2 + i / 2 % 2]) + Vector3.up * Eye
+                    ? ToVector(TourStops[1 + i / 2 % 5]) + Vector3.up * Eye
                     : ChunkStreamer3D.StandingPosition(cells[i].Rooms[0]);
                 yield return null;
             }
@@ -216,7 +225,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator CokAsagiDusen_SpawnaDoner()
         {
             CreateStreamer(true);
-            // Eşiğin 1 m altı (M5: -460, haritanın dibi -360'tan 100 m aşağıda).
+            // Eşiğin 1 m altı: -(MaxWorldDepth + 100), haritanın dibinden 100 m aşağıda.
             var deep = new Vector3(500f, (float)WorldSettings.Default.FallResetY - 1f, 300f);
             targetObject.transform.position = deep;
             body.position = deep;
@@ -251,17 +260,20 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         // StreamingMeasurementTests ile aynı ölçüler; ilk tur JIT derlemesini de içerir.
         [UnityTest]
-        public IEnumerator Olcum_Yapilar([Values(1, 2, 3)] int round, [Values("spawn", "saft")] string place)
+        public IEnumerator Olcum_Yapilar([Values(1, 2, 3)] int round, [Values("spawn", "saft", "trunk", "derin3000")] string place)
         {
             var watch = Stopwatch.StartNew();
             CreateStreamer();
-            if (place == "saft")
+            if (place != "spawn")
             {
-                yield return WaitUntilIdle();
-                streamer.TeleportToNextStop();
+                // M4b'de "saft" koridordan şafta ışınlanmaydı; M5'te tur spawn'dan doğrudan şafta gider.
+                // Hedef ölçümden önce bulunur; aramanın ürettiği siteler ölçüme girmez.
+                Vec3 floor = place == "saft" ? TourStops[SiteTour.RootShaftTop]
+                    : place == "trunk" ? TourStops[SiteTour.TrunkMiddle]
+                    : DeepestLanding(out _);
                 yield return WaitUntilIdle();
                 watch.Restart();
-                streamer.TeleportToNextStop();
+                streamer.TeleportTarget(ToVector(floor) + Vector3.up * Eye);
             }
 
             double initialMs = watch.Elapsed.TotalMilliseconds;
