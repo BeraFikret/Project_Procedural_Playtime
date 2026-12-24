@@ -268,37 +268,36 @@
 **Kapsam sınırı**
 - Modül, doku, lamba, merdiven yoktur. Modüller geldiğinde yalnızca `VolumePlacement` değişmelidir; eleme, sorgu ve geometri aynı kalır. Tek uygulaması olan bir arayüz (`IVolumeProvider`) şimdilik eklenmedi, bu ayrım yeterlidir.
 
-## 11. Geçici oda kaynağı ve açık maddeler (yapı hattı)
+## 11. Spawn kompleksi ve açık maddeler (yapı hattı)
 
-**`PlaceholderStructureSource` (GEÇİCİ, M4c'de site sistemiyle değişecek)**
-- Dünya 128 m'lik makro hücrelere bölünür. Hücreler orijine ortalıdır: (0, 0) hücresi -64..+64 m arasıdır ve içine rastgele oda konmaz.
-- Diğer hücrelerde hash ile 0-3 oda bulunur. Her oda ayrı bir 64 m'lik çeyreğe konur ve çeyrek kenarından en az 1 m içeride kalır. Bu yüzden iki oda arasında en az 2 m boşluk kesindir ve chunk yalnızca değdiği makro hücrelere bakar. En büyük yapı 62 m'dir (`MaxStructureExtentMeters`).
-- Türler: dikdörtgen (%40), sekizgen (%20), yuvarlak (%20), boru/kule (%20; 20-40 m, zeminsiz ya da tavansız olabilir). Açı 0-359 tam derece, zemin -200..+3.5 m.
-- Kenarlar: %70 Solid, %14 Door, %11 Window, %5 Open. Sığmayan kapı ve pencere Solid'e döner.
-- Geometrisi olan chunk'ların oranı yaklaşık %7'dir (seed 12345, 41×41 yatay × 9 dikey chunk).
+**`PlaceholderStructureSource` (M4a-M4b, kaldırıldı)**
+- M5'te yerini `SiteStructureSource` aldı (bkz. bölüm 12). Kodu ve testleri silindi. Oda kurallarının genel testleri (`PrismRoomRulesTests`) ve spawn testleri (`TestComplexTests`) taşındı. Legacy hattı bundan etkilenmez.
 
-**`TestComplex` (GEÇİCİ, elle yerleştirilmiş; M4c'de silinecek)**
+**`TestComplex`: kök sitenin sabit içeriği**
 
 ```
         [kuzey odası]=[gözlem odası]        = pencere
               +
-          (  spawn  )+[==== koridor 60 m ====]+(      şaft, Ø 256 m      )
+          (  spawn  )+[==== koridor 60 m ====]+(  kök şaft, Ø 256 m  )
               +                                              + kapı
         [güney odası]
 ```
 
 - Seed'den bağımsızdır. **Spawn odası** orijindedir: yarıçap 10 m, yükseklik 4 m, zemin y = 0. **16 kenarlıdır**, çünkü 24 kenarda bir kenar 2.6 m olur ve kapıya (2.8 m) yetmez. Köşeleri yarım adım kaydırılmıştır (`HalfStep`), böylece kapılı kenarlar tam +X, +Z ve -Z yönüne bakar.
-- Koridor 60 × 4 × 3 m, şaftın y = 0 platformuna açılır. Yan odalar 6 × 6 × 3 m. Gözlem odasının yalnızca penceresi vardır, içine girilemez.
+- Koridor 60 × 4 × 3 m, kök şaftın y = 0 platformuna açılır. Yan odalar 6 × 6 × 3 m. Gözlem odasının yalnızca penceresi vardır, içine girilemez.
 - Kapı varsayılanları: koridorun iki ucu ve güney odası kapalı, kuzey odası açık.
-- Kompleksin kutusuna 8 m'den yakın rastgele odalar silinir (dışlama bölgesi).
-- F5 sırayla koridor ortasına, şaftın üst platformuna, en alt platformuna (y = -112) ve spawn'a ışınlar.
+- Kök şaftın kendisi site üreticisinden gelir (iki bölüm, trunk ve kol kapılarıyla). `TestComplex` yalnızca yerini, ölçüsünü ve koridora bağlantısını tutar. Kök sitenin kolları spawn kutusuna giremez (bölüm 12).
+- Ad tarihseldir ("test" kompleksi); içerik artık kalıcıdır. Yeniden adlandırma ayrı bir iş olarak bekliyor.
+
+**F5 turu** (`SiteTour`, yalnızca Editor ve Development build)
+- Sırayla: kök şaftın üst platformu → kökün ilk (doğu) trunk'ının ortası → o trunk'ın öbür ucundaki şaftın platformu → bir oda → köke en yakın, başka çaplı şaftın üst platformu (komşu şaft hariç) → spawn.
+- Duraklar seed'e bağlıdır, ilk F5'te hesaplanır (başlangıcı yavaşlatmasın).
 
 **Açık maddeler**
-- **Erişilebilirlik garantisi yok:** kompleks dışındaki odalar birbirine bağlı değildir, kapıları boşluğa açılır. Garanti M5'te ağaç biçimli bağlantı grafıyla gelecek.
-- **Hücre içinde hücre:** mağarada asılı laboratuvar gibi iç içe hücreler için görünürlük ve "hangi hücredeyim" kuralı henüz tanımlı değil.
-- **WorldState kaydı:** kapı durumları (delta) diske yazılmıyor; kayıt sistemi gelince `DoorStateStore` oradan beslenecek.
-- **Rastgele şaft yerleşimi** M4c'nin site sistemindedir; bugün tek, sabit bir şaft vardır.
-- Merdiven/köprü (M5), grid modülleri ve maden (M6-7), yüzey binası sonraki aşamalardadır.
+- **Hücre içinde hücre:** mağarada asılı laboratuvar gibi iç içe hücreler için görünürlük ve "hangi hücredeyim" kuralı henüz tanımlı değil (M7).
+- **WorldState kaydı:** kapı durumları (delta) diske yazılmıyor; kayıt sistemi gelince `DoorStateStore` oradan beslenecek (M8).
+- **Pencereler:** üretilen odaların yalnızca kapıları var; pencere bugün yalnızca gözlem odasında. Estetik aşamasında gelecek.
+- Merdiven/köprü, grid modülleri (M6), mağara ve maden (M7), yüzey binası sonraki aşamalardadır.
 
 ## 12. Site ağacı (M5: dünya iskeleti)
 
@@ -357,4 +356,24 @@
 - Site merkezinde jitter ve kıvrımlı trunk: M6.
 - Mağara, asılı laboratuvar, maden, yüzey binası: M7. Kayıt (WorldState): M8.
 - Bölge estetiği (malzeme, ışık, ses): `ZoneParams` şimdilik yalnızca derinlik eğilimi ve kol sayısı tutar.
-- World tarafı (akışın yeni kaynağa geçmesi, HUD, F5 turu) aşama 2'dedir; `PlaceholderStructureSource` o zamana dek durur.
+- **Site üretimi akışı bekletebilir:** bir site ortalama ~1 ms'de, en kötü ~10 ms'de üretilir ve bütçeye girmez. Yeni bir site sırasına girerken bir karede kısa takılma olabilir. Çözüm adayı: komşu siteleri arka planda önceden üretmek.
+- `TestComplex` adı tarihsel; yeniden adlandırılması bekliyor.
+
+**World tarafı (M5 aşama 2)**
+- `ChunkStreamer3D` kaynağı `SiteStructureSource`'tur. Hücre/portal görünürlüğü ve iki kademeli akış (M4b) aynen sürer; yalnızca hücrelerin geldiği yer değişti.
+- HUD (F3): site hücresi, tier, ebeveyn yönü, şaft çapı/derinliği/kapağı, bağlantı ve kol sayısı, hücre türü (trunk dahil).
+- F5 turu: bölüm 11.
+
+**Ölçümler** (seed 12345, batchmode, `-nographics`)
+
+| Yer | Dolu parça | GameObject | Collider | Mesh (çizilen/kurulu) | İlk kare ms |
+|---|---|---|---|---|---|
+| Spawn (M4b → M5) | 26 → 26 | 61 → 61 | 33 → 33 | 28/52 → 28/52 | ~1.1 → ~4.3-7 |
+| Kök şaft üstü (M4b → M5) | 110 → 119 | 231 → 261 | 113 → 157 | 111/163 → 146/200 | — |
+| Trunk ortası (478 m) | 14 | 93 | 31 | 28/28 | ~1.4 |
+| 360 m şaftın dibi | 77 | 227 | 116 | 105/117 | ~7-13 |
+
+- Spawn'ın ilk karesi pahalılaştı: ilk sorgu kök siteyi ve batı/güney komşularını üretir (site başına ~1 ms). Tek seferliktir.
+- Uzun trunk boyunca dört gidiş-dönüş: en çok 16 trunk parçası (sınır 9 × 2 × 2), 218 GameObject; havuz ilk geçişten sonra yeni görünüm yaratmaz (98 yaratılan, 410 yeniden kullanılan).
+- RampPlanner, 360 m'lik şaftta 5 kapıyla: 0.002-0.004 ms (134-268 dilim).
+- Bellek: site başına ~245 KB, 64 sitelik önbellek ~15 MB.
