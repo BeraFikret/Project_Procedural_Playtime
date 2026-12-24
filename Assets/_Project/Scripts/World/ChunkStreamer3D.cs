@@ -4,6 +4,7 @@ using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Pooling;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using Unity.Jobs;
@@ -44,9 +45,7 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private float visibilityGraceSeconds = (float)CellStreamingPlanner.DefaultGraceSeconds;
 
         private readonly WorldSettings settings = WorldSettings.Default;
-
-        // GEÇİCİ kaynak; M4c'de site sistemiyle değişecek.
-        private readonly IStructureSource source = new PlaceholderStructureSource();
+        private readonly SiteStructureSource source = new SiteStructureSource();
 
         private readonly DoorStateStore doorStates = new DoorStateStore();
         private readonly List<StructureCell> rendered = new List<StructureCell>();
@@ -73,7 +72,9 @@ namespace ProjectProceduralPlaytime.World
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
+        private Vec3[] tourStops;
         private int nextTourStop = 1;
+        private bool hasTargetSite;
 
         // Geometrisi hazır, mesh'i henüz yüklenmemiş görünüm.
         private ChunkView3D buildingView;
@@ -88,6 +89,18 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Hedefin bulunduğu hücre; boşluktaysa null.</summary>
         public StructureCell TargetCell { get; private set; }
+
+        /// <summary>Hedefin üstünde bulunduğu site (HUD için); site karesi değişince yenilenir.</summary>
+        public Site TargetSite { get; private set; }
+
+        /// <summary>Yapıların kaynağı (testler ve HUD için).</summary>
+        public SiteStructureSource Source => source;
+
+        /// <summary>
+        /// F5 durakları (zemin noktaları); sıra <see cref="SiteTour"/>'dadır. İlk istekte hesaplanır: birkaç site
+        /// üretir, başlangıcı yavaşlatmasın.
+        /// </summary>
+        public IReadOnlyList<Vec3> TourStops => tourStops ?? (tourStops = SiteTour.Build(source, worldSeed));
 
         public int RenderedCellCount => rendered.Count;
         public int PreparedCellCount => prepared.Count;
@@ -126,7 +139,7 @@ namespace ProjectProceduralPlaytime.World
         public int BakedPartCount { get; private set; }
 
         /// <summary>Spawn odasının ortasında, ayakta duruş yüksekliği.</summary>
-        public static Vector3 SpawnPosition => StandingPosition(PlaceholderStructureSource.SpawnRoom);
+        public static Vector3 SpawnPosition => StandingPosition(SiteStructureSource.SpawnRoom);
 
         /// <summary>
         /// Ayarları koddan verir (testler ve sahne kurulum script'i için). Awake'ten önce çağrılmalıdır.
@@ -215,13 +228,17 @@ namespace ProjectProceduralPlaytime.World
             return count;
         }
 
-        /// <summary>Hata ayıklama: hedefi test kompleksinin sıradaki durağına ışınlar.</summary>
+        /// <summary>
+        /// Hata ayıklama: hedefi turun sıradaki durağına ışınlar (kök şaft, trunk ortası, komşu şaft, oda,
+        /// başka çaplı şaft, spawn).
+        /// </summary>
         public void TeleportToNextStop()
         {
             if (pool == null || target == null) return;
 
-            Vec3 floor = TestComplex.Stops[nextTourStop];
-            nextTourStop = (nextTourStop + 1) % TestComplex.Stops.Count;
+            IReadOnlyList<Vec3> stops = TourStops;
+            Vec3 floor = stops[nextTourStop];
+            nextTourStop = (nextTourStop + 1) % stops.Count;
             TeleportTarget(new Vector3((float)floor.X, (float)floor.Y + TargetHeightAboveFloor, (float)floor.Z));
         }
 
@@ -284,6 +301,7 @@ namespace ProjectProceduralPlaytime.World
                 return;
             }
 
+            UpdateTargetSite();
             doors.Tick(Time.deltaTime);
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
@@ -323,6 +341,17 @@ namespace ProjectProceduralPlaytime.World
                 horizontal * horizontal * vertical);
         }
 
+        // Yalnızca site karesi değişince kaynağa sorar; önbellekte olan site bellek ayırmaz.
+        private void UpdateTargetSite()
+        {
+            Vector3 position = target.position;
+            SiteCoord coord = SiteMath.SiteOf(settings, position.x, position.z);
+            if (hasTargetSite && TargetSite.Coord == coord) return;
+
+            TargetSite = source.GetSite(worldSeed, coord);
+            hasTargetSite = true;
+        }
+
         private Chunk3Coord ChunkAt(Vector3 position) => Chunk3Math.FromWorld(settings, position.x, position.y, position.z);
 
         // Her karede çalışır: oyuncu hücresinin içindeyken yalnızca birkaç karşılaştırmadır.
@@ -336,6 +365,7 @@ namespace ProjectProceduralPlaytime.World
         // Görünür kümeyi ve yükleme planını yeniler, kademesi değişen parçaları bu karede açıp kapatır.
         private void Refresh()
         {
+            UpdateTargetSite();
             Vector3 position = target.position;
             Vec3 eye = ToVec3(position);
             TargetChunk = ChunkAt(position);

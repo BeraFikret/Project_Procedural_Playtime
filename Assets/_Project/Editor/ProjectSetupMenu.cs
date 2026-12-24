@@ -1,5 +1,6 @@
 using System;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEditor;
@@ -226,7 +227,7 @@ namespace ProjectProceduralPlaytime.EditorTools
         // Oyuncu zaten spawn odasının içindeyse yeri değiştirilmez.
         private static void MovePlayerIntoSpawnRoom(Transform player)
         {
-            PrismRoom room = PlaceholderStructureSource.SpawnRoom;
+            PrismRoom room = SiteStructureSource.SpawnRoom;
             var footprint = new RoomFootprint();
             footprint.Compute(room);
             Vector3 position = player.position;

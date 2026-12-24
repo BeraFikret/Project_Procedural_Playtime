@@ -69,6 +69,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
                     IReadOnlyList<StructureCell> cells = GetSite(worldSeed, new SiteCoord(x, z)).Cells;
                     for (int i = 0; i < cells.Count; i++)
                     {
+                        // Önce hücrenin kesin kutusu: hücre sorgusuyla aynı hücreler (oda kutusu daha bol tutulur).
+                        if (!cells[i].Bounds.TouchesRegion(bounds)) continue;
+
                         IReadOnlyList<PrismRoom> rooms = cells[i].Rooms;
                         for (int r = 0; r < rooms.Count; r++)
                         {
