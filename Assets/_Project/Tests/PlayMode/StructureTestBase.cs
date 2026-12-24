@@ -3,7 +3,9 @@ using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
+using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
@@ -67,21 +69,159 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
-        // Kompleksin dışındaki rastgele odalar, orijine yakından uzağa.
+        // Site üreticisinin oda kollarındaki odalar (sabit kompleks hariç), orijine yakından uzağa. Siteler
+        // seyrek olduğu için (640 m'de bir şaft) kutu ±2 km'dir: ~6×6 site, yaklaşık 80 oda.
         protected static List<StructureCell> RandomCells(Predicate<PrismRoom> match)
         {
             var cells = new List<StructureCell>();
-            new PlaceholderStructureSource().Query(
-                Seed, new Aabb(new Vec3(-700, -300, -700), new Vec3(700, 100, 700)), cells);
-            cells.RemoveAll(c => TestComplex.TryGetCell(c.Id, out _) || !match(c.Rooms[0]));
+            new SiteStructureSource().Query(
+                Seed, new Aabb(new Vec3(-2000, -400, -2000), new Vec3(2000, 100, 2000)), cells);
+            cells.RemoveAll(c => c.Kind != CellKind.Room || TestComplex.TryGetCell(c.Id, out _) || !match(c.Rooms[0]));
             cells.Sort((a, b) => Distance(a).CompareTo(Distance(b)));
             return cells;
+        }
+
+        /// <summary>Kök sitenin hiçbir hücresinin görülemeyeceği kadar uzak (tier 3) bir oda.</summary>
+        protected static StructureCell FarRoom()
+        {
+            var source = new SiteStructureSource();
+            foreach (SiteCoord coord in new[] { new SiteCoord(3, 0), new SiteCoord(2, 1), new SiteCoord(1, 2), new SiteCoord(0, 3), new SiteCoord(-3, 0) })
+            {
+                Site site = source.GetSite(Seed, coord);
+                if (site.Chambers.Count > 0 && site.TryGetCell(site.Chambers[0].Room.Id, out StructureCell room)) return room;
+            }
+
+            throw new AssertionException("Tier 3'te oda yok.");
+        }
+
+        /// <summary>Köke en yakın, haritanın dibine (-360 m) inen şaftın en alt platformu (zemin noktası).</summary>
+        protected static Vec3 DeepestLanding(out Site site)
+        {
+            var source = new SiteStructureSource();
+            for (int radius = 1; radius <= 8; radius++)
+            {
+                for (int z = -radius; z <= radius; z++)
+                {
+                    for (int x = -radius; x <= radius; x++)
+                    {
+                        if (Math.Abs(x) + Math.Abs(z) != radius) continue;
+
+                        site = source.GetSite(Seed, new SiteCoord(x, z));
+                        if (site.Shape.FloorY != -WorldSettings.Default.MaxWorldDepthMeters * 16) continue;
+
+                        int landings = 0;
+                        foreach (RampSegment segment in site.Shaft.Segments) if (segment.IsLanding) landings++;
+                        return site.Shaft.GetLandingCenter(landings - 1);
+                    }
+                }
+            }
+
+            throw new AssertionException("Köke yakın 360 m'lik şaft yok.");
+        }
+
+        /// <summary>Akışın kendi kaynağından kök site (aynı nesneler).</summary>
+        protected Site RootSite => streamer.Source.GetSite(Seed, SiteCoord.Root);
+
+        protected static CellPortal PortalAtSlot(StructureCell cell, int slot)
+        {
+            int index = cell.IndexOfSlot(slot);
+            if (index < 0) throw new AssertionException($"{cell} slot {slot}: portal yok");
+            return cell.Portals[index];
+        }
+
+        protected DoorView DoorAtSlot(StructureCell cell, int slot)
+        {
+            Assert.IsTrue(streamer.TryGetDoor(PortalAtSlot(cell, slot).DoorId, out DoorView door), $"{cell} slot {slot}: kapı sahnede yok");
+            return door;
         }
 
         private static double Distance(StructureCell cell)
         {
             PrismRoom room = cell.Rooms[0];
             return room.CenterXMeters * room.CenterXMeters + room.CenterZMeters * room.CenterZMeters;
+        }
+
+        // CharacterMovement ile aynı kural: yatay hız doğrudan verilir, yerden kesilince yarıya iner.
+        protected IEnumerator WalkTo(Vector3 goal, float speed, WalkStats stats)
+        {
+            int stuck = 0;
+            while (true)
+            {
+                Vector3 toGoal = goal - body.position;
+                toGoal.y = 0f;
+                if (toGoal.magnitude < 0.3f) yield break;
+
+                // CharacterMovement'ın yer kontrolü: kapsül merkezinden 1.2 m aşağı, "Ground" layer'ı.
+                Assert.IsTrue(
+                    Physics.Raycast(body.position, Vector3.down, out RaycastHit floor, 10f, LayerMask.GetMask("Ground")),
+                    $"altında zemin yok: {body.position}");
+                bool grounded = floor.distance <= 1.2f;
+                Vector3 velocity = toGoal.normalized * (grounded ? speed : speed * 0.5f);
+                body.linearVelocity = new Vector3(velocity.x, body.linearVelocity.y, velocity.z);
+                Vector3 before = body.position;
+                yield return new WaitForFixedUpdate();
+
+                stats.Steps++;
+                if (!grounded) stats.Airborne++;
+                stats.HighestGap = Mathf.Max(stats.HighestGap, floor.distance);
+                Vector3 step = body.position - before;
+                step.y = 0f;
+                stats.Distance += step.magnitude;
+                stuck = step.magnitude < speed * Time.fixedDeltaTime * 0.2f ? stuck + 1 : 0;
+                Assert.Less(stuck, 10, $"takıldı: {body.position} hedef {goal}");
+            }
+        }
+
+        protected sealed class WalkStats
+        {
+            public int Steps;
+            public int Airborne;
+            public float HighestGap;
+            public float Distance;
+        }
+
+        /// <summary>
+        /// Rampanın orta çizgisinin dilim sınırlarındaki noktaları: <paramref name="fromLanding"/>. platformun
+        /// ortasından <paramref name="toLanding"/>. platformun ortasına (aşağı doğru).
+        /// </summary>
+        protected static List<Vector3> RampPath(Shaft shaft, int fromLanding, int toLanding)
+        {
+            var footprint = new RoomFootprint();
+            footprint.Compute(shaft.Room);
+            var path = new List<Vector3> { ToVector(shaft.GetLandingCenter(fromLanding)) };
+            int landings = 0;
+            bool started = false;
+            foreach (RampSegment segment in shaft.Segments)
+            {
+                if (segment.IsLanding)
+                {
+                    if (landings == toLanding) break;
+                    if (landings++ == fromLanding) started = true;
+                }
+
+                if (!started) continue;
+
+                Vector3 corner = ToVector(footprint.InsetCorner(footprint.Next(segment.Edge), 2.0));
+                corner.y = (float)segment.EndY;
+                path.Add(corner);
+            }
+
+            path.Add(ToVector(shaft.GetLandingCenter(toLanding)));
+            return path;
+        }
+
+        /// <summary>Kapının (kenar, y) önündeki platformun sırası.</summary>
+        protected static int LandingIndexOf(Shaft shaft, int edge, double y)
+        {
+            int index = 0;
+            foreach (RampSegment segment in shaft.Segments)
+            {
+                if (!segment.IsLanding) continue;
+                if (segment.Edge == edge && Math.Abs(segment.StartY - y) < 1e-6) return index;
+                index++;
+            }
+
+            throw new AssertionException($"Kenar {edge}, y {y}: platform yok.");
         }
 
         protected static CellPortal PortalAt(StructureCell cell, int edge)
@@ -137,8 +277,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 bool isClosedDoor = state == EdgeState.Door && DoorAt(cell, edge).State == DoorState.Closed;
                 Assert.AreEqual(state == EdgeState.Solid || isClosedDoor, hit, $"{room} kenar {edge} {state}");
 
-                // Kanat duvarın dış yüzüne yaslıdır ve 0.1 m kalındır: içeriden 0.2 m geride görünür.
-                if (hit) Assert.AreEqual(isClosedDoor ? 1.2f : 1f, wall.distance, 0.002f);
+                // Kanat, sahibinin duvarının içinde, dış yüze yaslı ve 0.1 m kalındır: sahibin içinden 0.2 m
+                // geride, karşı odanın içinden tam ortak düzlemde (0.3 m geride) görünür.
+                bool owns = state != EdgeState.Door || PortalAt(cell, edge).OwnsDoor;
+                if (hit) Assert.AreEqual(isClosedDoor ? (owns ? 1.2f : 1.3f) : 1f, wall.distance, 0.002f);
             }
         }
 
@@ -154,17 +296,24 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         protected static Vector3 ToVector(Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
 
-        /// <summary>Kompleksin yüklü parçalarının collider mesh'lerinin köşeleri.</summary>
-        protected Dictionary<CellPart, Vector3[]> Snapshot()
+        /// <summary>Kök sitenin (kompleks, şaft, trunk'lar, kollar) yüklü parçalarının collider mesh'lerinin köşeleri.</summary>
+        protected Dictionary<CellPart, Vector3[]> Snapshot() => Snapshot(RootSite.Cells);
+
+        /// <summary>Verilen hücrelerin yüklü parçalarının collider mesh'lerinin köşeleri.</summary>
+        protected Dictionary<CellPart, Vector3[]> Snapshot(IEnumerable<StructureCell> cells)
         {
             var result = new Dictionary<CellPart, Vector3[]>();
-            foreach (StructureCell cell in TestComplex.Cells)
+            WorldSettings settings = WorldSettings.Default;
+            foreach (StructureCell cell in cells)
             {
-                for (int y = -5; y <= 5; y++)
+                Aabb b = cell.Bounds;
+                Chunk3Coord min = Chunk3Math.FromWorld(settings, b.Min.X, b.Min.Y, b.Min.Z);
+                Chunk3Coord max = Chunk3Math.FromWorld(settings, b.Max.X, b.Max.Y, b.Max.Z);
+                for (int y = min.Y; y <= max.Y; y++)
                 {
-                    for (int z = -4; z <= 4; z++)
+                    for (int z = min.Z; z <= max.Z; z++)
                     {
-                        for (int x = -4; x <= 8; x++)
+                        for (int x = min.X; x <= max.X; x++)
                         {
                             var part = new CellPart(new Chunk3Coord(x, y, z), cell.Id);
                             if (!streamer.TryGetPartView(part, out ChunkView3D view)) continue;

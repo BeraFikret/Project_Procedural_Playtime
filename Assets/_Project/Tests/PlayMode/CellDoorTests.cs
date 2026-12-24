@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
@@ -51,7 +52,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             AssertShown(TestComplex.Spawn, true);
             AssertShown(TestComplex.Corridor, false);
             Assert.AreEqual(CellTier.Prepared, streamer.GetTier(TestComplex.Corridor.Id));
-            Assert.AreEqual(0, ViewsOf(TestComplex.ShaftCell).Count, "iki kapı ötedeki şaft kurulmaz");
+            Assert.AreEqual(0, ViewsOf(RootSite.ShaftCell).Count, "iki kapı ötedeki şaft kurulmaz");
 
             List<ChunkView3D> before = ViewsOf(TestComplex.Corridor);
             int baked = streamer.BakedPartCount;
@@ -64,7 +65,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             yield return SetDoor(door, true);
             yield return WaitUntilIdle();
-            AssertShown(TestComplex.ShaftCell, false);
+            AssertShown(RootSite.ShaftCell, false);
 
             // Kapanırken kapı tamamen kapanana kadar arkası görünür kalır.
             Assert.IsTrue(streamer.TryToggleDoor(door));
@@ -82,15 +83,15 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             DoorView door = DoorAt(TestComplex.Spawn, ToCorridor);
             yield return SetDoor(door, true);
             yield return WaitUntilIdle();
-            Assert.Greater(ViewsOf(TestComplex.ShaftCell).Count, 0);
+            Assert.Greater(ViewsOf(RootSite.ShaftCell).Count, 0);
 
             yield return SetDoor(door, false);
             yield return null;
-            Assert.AreEqual(CellTier.Hidden, streamer.GetTier(TestComplex.ShaftCell.Id));
-            Assert.Greater(ViewsOf(TestComplex.ShaftCell).Count, 0, "hemen boşaltılmaz");
+            Assert.AreEqual(CellTier.Hidden, streamer.GetTier(RootSite.ShaftCell.Id));
+            Assert.Greater(ViewsOf(RootSite.ShaftCell).Count, 0, "hemen boşaltılmaz");
             yield return new WaitForSeconds(3.2f);
             yield return WaitUntilIdle();
-            Assert.AreEqual(0, ViewsOf(TestComplex.ShaftCell).Count);
+            Assert.AreEqual(0, ViewsOf(RootSite.ShaftCell).Count);
             AssertShown(TestComplex.Corridor, false);
         }
 
@@ -204,7 +205,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return SetDoor(DoorAt(TestComplex.Spawn, ToNorth), false);
 
             // Kompleksin yükleme alanının dışındaki bir odaya git: spawn bütünüyle boşalır.
-            StructureCell far = RandomCells(r => r.HasFloor).Find(c => System.Math.Abs(c.Rooms[0].CenterXMeters) > 500.0);
+            StructureCell far = FarRoom();
             streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(far.Rooms[0]));
             yield return null;
             yield return WaitUntilIdle();
@@ -256,83 +257,22 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator SaftaGidipDon_ColliderMeshleriBirebirAyni()
         {
             CreateStreamer(false, 0f);
-            streamer.TeleportToNextStop();
-            streamer.TeleportToNextStop();
+            streamer.TeleportToNextStop(); // Kök şaftın üst platformu.
             yield return null;
             yield return WaitUntilIdle();
             Dictionary<CellPart, Vector3[]> before = Snapshot();
             Assert.Greater(before.Count, 20);
 
-            StructureCell far = RandomCells(r => r.HasFloor).Find(c => c.Rooms[0].CenterXMeters < -500.0);
+            StructureCell far = FarRoom();
             streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(far.Rooms[0]));
             yield return null;
             yield return WaitUntilIdle();
             Assert.AreEqual(0, Snapshot().Count);
 
-            streamer.TeleportTarget(ToVector(TestComplex.Stops[2]) + Vector3.up * Eye);
+            streamer.TeleportTarget(ToVector(streamer.TourStops[SiteTour.RootShaftTop]) + Vector3.up * Eye);
             yield return null;
             yield return WaitUntilIdle();
             AssertSame(before, Snapshot());
-        }
-
-        // CharacterMovement ile aynı kural: yatay hız doğrudan verilir, yerden kesilince yarıya iner.
-        private IEnumerator WalkTo(Vector3 goal, float speed, WalkStats stats)
-        {
-            int stuck = 0;
-            while (true)
-            {
-                Vector3 toGoal = goal - body.position;
-                toGoal.y = 0f;
-                if (toGoal.magnitude < 0.3f) yield break;
-
-                // CharacterMovement'ın yer kontrolü: kapsül merkezinden 1.2 m aşağı, "Ground" layer'ı.
-                Assert.IsTrue(
-                    Physics.Raycast(body.position, Vector3.down, out RaycastHit floor, 10f, LayerMask.GetMask("Ground")),
-                    $"altında zemin yok: {body.position}");
-                bool grounded = floor.distance <= 1.2f;
-                Vector3 velocity = toGoal.normalized * (grounded ? speed : speed * 0.5f);
-                body.linearVelocity = new Vector3(velocity.x, body.linearVelocity.y, velocity.z);
-                Vector3 before = body.position;
-                yield return new WaitForFixedUpdate();
-
-                stats.Steps++;
-                if (!grounded) stats.Airborne++;
-                stats.HighestGap = Mathf.Max(stats.HighestGap, floor.distance);
-                Vector3 step = body.position - before;
-                step.y = 0f;
-                stats.Distance += step.magnitude;
-                stuck = step.magnitude < speed * Time.fixedDeltaTime * 0.2f ? stuck + 1 : 0;
-                Assert.Less(stuck, 10, $"takıldı: {body.position} hedef {goal}");
-            }
-        }
-
-        private sealed class WalkStats
-        {
-            public int Steps;
-            public int Airborne;
-            public float HighestGap;
-            public float Distance;
-        }
-
-        // Rampanın orta çizgisinin, dilim sınırlarındaki noktaları; üst platformun ortasından başlar.
-        private static List<Vector3> RampPath(int levels)
-        {
-            Shaft shaft = TestComplex.Shaft;
-            var footprint = new RoomFootprint();
-            footprint.Compute(shaft.Room);
-            var path = new List<Vector3> { ToVector(shaft.GetLandingCenter(0)) };
-            int landings = 0;
-            foreach (RampSegment segment in shaft.Segments)
-            {
-                if (segment.IsLanding && landings++ == levels) break;
-
-                Vector3 corner = ToVector(footprint.InsetCorner(footprint.Next(segment.Edge), 2.0));
-                corner.y = (float)segment.EndY;
-                path.Add(corner);
-            }
-
-            path.Add(ToVector(shaft.GetLandingCenter(levels)));
-            return path;
         }
 
         [UnityTest]
@@ -347,16 +287,18 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var approach = new WalkStats();
             yield return WalkTo(new Vector3(8f, 0f, 0f), speed, approach);
             yield return SetDoor(DoorAt(TestComplex.Spawn, ToCorridor), true);
-            Vector3 shaftDoor = ToVector(TestComplex.ShaftCell.GetFootprint(0).OuterMiddle(32));
+            Shaft shaft = RootSite.Shaft;
+            Vector3 shaftDoor = ToVector(RootSite.ShaftCell.GetFootprint(0).OuterMiddle(32));
             yield return WalkTo(shaftDoor + Vector3.left * 2f, speed, approach);
             Assert.AreSame(TestComplex.Corridor, streamer.TargetCell);
             yield return SetDoor(DoorAt(TestComplex.Corridor, 1), true);
 
-            List<Vector3> path = RampPath(3);
+            // M4b'de üç kat aşağısı hep -42 m idi; kök şaftta artık trunk kapıları da var, platformlar onlardan gelir.
+            List<Vector3> path = RampPath(shaft, 0, 3);
             var down = new WalkStats();
             foreach (Vector3 point in path) yield return WalkTo(point, speed, down);
-            Assert.AreSame(TestComplex.ShaftCell, streamer.TargetCell);
-            Assert.AreEqual(-42f + 1f, body.position.y, 0.1f, "üç kat aşağıda, platformun üstünde");
+            Assert.AreEqual(RootSite.ShaftCell.Id, streamer.TargetCell.Id);
+            Assert.AreEqual((float)shaft.LandingOf(3).StartY + 1f, body.position.y, 0.1f, "üç kat aşağıda, platformun üstünde");
 
             var up = new WalkStats();
             for (int i = path.Count - 1; i >= 0; i--)
@@ -382,7 +324,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             CreateStreamer(true);
             Time.timeScale = 4f;
-            Shaft shaft = TestComplex.Shaft;
+            Shaft shaft = RootSite.Shaft;
             var footprint = new RoomFootprint();
             footprint.Compute(shaft.Room);
             for (int i = 0; i < 12; i++)
