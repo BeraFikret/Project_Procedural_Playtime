@@ -46,6 +46,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.IsTrue(sun.enabled);
             Assert.AreEqual(0.8f, sun.intensity, 0.001f);
             Assert.AreEqual(LightShadows.Soft, sun.shadows);
+            Assert.AreEqual(10f, sun.shadowNearPlane, "küçük değer büyük tavanlarda ışık sızdırır");
             Assert.AreEqual(CameraClearFlags.SolidColor, camera.clearFlags);
             Assert.AreEqual(RenderSettings.fogColor, camera.backgroundColor);
         }

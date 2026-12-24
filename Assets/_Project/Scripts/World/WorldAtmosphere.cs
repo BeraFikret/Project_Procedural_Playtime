@@ -22,6 +22,10 @@ namespace ProjectProceduralPlaytime.World
         private static readonly Color SunColor = new Color(0.92f, 0.96f, 1f);
         private const float SunIntensity = 0.8f;
 
+        // Gölge kamerasının yakın düzlemi geri alınır; yoksa 60 m'lik tavan üçgenleri bu düzlemde ezilir ve
+        // kapalı odaya güneş sızar.
+        private const float SunShadowNearPlane = 10f;
+
         [SerializeField] private WorldStreamerBase streamer;
         [Tooltip("Gökyüzü ışığı (Directional Light). Yeraltına girmesini tavan plakalarının gölgesi engeller.")]
         [SerializeField] private Light sun;
@@ -69,6 +73,7 @@ namespace ProjectProceduralPlaytime.World
                 sun.color = SunColor;
                 sun.intensity = SunIntensity;
                 sun.shadows = LightShadows.Soft;
+                sun.shadowNearPlane = SunShadowNearPlane;
             }
 
             Camera cameraToSet = targetCamera != null ? targetCamera : Camera.main;

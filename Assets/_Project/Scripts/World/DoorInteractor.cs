@@ -1,0 +1,86 @@
+using ProjectProceduralPlaytime.Core.Structures;
+using UnityEngine;
+
+namespace ProjectProceduralPlaytime.World
+{
+    /// <summary>Bakılan kapıyı bulur, ekranda ipucu gösterir ve E ile açıp kapatır.</summary>
+    public class DoorInteractor : MonoBehaviour
+    {
+        private const float Reach = 3f;
+        private const float RefusedSeconds = 1.5f;
+
+        [Tooltip("Işının çıktığı kamera.")]
+        [SerializeField] private Transform cameraTransform;
+        [SerializeField] private ChunkStreamer3D streamer;
+
+        private readonly GUIContent openHint = new GUIContent("E: kapıyı aç");
+        private readonly GUIContent closeHint = new GUIContent("E: kapıyı kapat");
+        private readonly GUIContent refusedHint = new GUIContent("Kapının arasında duruyorsun");
+        private GUIStyle style;
+        private float refusedUntil;
+
+        /// <summary>Şu an bakılan kapı; yoksa null.</summary>
+        public DoorView LookedDoor { get; private set; }
+
+        /// <summary>Referansları koddan verir (testler ve sahne kurulum script'i için).</summary>
+        public void Configure(Transform cameraTransform, ChunkStreamer3D streamer)
+        {
+            this.cameraTransform = cameraTransform;
+            this.streamer = streamer;
+        }
+
+        /// <summary>Bakılan kapıyı açar ya da kapatır.</summary>
+        public bool TryInteract()
+        {
+            if (LookedDoor == null) return false;
+            if (streamer.TryToggleDoor(LookedDoor)) return true;
+
+            refusedUntil = Time.unscaledTime + RefusedSeconds;
+            return false;
+        }
+
+        private void Awake()
+        {
+            // GUILayout kullanılmıyor; kapatınca OnGUI'nin kare başına ek yükü azalır.
+            useGUILayout = false;
+            if (cameraTransform != null && streamer != null) return;
+
+            Debug.LogError("DoorInteractor: Camera Transform ya da Streamer atanmamış.", this);
+            enabled = false;
+        }
+
+        private void Update()
+        {
+            LookedDoor = null;
+
+            // Eski hat (LegacyGrid) seçiliyken yapı akışı kapalıdır, kapı da yoktur.
+            if (!streamer.isActiveAndEnabled) return;
+
+            // Önce duvara değerse kapı bulunmaz: duvarın arkasından kapı açılamaz.
+            if (Physics.Raycast(
+                    cameraTransform.position, cameraTransform.forward, out RaycastHit hit, Reach,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide) &&
+                streamer.TryGetDoor(hit.collider, out DoorView door))
+            {
+                LookedDoor = door;
+            }
+
+            if (Input.GetKeyDown(KeyCode.E)) TryInteract();
+        }
+
+        private void OnGUI()
+        {
+            if (LookedDoor == null) return;
+
+            if (style == null)
+            {
+                style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleCenter, fontSize = 16 };
+                style.normal.textColor = Color.white;
+            }
+
+            bool isOpen = LookedDoor.State != DoorState.Closed && !LookedDoor.IsClosing;
+            GUIContent hint = Time.unscaledTime < refusedUntil ? refusedHint : isOpen ? closeHint : openHint;
+            GUI.Box(new Rect(Screen.width * 0.5f - 130f, Screen.height * 0.6f, 260f, 32f), hint, style);
+        }
+    }
+}

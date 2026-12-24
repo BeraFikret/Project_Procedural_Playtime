@@ -57,6 +57,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
             throw new ArgumentOutOfRangeException(nameof(level), level, "Böyle bir kat yok.");
         }
 
+        /// <summary>Kat platformunun yürünen yüzeyinin ortası.</summary>
+        public Vec3 GetLandingCenter(int level)
+        {
+            RampSegment landing = LandingOf(level);
+            var footprint = new RoomFootprint();
+            footprint.Compute(Room);
+            Vec3 wall = (footprint.Inner[landing.Edge] + footprint.Inner[footprint.Next(landing.Edge)]) * 0.5;
+            Vec3 center = wall - footprint.Normals[landing.Edge] * (StructureUnits.ToMeters(Spec.RampWidth) * 0.5);
+            return At(center, landing.StartY);
+        }
+
         private static RampSegment[] CreateSegments(ShaftSpec spec)
         {
             var result = new List<RampSegment>();

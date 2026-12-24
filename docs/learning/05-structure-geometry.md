@@ -10,7 +10,7 @@ Büyük bir dünyayı tek seferde tasarlamak zordur, o yüzden işi üçe böld�
 
 | Ölçek | Soru | Durum |
 |---|---|---|
-| Site | Burada ne var? (şaft, laboratuvar, maden) | M4b'de gelecek |
+| Site | Burada ne var? (şaft, laboratuvar, maden) | M4c'de gelecek |
 | **Yapı** | Odalar nerede, hangi biçimde? | **Bu not** |
 | Detay | Odanın içinde ne var? | Daha sonra |
 
@@ -20,7 +20,7 @@ Yere bir çokgen çiz ve onu yukarı doğru uzat: buna **prizma** denir. `PrismR
 
 Yuvarlak oda aslında tam yuvarlak değildir. Ekran kartı yalnızca üçgen çizer, o yüzden daireyi 12-32 kenarlı bir çokgenle taklit ederiz.
 
-Başlangıç odasının kuşbakışı planı (`#` duvar, `+` kapı, `.` zemin):
+Başlangıç odasının bu notun yazıldığı günkü kuşbakışı planı (`#` duvar, `+` kapı, `.` zemin; kapıların bugünkü yeri için [06](06-cells-portals-doors.md)):
 
 ```
               ########.########
@@ -94,7 +94,7 @@ Boş chunk'larda bunların hiçbiri olmaz. Chunk'ların yaklaşık %94'ü boş o
 | Dosya | Cevapladığı soru |
 |---|---|
 | `Core/Structures/PrismRoom.cs` | Bir oda nasıl tarif edilir? |
-| `Core/Structures/PlaceholderStructureSource.cs` | Hangi oda nerede? (**geçici**, M4b'de değişecek) |
+| `Core/Structures/PlaceholderStructureSource.cs` | Hangi oda nerede? (**geçici**, M4c'de değişecek) |
 | `Core/Structures/RoomFootprint.cs` | Odanın köşeleri nerede? |
 | `Core/Structures/StructureGeometryBuilder.cs` | Odanın yüzleri neler? |
 | `Core/Geometry/PolygonClipper.cs` | Bu yüzün ne kadarı bu chunk'ta? |
@@ -105,9 +105,9 @@ Boş chunk'larda bunların hiçbiri olmaz. Chunk'ların yaklaşık %94'ü boş o
 
 ## 8. Kendin dene
 
-1. F3'ü aç, F5'e birkaç kez bas. "Oda" satırındaki yükseklik, yukarı baktığında gördüğünle uyuşuyor mu?
-2. HUD'da "dolu / toplam" sayısına bak. Neden dolu olanlar bu kadar az?
-3. Başlangıç odasının kapısından atla. Bir süre sonra ne oluyor? Bunu hangi satır yapıyor? (İpucu: `ChunkStreamer3D.cs` içinde `FallResetY` ara.)
+1. F3'ü aç, F5'e birkaç kez bas. "Hücre" satırındaki yükseklik, yukarı baktığında gördüğünle uyuşuyor mu?
+2. Şaftın üst platformunda HUD'daki "dolu / toplam" sayısına bak. Aradaki boş parçalar şaftın neresinde?
+3. Oyuncu y = -400'ün altına düşerse ne olur? Bunu hangi satır yapıyor? (İpucu: `ChunkStreamer3D.cs` içinde `FallResetY` ara.)
 4. 10 m yarıçaplı, 24 kenarlı bir odada bir kenar `2 × 10 × sin(180° / 24)` metredir. Hesapla. Neden başlangıç odası 16 kenarlı?
 5. Bir odanın tavanı tam y = 32'de, chunk sınırı da y = 32'de. Tavanın alt yüzünü hangi chunk çizer: y = 0..32 olan mı, 32..64 olan mı?
-6. Play modunda değilken `StructureWorld` objesindeki `Vertical Radius` değerini 1'den 2'ye çıkar. HUD'daki toplam chunk sayısı neden 147'den 245'e çıkıyor? (Sonra geri al.)
+6. Play modunda değilken `StructureWorld` objesindeki `Vertical Radius` değerini 5'ten 1'e indir, sonra şaftın üst platformundan aşağı bak. Duvar neden havada kesiliyor? (Sonra geri al.)
