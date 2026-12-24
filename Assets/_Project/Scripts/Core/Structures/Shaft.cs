@@ -4,14 +4,30 @@ using ProjectProceduralPlaytime.Core.Geometry;
 
 namespace ProjectProceduralPlaytime.Core.Structures
 {
-    /// <summary>ShaftSpec'ten üretilen yapı: boru odası, rampa dilimleri ve korkuluk.</summary>
+    /// <summary>
+    /// ShaftSpec'ten üretilen yapı: boru odası, rampa dilimleri ve korkuluk. Aynı duvar kenarında iki kapı
+    /// varsa boru üst üste bölümlere (ayrı odalara) ayrılır; her bölümde bir kenarda en çok bir kapı olur.
+    /// </summary>
     public sealed class Shaft
     {
+        // Bölüm sınırı kapının üst kenarından en az bu kadar yukarıdadır (2.4 m, 1/16 m'ye yukarı yuvarlanmış).
+        private const int DoorClearance = 39;
+
         private readonly RampSegment[] segments;
         private readonly ConvexSolid[] solids;
+        private readonly PrismRoom[] rooms;
+        private readonly int[] portalSlots;
 
         public ShaftSpec Spec { get; }
-        public PrismRoom Room { get; }
+
+        /// <summary>En üst bölüm; bölünmemiş şaftta borunun tamamı.</summary>
+        public PrismRoom Room => rooms[0];
+
+        /// <summary>Yukarıdan aşağıya bölümler. Hepsinin ayak izi aynıdır.</summary>
+        public IReadOnlyList<PrismRoom> Rooms => rooms;
+
+        /// <summary>Portal kurucusunda: istenen her kapının hücredeki numarası (CellPortal.Slot), aynı sırayla.</summary>
+        public IReadOnlyList<int> PortalSlots => portalSlots;
 
         /// <summary>Yukarıdan aşağıya rampa dilimleri.</summary>
         public IReadOnlyList<RampSegment> Segments => segments;
@@ -24,11 +40,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public Shaft(ShaftSpec spec, double centerX, double centerZ, params int[] doorLevels)
         {
             Spec = spec ?? throw new ArgumentNullException(nameof(spec));
-            segments = CreateSegments(spec);
 
-            PrismRoom room = PrismRoom.CreateShaft(
-                    spec.Id, 0, 0, spec.Radius, spec.Sides, spec.WallCentimeters, spec.FloorY, spec.TopY - spec.FloorY)
-                .MovedToExact(centerX, centerZ);
+            // M4b rampası: tek portal (başlangıç kenarı, en üst platform), sonra kat ritmi.
+            segments = RampPlanner.Plan(spec, new[] { new RampPortal(spec.StartEdge, spec.TopLandingY) });
+
+            PrismRoom room = CreateSection(spec, spec.FloorY, spec.TopY, centerX, centerZ);
             foreach (int level in doorLevels)
             {
                 // Eşik platformun yüzeyiyle aynı hizadadır.
@@ -36,12 +52,94 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 room = room.WithRaisedDoor(LandingOf(level).Edge, sill);
             }
 
-            Room = room;
+            rooms = new[] { room };
+            portalSlots = new int[0];
+            solids = CreateSolids();
+        }
+
+        /// <summary>
+        /// İstenen kapılarla şaft: RampPlanner her kapıya bir iniş platformu koyar. Talep karşılanamıyorsa
+        /// ArgumentException atar.
+        /// </summary>
+        public Shaft(ShaftSpec spec, double centerX, double centerZ, IReadOnlyList<RampPortal> doors)
+        {
+            Spec = spec ?? throw new ArgumentNullException(nameof(spec));
+            if (doors == null) throw new ArgumentNullException(nameof(doors));
+
+            segments = RampPlanner.Plan(spec, doors);
+            rooms = CreateSections(spec, doors, centerX, centerZ, out portalSlots);
             solids = CreateSolids();
         }
 
         public StructureCell ToCell(PortalLink[] links = null) =>
-            new StructureCell(Spec.Id, CellKind.Shaft, Room, solids, links);
+            new StructureCell(Spec.Id, CellKind.Shaft, rooms, solids, links);
+
+        private static PrismRoom CreateSection(ShaftSpec spec, int bottom, int top, double centerX, double centerZ)
+        {
+            bool isLowest = bottom == spec.FloorY;
+            bool isHighest = top == spec.TopY;
+            return PrismRoom.CreateShaft(
+                    spec.Id, 0, 0, spec.Radius, spec.Sides, spec.WallCentimeters, bottom, top - bottom,
+                    isLowest, isHighest && spec.HasCeiling)
+                .MovedToExact(centerX, centerZ);
+        }
+
+        // Kapıları yukarıdan aşağıya bölümlere dağıtır; bir kenar ikinci kez görülünce yeni bölüm başlar.
+        private static PrismRoom[] CreateSections(
+            ShaftSpec spec, IReadOnlyList<RampPortal> doors, double centerX, double centerZ, out int[] slots)
+        {
+            var order = new int[doors.Count];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) => doors[a].Y != doors[b].Y
+                ? doors[b].Y.CompareTo(doors[a].Y)
+                : doors[a].Edge.CompareTo(doors[b].Edge));
+
+            var splits = new List<int>();
+            var sectionOf = new int[doors.Count];
+            var edgesInSection = new HashSet<int>();
+            int lowestInSection = int.MaxValue;
+            foreach (int index in order)
+            {
+                RampPortal door = doors[index];
+                if (!edgesInSection.Add(door.Edge))
+                {
+                    // Sınır, bu kapının üst kenarıyla bölümün en alçak kapısının eşiği arasında, 0.25 m adımlı.
+                    int low = door.Y + DoorClearance;
+                    int split = Coordinates.WorldMath.FloorDiv((low + lowestInSection) / 2, PrismRoom.VerticalStep)
+                                * PrismRoom.VerticalStep;
+                    if (split < low) split += PrismRoom.VerticalStep;
+                    if (split > lowestInSection || split - spec.FloorY < PrismRoom.MinHeight)
+                    {
+                        throw new ArgumentException($"{door}: aynı kenardaki iki kapı bölümlere ayrılamıyor.", nameof(doors));
+                    }
+
+                    splits.Add(split);
+                    edgesInSection.Clear();
+                    edgesInSection.Add(door.Edge);
+                }
+
+                sectionOf[index] = splits.Count;
+                lowestInSection = door.Y;
+            }
+
+            var result = new PrismRoom[splits.Count + 1];
+            for (int s = 0; s < result.Length; s++)
+            {
+                int top = s == 0 ? spec.TopY : splits[s - 1];
+                int bottom = s == splits.Count ? spec.FloorY : splits[s];
+                result[s] = CreateSection(spec, bottom, top, centerX, centerZ);
+            }
+
+            slots = new int[doors.Count];
+            for (int i = 0; i < doors.Count; i++)
+            {
+                int s = sectionOf[i];
+                result[s] = result[s].WithRaisedDoor(doors[i].Edge, doors[i].Y - result[s].FloorY);
+                slots[i] = CellPortal.SlotOf(s, doors[i].Edge);
+            }
+
+            return result;
+        }
 
         /// <summary>Katın iniş platformu; 0 en üsttekidir.</summary>
         public RampSegment LandingOf(int level)
@@ -66,35 +164,6 @@ namespace ProjectProceduralPlaytime.Core.Structures
             Vec3 wall = (footprint.Inner[landing.Edge] + footprint.Inner[footprint.Next(landing.Edge)]) * 0.5;
             Vec3 center = wall - footprint.Normals[landing.Edge] * (StructureUnits.ToMeters(Spec.RampWidth) * 0.5);
             return At(center, landing.StartY);
-        }
-
-        private static RampSegment[] CreateSegments(ShaftSpec spec)
-        {
-            var result = new List<RampSegment>();
-            int edge = spec.StartEdge;
-            int y = spec.TopLandingY;
-
-            void Add(double startY, double endY, bool isLanding)
-            {
-                result.Add(new RampSegment(edge, startY / StructureUnits.PerMeter, endY / StructureUnits.PerMeter, isLanding));
-                edge = (edge + (spec.TurnsCounterClockwise ? 1 : spec.Sides - 1)) % spec.Sides;
-            }
-
-            while (y > spec.FloorY)
-            {
-                // Son katın inişi zemine kadar olan kısa parçadır.
-                Add(y, y, true);
-                int rise = Math.Min(spec.LevelRise, y - spec.FloorY);
-                int count = spec.SlopedEdgesFor(rise);
-                for (int i = 0; i < count; i++)
-                {
-                    Add(y - rise * i / (double)count, y - rise * (i + 1) / (double)count, false);
-                }
-
-                y -= rise;
-            }
-
-            return result.ToArray();
         }
 
         private ConvexSolid[] CreateSolids()

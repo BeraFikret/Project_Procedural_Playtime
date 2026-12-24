@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Geometry;
 
@@ -30,19 +31,47 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <param name="links">Bu hücreye dokunmayan bağlantılar yok sayılır.</param>
         public StructureCell(
             ulong id, CellKind kind, PrismRoom room, ConvexSolid[] solids = null, PortalLink[] links = null)
+            : this(id, kind, new[] { room }, solids, links)
         {
+        }
+
+        /// <summary>
+        /// Birden çok odalı hücre (ör. üst üste bölümlerden oluşan şaft: aynı duvar kenarında iki kapı
+        /// ancak ayrı bölümlerde olabilir). Portal numarası odaIndeksi × 64 + kenardır.
+        /// </summary>
+        public StructureCell(
+            ulong id, CellKind kind, PrismRoom[] rooms, ConvexSolid[] solids = null, PortalLink[] links = null)
+        {
+            if (rooms == null || rooms.Length == 0) throw new ArgumentException("En az bir oda gerekir.", nameof(rooms));
+
             Id = id;
             Kind = kind;
-            rooms = new[] { room };
+            this.rooms = (PrismRoom[])rooms.Clone();
             this.solids = solids ?? NoSolids;
-            portals = CollectPortals(id, room, links ?? NoLinks);
+            footprints = new RoomFootprint[rooms.Length];
+            var portalList = new List<CellPortal>();
+            for (int i = 0; i < rooms.Length; i++)
+            {
+                footprints[i] = new RoomFootprint();
+                footprints[i].Compute(rooms[i]);
+                CollectPortals(id, i, rooms[i], links ?? NoLinks, portalList);
+                Aabb roomBounds = BoundsOf(rooms[i], footprints[i]);
+                Bounds = i == 0 ? roomBounds : Aabb.Union(Bounds, roomBounds);
+            }
 
-            var footprint = new RoomFootprint();
-            footprint.Compute(room);
-            footprints = new[] { footprint };
-
-            Bounds = BoundsOf(room, footprint);
+            portals = portalList.ToArray();
             foreach (ConvexSolid solid in this.solids) Bounds = Aabb.Union(Bounds, solid.Bounds);
+        }
+
+        /// <summary>Portalı numarasıyla bulur; yoksa -1.</summary>
+        public int IndexOfSlot(int slot)
+        {
+            for (int i = 0; i < portals.Length; i++)
+            {
+                if (portals[i].Slot == slot) return i;
+            }
+
+            return -1;
         }
 
         /// <summary>Tek başına duran, bağlantısız oda.</summary>
@@ -94,21 +123,22 @@ namespace ProjectProceduralPlaytime.Core.Structures
             return bounds;
         }
 
-        private static CellPortal[] CollectPortals(ulong cellId, PrismRoom room, PortalLink[] links)
+        private static void CollectPortals(
+            ulong cellId, int roomIndex, PrismRoom room, PortalLink[] links, List<CellPortal> result)
         {
-            var result = new List<CellPortal>();
             for (int edge = 0; edge < room.SideCount; edge++)
             {
                 EdgeState kind = room.GetEdge(edge);
                 if (kind == EdgeState.Solid) continue;
 
-                ulong doorId = DoorId.Create(cellId, edge);
+                int slot = CellPortal.SlotOf(roomIndex, edge);
+                ulong doorId = DoorId.Create(cellId, slot);
                 DoorState defaultState = DoorId.DefaultState(doorId);
                 bool ownsDoor = true;
                 ulong? linked = null;
                 foreach (PortalLink link in links)
                 {
-                    if (!link.Touches(cellId, edge)) continue;
+                    if (!link.Touches(cellId, slot)) continue;
 
                     ownsDoor = link.CellA == cellId;
                     linked = ownsDoor ? link.CellB : link.CellA;
@@ -116,10 +146,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
                     defaultState = link.DefaultDoorState;
                 }
 
-                result.Add(new CellPortal(0, edge, kind, doorId, defaultState, ownsDoor, linked));
+                result.Add(new CellPortal(roomIndex, edge, kind, doorId, defaultState, ownsDoor, linked));
             }
-
-            return result.ToArray();
         }
 
         public override string ToString() => $"{Kind} {Id:X} {Bounds}";

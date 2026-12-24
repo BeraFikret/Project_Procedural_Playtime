@@ -27,7 +27,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         private const int ShaftWest = 32;
 
+        /// <summary>Kök şaftın hücre kimliği; koridorun doğu kapısı ona bağlıdır.</summary>
+        public const ulong RootShaftId = 3UL;
+
+        /// <summary>Kök şaftta spawn koridorunun kapısının kenarı (batıya bakar) ve platformu (y = 0).</summary>
+        public const int RootShaftDoorEdge = ShaftWest;
+
         private static readonly StructureCell[] cells;
+        private static readonly StructureCell[] fixedCells;
 
         public static StructureCell Spawn { get; }
         public static StructureCell Corridor { get; }
@@ -41,6 +48,18 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public static Shaft Shaft { get; }
 
         public static IReadOnlyList<StructureCell> Cells => cells;
+
+        /// <summary>Şaft dışındaki sabit hücreler (spawn, koridor, iki yan oda, gözlem odası): kök sitenin içeriği.</summary>
+        public static IReadOnlyList<StructureCell> FixedCells => fixedCells;
+
+        /// <summary>Kök şaftın merkezi (Y = 0). Site ızgarası bunu bir site merkezi yapacak şekilde kaydırılır.</summary>
+        public static Vec3 RootShaftCenter { get; }
+
+        /// <summary>Kök şaftın ölçüleri (M4b ile aynı: Ø 256 m, 64 kenar, taban -120 m, üstü açık).</summary>
+        public static ShaftSpec RootShaftSpec { get; }
+
+        /// <summary>Koridorun doğu kapısı ile kök şaftın batı kapısı (y = 0).</summary>
+        public static PortalLink RootShaftLink { get; }
 
         public static Aabb Bounds { get; }
 
@@ -71,14 +90,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 .WithEdge(West, EdgeState.Window));
 
             // Şaft önce orijinde kurulur, sonra batı kapısı koridorun ucuna gelecek yere konur.
-            var spec = new ShaftSpec(3UL, startEdge: ShaftWest);
+            var spec = new ShaftSpec(RootShaftId, startEdge: ShaftWest);
             PrismRoom placed = AttachTo(corridor, East, ShaftWest, new Shaft(spec, 0.0, 0.0).Room);
             Shaft = new Shaft(spec, placed.CenterXMeters, placed.CenterZMeters, 0);
+            RootShaftSpec = spec;
+            RootShaftCenter = new Vec3(placed.CenterXMeters, 0.0, placed.CenterZMeters);
 
+            RootShaftLink = new PortalLink(2UL, East, RootShaftId, ShaftWest, DoorState.Closed);
             PortalLink[] links =
             {
                 new PortalLink(1UL, SpawnEast, 2UL, West, DoorState.Closed),
-                new PortalLink(2UL, East, 3UL, ShaftWest, DoorState.Closed),
+                RootShaftLink,
                 new PortalLink(1UL, SpawnNorth, 4UL, South, DoorState.Open),
                 new PortalLink(1UL, SpawnSouth, 5UL, North, DoorState.Closed),
                 new PortalLink(4UL, East, 6UL, West),
@@ -90,6 +112,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             SouthRoom = new StructureCell(5UL, CellKind.Room, south, null, links);
             ObservationRoom = new StructureCell(6UL, CellKind.Room, observation, null, links);
             cells = new[] { Spawn, Corridor, ShaftCell, NorthRoom, SouthRoom, ObservationRoom };
+            fixedCells = new[] { Spawn, Corridor, NorthRoom, SouthRoom, ObservationRoom };
 
             Stops = new[]
             {
@@ -122,14 +145,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public static bool Excludes(in PrismRoom room) => room.Bounds.TouchesRegion(ExclusionZone);
 
         // Odayı, verilen kenarının dış yüzü çapanın kenarına değecek şekilde yerleştirir.
-        private static PrismRoom AttachTo(in PrismRoom anchor, int anchorEdge, int edge, in PrismRoom room)
-        {
-            var footprint = new RoomFootprint();
-            footprint.Compute(anchor);
-            Vec3 target = footprint.OuterMiddle(anchorEdge);
-            footprint.Compute(room);
-            Vec3 offset = target - footprint.OuterMiddle(edge);
-            return room.MovedToExact(room.CenterXMeters + offset.X, room.CenterZMeters + offset.Z);
-        }
+        private static PrismRoom AttachTo(in PrismRoom anchor, int anchorEdge, int edge, in PrismRoom room) =>
+            RoomAttach.Attach(anchor, anchorEdge, edge, room);
     }
 }
