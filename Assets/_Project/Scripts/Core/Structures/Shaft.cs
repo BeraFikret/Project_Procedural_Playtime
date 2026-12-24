@@ -7,9 +7,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
     /// <summary>
     /// ShaftSpec'ten üretilen yapı: boru odası, rampa dilimleri ve korkuluk. Aynı duvar kenarında iki kapı
     /// varsa boru üst üste bölümlere (ayrı odalara) ayrılır; her bölümde bir kenarda en çok bir kapı olur.
+    /// Dikdörtgende köşeler kare sahanlıktır; korkuluk yalnızca kolların iç kenarındadır.
+    /// <para>
+    /// Şaft içi dolgunun bağlandığı sahanlıklarda (openRails) korkuluğun ortasında ConnectorWidthMeters'lık
+    /// açıklık bırakılır; köprü tam oraya, sahanlığın iç kenarına dayanır.
+    /// </para>
     /// </summary>
     public sealed class Shaft
     {
+        /// <summary>Şaft içi dolgunun duvar sahanlığına bağlandığı köprünün genişliği (metre).</summary>
+        public const double ConnectorWidthMeters = 3.0;
+
         // Bölüm sınırı kapının üst kenarından en az bu kadar yukarıdadır (2.4 m, 1/16 m'ye yukarı yuvarlanmış).
         private const int DoorClearance = 39;
 
@@ -17,6 +25,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private readonly ConvexSolid[] solids;
         private readonly PrismRoom[] rooms;
         private readonly int[] portalSlots;
+        private readonly ICollection<int> openRails;
 
         public ShaftSpec Spec { get; }
 
@@ -49,7 +58,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             {
                 // Eşik platformun yüzeyiyle aynı hizadadır.
                 int sill = spec.TopLandingY - level * spec.LevelRise - spec.FloorY;
-                room = room.WithRaisedDoor(LandingOf(level).Edge, sill);
+                room = room.WithRaisedDoor(spec.RoomEdgeOfPathEdge(LandingOf(level).Edge), sill);
             }
 
             rooms = new[] { room };
@@ -61,29 +70,43 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// İstenen kapılarla şaft: RampPlanner her kapıya bir iniş platformu koyar. Talep karşılanamıyorsa
         /// ArgumentException atar.
         /// </summary>
-        public Shaft(ShaftSpec spec, double centerX, double centerZ, IReadOnlyList<RampPortal> doors)
+        /// <param name="openRails">İç kenarındaki korkuluğun ortası açık kalan sahanlıklar (Segments sırası).</param>
+        public Shaft(ShaftSpec spec, double centerX, double centerZ, IReadOnlyList<RampPortal> doors,
+            ICollection<int> openRails = null)
+            : this(spec, centerX, centerZ, doors, RampPlanner.Plan(spec, doors), openRails)
+        {
+        }
+
+        /// <summary>Hazır planla (aynı spec ve kapılarla RampPlanner'dan gelmiş olmalı).</summary>
+        public Shaft(ShaftSpec spec, double centerX, double centerZ, IReadOnlyList<RampPortal> doors,
+            IReadOnlyList<RampSegment> plan, ICollection<int> openRails = null)
         {
             Spec = spec ?? throw new ArgumentNullException(nameof(spec));
             if (doors == null) throw new ArgumentNullException(nameof(doors));
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
 
-            segments = RampPlanner.Plan(spec, doors);
+            segments = new RampSegment[plan.Count];
+            for (int i = 0; i < segments.Length; i++) segments[i] = plan[i];
+            this.openRails = openRails;
             rooms = spec.SectionHeight > 0
                 ? CreateFixedSections(spec, doors, centerX, centerZ, out portalSlots)
                 : CreateSections(spec, doors, centerX, centerZ, out portalSlots);
             solids = CreateSolids();
         }
 
-        public StructureCell ToCell(PortalLink[] links = null) =>
-            new StructureCell(Spec.Id, CellKind.Shaft, rooms, solids, links);
+        public StructureCell ToCell(PortalLink[] links = null, ICellInterior interior = null) =>
+            new StructureCell(Spec.Id, CellKind.Shaft, rooms, solids, links, interior);
 
         private static PrismRoom CreateSection(ShaftSpec spec, int bottom, int top, double centerX, double centerZ)
         {
             bool isLowest = bottom == spec.FloorY;
             bool isHighest = top == spec.TopY;
-            return PrismRoom.CreateShaft(
-                    spec.Id, 0, 0, spec.Radius, spec.Sides, spec.WallCentimeters, bottom, top - bottom,
-                    isLowest, isHighest && spec.HasCeiling)
-                .MovedToExact(centerX, centerZ);
+            PrismRoom room = spec.Form == ShaftForm.Rectangle
+                ? PrismRoom.CreateRectangleShaft(spec.Id, 0, 0, spec.HalfWidth, spec.HalfDepth, spec.WallCentimeters,
+                    bottom, top - bottom, isLowest, isHighest && spec.HasCeiling)
+                : PrismRoom.CreateShaft(spec.Id, 0, 0, spec.Radius, spec.Sides, spec.WallCentimeters, bottom, top - bottom,
+                    isLowest, isHighest && spec.HasCeiling);
+            return room.MovedToExact(centerX, centerZ);
         }
 
         // Kapıları yukarıdan aşağıya bölümlere dağıtır; bir kenar ikinci kez görülünce yeni bölüm başlar.
@@ -196,9 +219,20 @@ namespace ProjectProceduralPlaytime.Core.Structures
             RampSegment landing = LandingOf(level);
             var footprint = new RoomFootprint();
             footprint.Compute(Room);
-            Vec3 wall = (footprint.Inner[landing.Edge] + footprint.Inner[footprint.Next(landing.Edge)]) * 0.5;
-            Vec3 center = wall - footprint.Normals[landing.Edge] * (StructureUnits.ToMeters(Spec.RampWidth) * 0.5);
-            return At(center, landing.StartY);
+            double half = StructureUnits.ToMeters(Spec.RampWidth) * 0.5;
+            GetLine(footprint, landing.Edge, half, out Vec3 a, out Vec3 b);
+            return At((a + b) * 0.5, landing.StartY);
+        }
+
+        /// <summary>
+        /// Dilimin duvara paralel çizgisi: duvardan distance (metre) içeride, dilimin başı (a) ve sonu (b), XZ.
+        /// Dikdörtgenin kolunda çizgi iki köşe sahanlığının arasındadır.
+        /// </summary>
+        public void GetSegmentLine(int segmentIndex, double distance, out Vec3 start, out Vec3 end)
+        {
+            var footprint = new RoomFootprint();
+            footprint.Compute(Room);
+            GetLine(footprint, segments[segmentIndex].Edge, distance, out start, out end);
         }
 
         private ConvexSolid[] CreateSolids()
@@ -213,50 +247,113 @@ namespace ProjectProceduralPlaytime.Core.Structures
             var result = new List<ConvexSolid>(segments.Length * 2 + 1);
             for (int i = 0; i < segments.Length; i++)
             {
-                result.Add(CreateStrip(footprint, i, 0.0, width, -thickness, thickness, true));
+                result.Add(Spec.IsCornerPathEdge(segments[i].Edge)
+                    ? CreateCorner(footprint, i, width, thickness)
+                    : CreateStrip(footprint, i, 0.0, width, -thickness, thickness, true, 0.0, 1.0));
             }
 
+            // Korkuluklar dilimlerle aynı sırada; köşe sahanlığının korkuluğu yoktur (iki yanı kola bitişik).
             for (int i = 0; i < segments.Length; i++)
             {
-                result.Add(CreateStrip(footprint, i, width - railThickness, width, 0.0, railHeight, false));
+                if (Spec.IsCornerPathEdge(segments[i].Edge)) continue;
+
+                if (openRails == null || !openRails.Contains(i))
+                {
+                    result.Add(CreateStrip(footprint, i, width - railThickness, width, 0.0, railHeight, false, 0.0, 1.0));
+                    continue;
+                }
+
+                // Bağlantı açıklığı: korkuluk iki parça, ortada ConnectorWidthMeters boşluk.
+                GetLine(footprint, segments[i].Edge, width, out Vec3 a, out Vec3 b);
+                Vec3 line = b - a;
+                double gap = ConnectorWidthMeters * 0.5 / Math.Sqrt(Vec3.Dot(line, line));
+                result.Add(CreateStrip(footprint, i, width - railThickness, width, 0.0, railHeight, false, 0.0, 0.5 - gap));
+                result.Add(CreateStrip(footprint, i, width - railThickness, width, 0.0, railHeight, false, 0.5 + gap, 1.0));
             }
 
             result.Add(CreateEndRail(footprint, width - railThickness, railThickness, railHeight));
             return result.ToArray();
         }
 
-        // Dilim boyunca giden şerit: duvardan from-to uzaklığı arasında, yüzeyden offset kadar yukarıda başlar.
+        // Dilim boyunca giden şerit: duvardan from-to uzaklığı arasında, yüzeyden offset kadar yukarıda başlar;
+        // dilimin [t0, t1] kesri kadarı (korkuluk açıklığı için).
         private ConvexSolid CreateStrip(
-            RoomFootprint footprint, int index, double from, double to, double offset, double height, bool isWalkable)
+            RoomFootprint footprint, int index, double from, double to, double offset, double height, bool isWalkable,
+            double t0, double t1)
         {
             RampSegment segment = segments[index];
-            GetCorners(footprint, segment.Edge, out int start, out int end);
+            GetLine(footprint, segment.Edge, from, out Vec3 outerA, out Vec3 outerB);
+            GetLine(footprint, segment.Edge, to, out Vec3 innerA, out Vec3 innerB);
+            double y0 = segment.StartY + (segment.EndY - segment.StartY) * t0 + offset;
+            double y1 = segment.StartY + (segment.EndY - segment.StartY) * t1 + offset;
             return ConvexSolid.CreateSlab(
-                At(footprint.InsetCorner(start, from), segment.StartY + offset),
-                At(footprint.InsetCorner(start, to), segment.StartY + offset),
-                At(footprint.InsetCorner(end, from), segment.EndY + offset),
-                At(footprint.InsetCorner(end, to), segment.EndY + offset),
-                height, isWalkable, index == 0, index == segments.Length - 1);
+                At(Lerp(outerA, outerB, t0), y0), At(Lerp(innerA, innerB, t0), y0),
+                At(Lerp(outerA, outerB, t1), y1), At(Lerp(innerA, innerB, t1), y1),
+                height, isWalkable, index == 0 || t0 > 0.0, index == segments.Length - 1 || t1 < 1.0);
+        }
+
+        // Dikdörtgenin köşesindeki kare sahanlık: iki duvara yaslanır, iki yanı kollara bitişiktir.
+        private ConvexSolid CreateCorner(RoomFootprint footprint, int index, double width, double thickness)
+        {
+            RampSegment segment = segments[index];
+            int corner = segment.Edge / 2;
+            Vec3 p = footprint.Inner[corner];
+            Vec3 along = footprint.Along(corner) * width;
+            Vec3 inward = footprint.Normals[corner] * -width; // k. kenardan içeri: k-1. kenara paralel.
+            double y = segment.StartY - thickness;
+            return ConvexSolid.CreateSlab(At(p, y), At(p + inward, y), At(p + along, y), At(p + along + inward, y),
+                thickness, true, index == 0, index == segments.Length - 1);
         }
 
         // En üst platformun açıkta kalan başını kapatır.
         private ConvexSolid CreateEndRail(RoomFootprint footprint, double width, double thickness, double height)
         {
             RampSegment top = segments[0];
-            GetCorners(footprint, top.Edge, out int start, out int end);
-            Vec3 outer = At(footprint.InsetCorner(start, 0.0), top.StartY);
-            Vec3 inner = At(footprint.InsetCorner(start, width), top.StartY);
-            Vec3 along = footprint.Inner[end] - footprint.Inner[start];
+            GetLine(footprint, top.Edge, 0.0, out Vec3 outer, out Vec3 outerEnd);
+            GetLine(footprint, top.Edge, width, out Vec3 inner, out _);
+            Vec3 along = outerEnd - outer;
             Vec3 shift = along * (thickness / Math.Sqrt(Vec3.Dot(along, along)));
-            return ConvexSolid.CreateSlab(outer, inner, outer + shift, inner + shift, height, false);
+            return ConvexSolid.CreateSlab(At(outer, top.StartY), At(inner, top.StartY),
+                At(outer + shift, top.StartY), At(inner + shift, top.StartY), height, false);
         }
 
-        private void GetCorners(RoomFootprint footprint, int edge, out int start, out int end)
+        private void GetLine(RoomFootprint footprint, int pathEdge, double distance, out Vec3 start, out Vec3 end) =>
+            GetPathLine(Spec, footprint, pathEdge, distance, out start, out end);
+
+        /// <summary>Kapısız, tek bölümlü boru (BareRoom); dış hatlar ve rampa çizgileri için.</summary>
+        public static PrismRoom BareRoom(ShaftSpec spec, double centerX, double centerZ)
         {
-            start = edge;
-            end = footprint.Next(edge);
-            if (!Spec.TurnsCounterClockwise) (start, end) = (end, start);
+            if (spec == null) throw new ArgumentNullException(nameof(spec));
+            return CreateSection(spec, spec.FloorY, spec.TopY, centerX, centerZ);
         }
+
+        /// <summary>
+        /// Yol kenarının duvardan distance (metre) içerideki çizgisi, iniş yönünde (baş → son). footprint
+        /// BareRoom'dan (ya da aynı ölçülü bir bölümden) hesaplanmış olmalı.
+        /// </summary>
+        public static void GetPathLine(
+            ShaftSpec spec, RoomFootprint footprint, int pathEdge, double distance, out Vec3 start, out Vec3 end)
+        {
+            if (spec.Form == ShaftForm.Polygon)
+            {
+                start = footprint.InsetCorner(pathEdge, distance);
+                end = footprint.InsetCorner(footprint.Next(pathEdge), distance);
+            }
+            else
+            {
+                // Kol: köşe sahanlıklarının arası (her uçtan rampa genişliği kadar içeride).
+                int edge = spec.RoomEdgeOfPathEdge(pathEdge);
+                double width = StructureUnits.ToMeters(spec.RampWidth);
+                Vec3 along = footprint.Along(edge);
+                Vec3 inward = footprint.Normals[edge] * -distance;
+                start = footprint.Inner[edge] + along * width + inward;
+                end = footprint.Inner[footprint.Next(edge)] - along * width + inward;
+            }
+
+            if (!spec.TurnsCounterClockwise) (start, end) = (end, start);
+        }
+
+        private static Vec3 Lerp(Vec3 a, Vec3 b, double t) => t <= 0.0 ? a : t >= 1.0 ? b : a + (b - a) * t;
 
         private static Vec3 At(Vec3 corner, double y) => new Vec3(corner.X, y, corner.Z);
     }

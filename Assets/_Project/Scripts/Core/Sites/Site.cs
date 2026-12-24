@@ -24,6 +24,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly int[] tallCells;
         private readonly SiteLink[] links;
         private readonly ChamberChain[] chambers;
+        private readonly StairwellChain[] stairwells;
         private readonly StructureCell[] trunks;
 
         public SiteCoord Coord { get; }
@@ -31,6 +32,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
         public ShaftShape Shape { get; }
         public Shaft Shaft { get; }
         public StructureCell ShaftCell { get; }
+
+        /// <summary>Şaftın iç dolgusu (bantlar istendikçe üretilir).</summary>
+        public Interiors.ShaftInterior Interior => (Interiors.ShaftInterior)ShaftCell.Interior;
 
         public bool HasParent { get; }
 
@@ -42,6 +46,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         public IReadOnlyList<ChamberChain> Chambers => chambers;
 
+        /// <summary>Oda yerine merdiven boşluğuna (insan ölçekli şafta) giden kollar.</summary>
+        public IReadOnlyList<StairwellChain> Stairwells => stairwells;
+
         /// <summary>Bu sitenin sahibi olduğu trunk hücreleri.</summary>
         public IReadOnlyList<StructureCell> Trunks => trunks;
 
@@ -50,9 +57,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         public Site(
             SiteCoord coord, ShaftShape shape, Shaft shaft, StructureCell shaftCell, bool hasParent,
-            SiteDirection parentDirection, SiteLink[] links, ChamberChain[] chambers, StructureCell[] trunks,
-            StructureCell[] cells)
+            SiteDirection parentDirection, SiteLink[] links, ChamberChain[] chambers, StairwellChain[] stairwells,
+            StructureCell[] trunks, StructureCell[] cells)
         {
+            this.stairwells = stairwells;
             Coord = coord;
             Shape = shape;
             Shaft = shaft;
@@ -151,6 +159,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
             for (int i = 0; i < scratch.Count; i++) output.Add(cells[scratch[i]]);
         }
 
-        public override string ToString() => $"{Coord} tier {Tier} {Shape.Variant} {Shape.DepthMeters:F0} m";
+        public override string ToString() => $"{Coord} tier {Tier} {Shape.Form} {Shape.Size} {Shape.DescribeSize()} {Shape.DepthMeters:F0} m";
     }
 }

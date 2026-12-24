@@ -4,7 +4,10 @@ using ProjectProceduralPlaytime.Core.Geometry;
 
 namespace ProjectProceduralPlaytime.Core.Structures
 {
-    /// <summary>Odaya eklenen dışbükey katı parça (rampa dilimi, korkuluk). Değişmez.</summary>
+    /// <summary>
+    /// Odaya eklenen dışbükey katı parça (rampa dilimi, korkuluk, köprü, basamak). Değişmez. Role, katının
+    /// görüntüye mi çarpışmaya mı (ya da ikisine) girdiğini söyler; IsDetail olanlar uzak görünümde (LOD) atlanır.
+    /// </summary>
     public sealed class ConvexSolid
     {
         // Dört köşe bundan az sapıyorsa düzlemsel sayılır (metreküp cinsinden hacim).
@@ -18,11 +21,23 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Üstünde yürünür mü? Öyleyse üst yüzü "Ground" layer'ına gider.</summary>
         public bool IsWalkable { get; }
 
-        private ConvexSolid(ConvexFace[] faces, Aabb bounds, bool isWalkable)
+        public SolidRole Role { get; }
+
+        /// <summary>Uzak görünümde (LOD) atlanabilir ayrıntı mı (korkuluk, basamak)?</summary>
+        public bool IsDetail { get; }
+
+        private ConvexSolid(ConvexFace[] faces, Aabb bounds, bool isWalkable, SolidRole role, bool isDetail)
         {
+            if (role == SolidRole.Collision && !isWalkable)
+            {
+                throw new ArgumentException("Yalnızca çarpışan katı yürünebilir olmalı.", nameof(role));
+            }
+
             this.faces = faces;
             Bounds = bounds;
             IsWalkable = isWalkable;
+            Role = role;
+            IsDetail = isDetail;
         }
 
         /// <summary>
@@ -36,7 +51,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <param name="hasStartFace">Kesit yüzü çizilsin mi? Bitişik dilim varsa içeride kalır, gerekmez.</param>
         public static ConvexSolid CreateSlab(
             Vec3 startOuter, Vec3 startInner, Vec3 endOuter, Vec3 endInner, double thickness, bool isWalkable,
-            bool hasStartFace = true, bool hasEndFace = true)
+            bool hasStartFace = true, bool hasEndFace = true, SolidRole role = SolidRole.Both, bool isDetail = false)
         {
             if (!(thickness > 0.0)) throw new ArgumentOutOfRangeException(nameof(thickness), thickness, "Pozitif olmalı.");
 
@@ -53,7 +68,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             Aabb start = Around(startOuter, startInner);
             Aabb end = Around(endOuter, endInner);
             Aabb bottom = Aabb.Union(start, end);
-            return new ConvexSolid(list.ToArray(), new Aabb(bottom.Min, bottom.Max + up), isWalkable);
+            return new ConvexSolid(list.ToArray(), new Aabb(bottom.Min, bottom.Max + up), isWalkable, role, isDetail);
         }
 
         private static Aabb Around(Vec3 a, Vec3 b) => Aabb.Union(new Aabb(a, a), new Aabb(b, b));

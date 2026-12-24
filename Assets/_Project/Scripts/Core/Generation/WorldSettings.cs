@@ -46,6 +46,9 @@ namespace ProjectProceduralPlaytime.Core.Generation
         /// <summary>Şaftta ortalama her bu kadar metrede bir oda kolu kapısı (platform kapısı) denenir.</summary>
         public int ChamberDoorSpacingMeters { get; }
 
+        /// <summary>Şaft içi dolgunun bant yüksekliği (metre): her bant (seed, şaft, bant)'tan bağımsız üretilir.</summary>
+        public int InteriorBandMeters { get; }
+
         /// <summary>Bir hücrenin kenar uzunluğu (metre).</summary>
         public double CellSizeMeters { get; }
 
@@ -125,8 +128,15 @@ namespace ProjectProceduralPlaytime.Core.Generation
             int maxWorldDepthMeters = 3000,
             int rootShaftDepthMeters = 900,
             int minShaftDepthMeters = 300,
-            int chamberDoorSpacingMeters = 80)
+            int chamberDoorSpacingMeters = 80,
+            int interiorBandMeters = 28)
         {
+            // Bant en az iki kat (2 × 14 m) olmalı ki içinde her zaman bir rampa sahanlığı bulunsun.
+            if (interiorBandMeters < 28 || interiorBandMeters > 84)
+            {
+                throw new ArgumentOutOfRangeException(nameof(interiorBandMeters), interiorBandMeters, "28 ile 84 arasında olmalı.");
+            }
+
             // Site 2 şaft çapından (256 m) ve iki koridordan geniş olmalı.
             if (siteCellSizeMeters < 320)
             {
@@ -237,6 +247,7 @@ namespace ProjectProceduralPlaytime.Core.Generation
             RootShaftDepthMeters = rootShaftDepthMeters;
             MinShaftDepthMeters = minShaftDepthMeters;
             ChamberDoorSpacingMeters = chamberDoorSpacingMeters;
+            InteriorBandMeters = interiorBandMeters;
             CellSizeMeters = cellSizeMeters;
             ChunkSizeInCells = chunkSizeInCells;
             WallProbability = wallProbability;

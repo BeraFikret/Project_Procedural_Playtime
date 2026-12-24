@@ -1,6 +1,7 @@
 using System.Text;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine;
@@ -167,20 +168,32 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Tier: ").Append(site.Tier);
             builder.Append("   Ebeveyn: ").Append(site.HasParent ? SiteDirectionName(site.ParentDirection) : "yok (kök)");
             ShaftShape shape = site.Shape;
-            builder.Append("\nŞaft: Ø").Append(VariantDiameter(shape.Variant));
+            builder.Append("\nŞaft: ").Append(shape.Size == ShaftSize.Giant ? "dev " : "orta ");
+            if (shape.Form == ShaftForm.Polygon)
+            {
+                builder.Append("çokgen Ø").Append(shape.Radius * 2 / StructureUnits.PerMeter);
+            }
+            else
+            {
+                builder.Append("dikdörtgen ").Append(shape.HalfWidth * 2 / StructureUnits.PerMeter).Append('x')
+                    .Append(shape.HalfDepth * 2 / StructureUnits.PerMeter);
+            }
+
+            builder.Append(", dolgu ").Append(LayoutName(site.Interior.Layout));
             builder.Append(", derinlik ").Append(Mathf.RoundToInt((float)shape.DepthMeters)).Append(" m");
             builder.Append(shape.HasCeiling ? ", kapaklı" : ", üstü açık");
             builder.Append("   Bağlantı: ").Append(site.Links.Count);
             builder.Append("   Oda kolu: ").Append(site.Chambers.Count);
         }
 
-        private static string VariantDiameter(ShaftVariant variant)
+        private static string LayoutName(InteriorLayout layout)
         {
-            switch (variant)
+            switch (layout)
             {
-                case ShaftVariant.Spiral64: return "64";
-                case ShaftVariant.Spiral128: return "128";
-                default: return "256";
+                case InteriorLayout.Catwalks: return "köprüler";
+                case InteriorLayout.StairMaze: return "merdiven labirenti";
+                case InteriorLayout.CentralCore: return "merkez kule";
+                default: return "boş";
             }
         }
 

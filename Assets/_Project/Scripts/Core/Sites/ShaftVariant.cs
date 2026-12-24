@@ -1,6 +1,10 @@
 namespace ProjectProceduralPlaytime.Core.Sites
 {
-    /// <summary>Şaft türü; sayı iç çaptır (metre). Kenar sayısı kenar ~12.5 m olacak şekilde seçilir.</summary>
+    /// <summary>
+    /// ESKİ (M5): artık kullanılmıyor; yerine ShaftForm + ShaftSize (M6a). Dosya Unity Editor'de silinmeli
+    /// (.meta dosyası onunla birlikte gitsin).
+    /// </summary>
+    [System.Obsolete("ShaftForm ve ShaftSize kullanın.")]
     public enum ShaftVariant
     {
         /// <summary>İç çap 64 m, 16 kenar (kenar 12.48 m).</summary>
