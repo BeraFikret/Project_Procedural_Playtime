@@ -49,7 +49,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                                 windows++;
                                 CellPortal back = SiteTestKit.Partner(source, SiteTestKit.Seed, cell, p, out StructureCell gallery);
                                 SiteTestKit.AssertAligned(cell, portal, gallery, back);
-                                Assert.That(block.TryDescribe(gallery.Id, out _, out LabRoomKind kind) && kind == LabRoomKind.MonitoringRoom,
+                                Assert.That(block.TryDescribe(gallery.Id, out _, out LabRoomType kind) && kind == block.Catalog.GalleryRoom,
                                     $"{block} kat {f}: galeri izleme odası değil");
                                 Assert.That(gallery.Rooms[0].FloorY, Is.EqualTo(block.FloorY(f)), "galeri üst katta");
                             }
@@ -110,7 +110,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                                 FurnitureSlot slot = list[i];
                                 slots++;
                                 byName[slot.Name] = byName.TryGetValue(slot.Name, out int n) ? n + 1 : 1;
-                                Assert.That(FurnitureCatalog.AllNames, Does.Contain(slot.Name));
+                                Assert.That(LabCatalog.Default.FurnitureNames, Does.Contain(slot.Name));
                                 Assert.That(slot.Height, Is.LessThan(room.HeightMeters));
                                 Assert.That(slot.Center.Y, Is.EqualTo(room.FloorYMeters).Within(1e-9));
 

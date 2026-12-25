@@ -50,7 +50,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var tiers = new HashSet<int>();
             foreach (LabBlock block in root.LabBlocks)
             {
-                for (int f = 0; f < block.FloorCount; f++) tiers.Add(LabDepartmentCatalog.TierOf(block.DepartmentOf(f)));
+                for (int f = 0; f < block.FloorCount; f++) tiers.Add(block.DepartmentOf(f).Tier);
                 TestContext.Out.WriteLine($"{block}: üst kat y {block.TopFloorY / 16.0:F1} m, bölümler " +
                     string.Join(" ", Enumerable.Range(0, block.FloorCount).Select(f => block.DepartmentOf(f))));
             }
@@ -330,7 +330,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
                     worst = Math.Max(worst, ms);
                     floorCount++;
-                    int tier = LabDepartmentCatalog.TierOf(floor.Department);
+                    int tier = floor.Department.Tier;
                     if (shown.Add(tier))
                     {
                         plans.AppendLine($"--- {block}, kat {f} (y {block.FloorY(f) / 16.0:F1} m), bölüm {floor.Department} ---");

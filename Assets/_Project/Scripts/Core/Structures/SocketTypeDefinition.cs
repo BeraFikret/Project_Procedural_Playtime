@@ -29,9 +29,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Geometride hangi kenar durumuyla kesilir (Door, Window ya da Open).</summary>
         public EdgeState Cut { get; }
 
+        /// <summary>Kapağın biçimi (kayar çift kanat, tek kapak ya da yok); ölçüleri CoverStandard'da.</summary>
+        public CoverStyle Cover { get; }
+
         public SocketTypeDefinition(
             string id, bool passable, bool seeThrough, bool hasCover, bool isHorizontal, int defaultWidth, int defaultHeight,
-            EdgeState cut)
+            EdgeState cut, CoverStyle cover = CoverStyle.None)
         {
             if (string.IsNullOrEmpty(id)) throw new ArgumentException("Soket türünün kimliği boş olamaz.", nameof(id));
             if (cut == EdgeState.Solid) throw new ArgumentException("Soket türü duvarı kesmeli (Door, Window ya da Open).", nameof(cut));
@@ -44,6 +47,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             DefaultWidth = defaultWidth;
             DefaultHeight = defaultHeight;
             Cut = cut;
+            Cover = hasCover ? (cover == CoverStyle.None ? CoverStyle.SlidingSingle : cover) : CoverStyle.None;
         }
 
         public override string ToString() => Id;

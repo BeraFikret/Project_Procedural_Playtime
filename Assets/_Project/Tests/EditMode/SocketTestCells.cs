@@ -3,8 +3,8 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
     /// <summary>
-    /// Soket testlerinin iki hücresi (0.25 m duvar, ızgarada). A: 8 × 6 m; doğu duvarında iki ek kapı (ilki B'ye
-    /// bağlı, ikincisi boşa açılır), kuzey duvarında vent, zeminde kapak. B: 4 × 6 m, batı duvarındaki ek kapıyla
+    /// Soket testlerinin iki hücresi (0.25 m duvar, ızgarada). A: 8 × 7 m; doğu duvarında iki ek kapı (ilki B'ye
+    /// bağlı, ikincisi boşa açılır), kuzey duvarında vent, zeminde kapak. B: 4 × 7 m, batı duvarındaki ek kapıyla
     /// A'ya bağlı.
     /// </summary>
     internal static class SocketTestCells
@@ -15,15 +15,15 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         public const int Wall = 25;
 
         public static PrismRoom RoomA =>
-            PrismRoom.CreateRectangle(IdA, 0, 0, 64, 48, 0, FloorY, 48, wallCentimeters: Wall)
-                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, -16, 0, 180, 240))
-                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, 24, 0, 180, 240))
+            PrismRoom.CreateRectangle(IdA, 0, 0, 64, 56, 0, FloorY, 48, wallCentimeters: Wall)
+                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, -28, 0, 180, 240))
+                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, 28, 0, 180, 240))
                 .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Vent, 2, 0, 8, 100, 100))
                 .WithOpening(RoomOpening.InFloor(SocketTypeCatalog.Hatch, -32, 0, 100, 100));
 
         public static PrismRoom RoomB =>
-            PrismRoom.CreateRectangle(IdB, 104, 0, 32, 48, 0, FloorY, 48, wallCentimeters: Wall)
-                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 3, 16, 0, 180, 240));
+            PrismRoom.CreateRectangle(IdB, 104, 0, 32, 56, 0, FloorY, 48, wallCentimeters: Wall)
+                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 3, 28, 0, 180, 240));
 
         public static PortalLink Link => new PortalLink(IdA, CellPortal.ExtraSlotOf(0, 0), IdB, CellPortal.ExtraSlotOf(0, 0));
 

@@ -50,6 +50,9 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private Material floorMaterial;
         [SerializeField] private Material ceilingMaterial;
         [SerializeField] private Material doorMaterial;
+
+        [Tooltip("Kapı ve vent modelleri (kapı model standardı). Boşsa gri kutular.")]
+        [SerializeField] private DoorModelSet doorModels;
         [Tooltip("En çok bu kadar portal ötedeki hücre görünür.")]
         [SerializeField] private int maxPortalHops = CellVisibility.DefaultMaxPortalHops;
         [Tooltip("Görünmez olan hücrenin geometrisi bu kadar saniye daha saklanır.")]
@@ -297,6 +300,18 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>
         /// Dünya tanımını (katman listesi) değiştirir; testler ve deneme katmanları için. Awake'ten önce çağrılmalıdır.
         /// </summary>
+        /// <summary>Kapı modellerini koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
+        public void UseDoorModels(DoorModelSet models)
+        {
+            if (pool != null)
+            {
+                Debug.LogError("ChunkStreamer3D: UseDoorModels, Awake'ten önce çağrılmalı.", this);
+                return;
+            }
+
+            doorModels = models;
+        }
+
         public void UseDefinition(WorldDefinition definition)
         {
             if (pool != null)
@@ -451,7 +466,7 @@ namespace ProjectProceduralPlaytime.World
             chunkRoot.SetParent(transform, false);
             Transform doorRoot = new GameObject("Doors").transform;
             doorRoot.SetParent(transform, false);
-            doors = new DoorViewSet(doorRoot, doorMaterial, source, worldSeed, doorStates);
+            doors = new DoorViewSet(doorRoot, doorMaterial, source, worldSeed, doorStates, doorModels);
 
             float side = (float)settings.ChunkWorldSizeMeters;
             float height = (float)settings.ChunkHeightMeters;

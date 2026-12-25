@@ -17,6 +17,14 @@ namespace ProjectProceduralPlaytime.Core.Sites.Layers
     /// </summary>
     public sealed class LabLayer : SiteLayer
     {
+        private readonly LabCatalog catalog;
+
+        /// <param name="catalog">Bölüm, oda tipi ve mobilya tablosu; null ise varsayılan.</param>
+        public LabLayer(LabCatalog catalog = null)
+        {
+            this.catalog = catalog ?? LabCatalog.Default;
+        }
+
         public override string Id => "labs";
 
         public override int Order => 40;
@@ -29,7 +37,7 @@ namespace ProjectProceduralPlaytime.Core.Sites.Layers
             GetStepRange(context.Coord, shape, out int minSteps, out int maxSteps);
             LabBlockPlanner.Plan(context.LayerHash(this), context.Coord, shape, context.CenterX, context.CenterZ, context.Half,
                 -context.Settings.MaxWorldDepthMeters * StructureUnits.PerMeter, minSteps, maxSteps, context.Portals,
-                context.Reserved, context.RampPlan, list => SpecFor(shape, list), context.LabEntrances, context.LabStats);
+                context.Reserved, context.RampPlan, list => SpecFor(shape, list), context.LabEntrances, context.LabStats, catalog);
         }
 
         protected override void Connect(SiteContext context)

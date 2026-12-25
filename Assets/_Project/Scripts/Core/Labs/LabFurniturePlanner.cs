@@ -27,7 +27,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         /// Odaya mobilya ekler. Yuvalar <paramref name="slots"/>'a, gri kutular <paramref name="solids"/>'e (yuvanın
         /// SolidIndex'i bu listedeki sırasıdır) eklenir.
         /// </summary>
-        public static void Plan(ulong cellId, in PrismRoom room, LabRoomKind kind, List<FurnitureSlot> slots, List<ConvexSolid> solids)
+        public static void Plan(ulong cellId, in PrismRoom room, LabRoomType kind, List<FurnitureSlot> slots, List<ConvexSolid> solids)
         {
             // Ön (kapı) kenarı: kuzey ya da güney.
             int front = room.GetEdge(North) == EdgeState.Door ? North : room.GetEdge(South) == EdgeState.Door ? South : -1;
@@ -38,7 +38,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             int roomHeight = room.Height * 100 / StructureUnits.PerMeter;
             var frame = new Frame(room, front);
 
-            FurniturePiece? side = FurnitureCatalog.SideRow(kind);
+            FurniturePiece? side = kind.SideRow;
             int usable = depth - DoorClearance;
             // Çerçevede -u duvarı: kuzey kapıda batı, güney kapıda doğu. Yan duvarda kapı (süit) varsa önü boş kalır.
             bool leftSolid = room.GetEdge(front == North ? West : East) == EdgeState.Solid;
@@ -51,17 +51,17 @@ namespace ProjectProceduralPlaytime.Core.Labs
             int uMax = halfU - WallMargin - (right ? side.Value.Depth + Gap : !rightSolid ? DoorClearance : 0);
 
             // Arka duvar sırası: liste sırayla tekrar eder; sığmayan parça atlanır.
-            FurniturePiece[] back = FurnitureCatalog.BackRow(kind);
+            IReadOnlyList<FurniturePiece> back = kind.BackRow;
             int backDepth = 0;
             int rowStart = slots.Count;
             int cursor = uMin;
             for (int i = 0; i < 64; i++)
             {
-                FurniturePiece piece = back[i % back.Length];
+                FurniturePiece piece = back[i % back.Count];
                 if (piece.Depth + WallMargin > usable || piece.Height >= roomHeight) continue;
                 if (cursor + piece.Width > uMax)
                 {
-                    if (i >= back.Length) break;
+                    if (i >= back.Count) break;
                     continue;
                 }
 
@@ -86,7 +86,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             }
 
             // Orta parça: çevresinde en az bir geçit kalıyorsa.
-            FurniturePiece? center = FurnitureCatalog.CenterPiece(kind);
+            FurniturePiece? center = kind.CenterPiece;
             if (center.HasValue && center.Value.Height < roomHeight)
             {
                 FurniturePiece piece = center.Value;

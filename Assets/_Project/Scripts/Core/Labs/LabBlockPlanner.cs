@@ -32,8 +32,9 @@ namespace ProjectProceduralPlaytime.Core.Labs
         public static void Plan(
             ulong hash, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ, long half, int worldBottom,
             int minSteps, int maxSteps, List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan,
-            Func<List<RampPortal>, ShaftSpec> specFor, List<LabEntrance> entrances, LabPlanStats stats)
+            Func<List<RampPortal>, ShaftSpec> specFor, List<LabEntrance> entrances, LabPlanStats stats, LabCatalog catalog = null)
         {
+            catalog = catalog ?? LabCatalog.Default;
             var usedSlots = new HashSet<int>();
             foreach (RampPortal portal in portals) usedSlots.Add(CellPortal.SlotOf(shape.SectionOf(portal.Y), portal.Edge));
 
@@ -62,7 +63,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
                     ulong h = SiteRandom.Draw(hs, 1 + attempt);
                     int slotFailures = stats.SlotFailures;
                     int result = TryPlace(h, entrances.Count, coord, shape, bare, centerX, centerZ, half, worldBottom,
-                        kLow, kHigh, portals, reserved, plan, usedSlots, specFor, entrances, stats);
+                        kLow, kHigh, portals, reserved, plan, usedSlots, specFor, entrances, stats, catalog);
                     if (result == 0)
                     {
                         stats.Placed++;
@@ -83,7 +84,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             ulong h, int index, SiteCoord coord, in ShaftShape shape, in PrismRoom bare, double centerX, double centerZ,
             long half, int worldBottom, int kLow, int kHigh, List<RampPortal> portals, List<ReservedShape> reserved,
             List<RampSegment> plan, HashSet<int> usedSlots, Func<List<RampPortal>, ShaftSpec> specFor,
-            List<LabEntrance> entrances, LabPlanStats stats)
+            List<LabEntrance> entrances, LabPlanStats stats, LabCatalog catalog)
         {
             int d = SiteRandom.Pick(h, 1, 4);
             int p = (d + (SiteRandom.Pick(h, 2, 2) == 0 ? 1 : 3)) % 4;
@@ -109,7 +110,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
             int score = LabDepthScore.Score(y / StructureUnits.PerMeter, coord.Tier);
             int tier = LabDepthScore.PickTier(score, SiteRandom.Pick(h, 6, 100));
-            int width = LabDepartmentCatalog.CorridorWidthMeters(tier);
+            int width = catalog.CorridorWidthMeters(tier);
             var skeleton = (LabSkeletonKind)SiteRandom.Pick(h, 7, 3);
             CreateLayout(SiteRandom.Draw(h, 30), skeleton, width, out int[] xs, out int[] zs);
             int nx = (zs.Length - 1) / 2;
@@ -165,7 +166,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             double originZ = porch.CenterZMeters - porchZ;
 
             int blockId = index;
-            var departments = new LabDepartment[floors];
+            var departments = new LabDepartmentType[floors];
             ulong departmentHash = SiteRandom.Draw(h, 40);
             for (int f = 0; f < floors; f++)
             {
@@ -185,7 +186,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
                 int floorMeters = (topFloorY - f * LabBlock.FloorPitch) / StructureUnits.PerMeter;
                 int floorTier = LabDepthScore.PickTier(LabDepthScore.Score(floorMeters, coord.Tier), SiteRandom.Pick(g, 2, 100));
-                departments[f] = LabDepartmentCatalog.InTier(floorTier, SiteRandom.Pick(g, 3, 3));
+                departments[f] = catalog.InTier(floorTier, SiteRandom.Pick(g, 3, catalog.DepartmentCountInTier(floorTier)));
             }
 
             int stairCount = 1 + SiteRandom.Pick(h, 20, 2);
@@ -201,7 +202,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             var entryLink = new PortalLink(secondId, 1, porchId, entryEdge, DoorId.DefaultState(DoorId.Create(secondId, 1)));
             var block = new LabBlock(key, SiteRandom.Draw(h, 50), blockId, coord.Tier, skeleton, width, xs, zs, floors,
                 topFloorY, entryFloor, line, column, entryEdge, entryLink, originX, originZ, stairColumns, stairNorth,
-                departments);
+                departments, catalog);
 
             // Çarpışma: yalnızca tamsayılarla (site merkezine göre, 1/16 m), şaft duvarından dışarı zincir.
             // Gerçek konumlar bundan yuvarlama kadar (< ShapeMargin) sapar; kararlar float'a bağlı değildir.

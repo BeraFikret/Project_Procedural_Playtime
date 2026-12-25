@@ -7,12 +7,12 @@ namespace ProjectProceduralPlaytime.Core.Labs
     public sealed class LabFloor
     {
         private readonly StructureCell[] byLocal;
-        private readonly LabRoomKind[] kinds;
+        private readonly LabRoomType[] kinds;
         private readonly StructureCell[] cells;
         private readonly FurnitureSlot[] furniture;
 
         public int Floor { get; }
-        public LabDepartment Department { get; }
+        public LabDepartmentType Department { get; }
 
         /// <summary>Hücreler, yerel sıra artan.</summary>
         public IReadOnlyList<StructureCell> Cells => cells;
@@ -20,7 +20,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         /// <summary>Kattaki bütün mobilya yuvaları (oda sırası). Her yuvanın gri kutusu hücresinin katılarında.</summary>
         public IReadOnlyList<FurnitureSlot> Furniture => furniture;
 
-        public LabFloor(int floor, LabDepartment department, StructureCell[] byLocal, LabRoomKind[] kinds,
+        public LabFloor(int floor, LabDepartmentType department, StructureCell[] byLocal, LabRoomType[] kinds,
             FurnitureSlot[] furniture = null)
         {
             Floor = floor;
@@ -40,7 +40,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         /// <summary>Yerel sıradaki hücre; yoksa null.</summary>
         public StructureCell AtLocal(int local) => local >= 0 && local < byLocal.Length ? byLocal[local] : null;
 
-        /// <summary>Yerel sıradaki odanın tipi (oda değilse anlamsız).</summary>
-        public LabRoomKind KindAt(int local) => kinds[local];
+        /// <summary>Yerel sıradaki odanın tipi; oda değilse null.</summary>
+        public LabRoomType KindAt(int local) => kinds[local];
     }
 }

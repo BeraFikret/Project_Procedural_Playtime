@@ -54,7 +54,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             PrismRoom box = PrismRoom.CreateRectangle(7, 32, -48, 80, 64, 0, 160, 48);
             yield return new TestCaseData(box.WithEdge(0, EdgeState.Door)
-                .WithOpening(RoomOpening.InWall("door", 0, -48, 0, 150, 225))
+                .WithOpening(RoomOpening.InWall("door", 0, -52, 0, 150, 225))
                 .WithOpening(RoomOpening.InWall("vent", 0, 52, 8, 100, 100))).SetName("Açıklık: kapı + iki ek, aynı duvar");
             yield return new TestCaseData(box.WithEdge(1, EdgeState.Window)
                 .WithOpening(RoomOpening.InWall("window", 1, 40, 16, 100, 100))
@@ -63,9 +63,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 .WithOpening(RoomOpening.InFloor("hatch", -32, 16, 100, 150))
                 .WithOpening(RoomOpening.InFloor("hatch", 40, -24, 100, 100))
                 .WithOpening(RoomOpening.InCeiling("hatch", 0, 0, 200, 100))).SetName("Açıklık: iki zemin kapağı + tavan kapağı");
-            yield return new TestCaseData(PrismRoom.CreateRectangle(9, 0, 0, 64, 40, 90, 0, 48).WithEdge(2, EdgeState.Door)
+            yield return new TestCaseData(PrismRoom.CreateRectangle(9, 0, 0, 80, 40, 90, 0, 48).WithEdge(2, EdgeState.Door)
                 .WithOpening(RoomOpening.InFloor("hatch", 20, -8, 150, 100))
-                .WithOpening(RoomOpening.InWall("vent", 2, 40, 4, 100, 100))).SetName("Açıklık: yaw 90, kapak ve vent");
+                .WithOpening(RoomOpening.InWall("vent", 2, 52, 4, 100, 100))).SetName("Açıklık: yaw 90, kapak ve vent");
             yield return new TestCaseData(PrismRoom.CreateRectangle(11, 0, 0, 64, 40, 270, 0, 48)
                 .WithOpening(RoomOpening.InCeiling("hatch", -24, 12, 100, 100))).SetName("Açıklık: yaw 270, tavan kapağı");
             yield return new TestCaseData(SocketTestCells.RoomA).SetName("Açıklık: soket test odası A");
@@ -114,9 +114,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(box.WhyNotOpening(RoomOpening.InFloor("hatch", 56, 0, 100, 100)), Is.Not.Null, "duvara taşıyor");
             Assert.That(box.WhyNotOpening(RoomOpening.InWall("teleporter", 1, 0, 0, 100, 100)), Is.Not.Null, "bilinmeyen tür");
 
-            PrismRoom once = box.WithOpening(RoomOpening.InWall("door", 1, -20, 0, 180, 240));
+            // Kapılar arasında iki kanadın kayma payı kadar duvar kalmalı (0.8 + 0.65 m).
+            PrismRoom once = box.WithOpening(RoomOpening.InWall("door", 1, -24, 0, 180, 240));
             Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 10, 0, 180, 240)), Is.Not.Null, "öbür ek kapıya değiyor");
-            Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 20, 0, 150, 240)), Is.Null);
+            Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 20, 0, 150, 240)), Is.Not.Null, "kanatlara yer yok");
+            Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 28, 0, 150, 240)), Is.Null);
 
             PrismRoom holed = box.WithOpening(RoomOpening.InFloor("hatch", 0, 0, 100, 100));
             Assert.That(holed.WhyNotOpening(RoomOpening.InFloor("hatch", 16, 0, 100, 100)), Is.Not.Null, "deliğe değiyor");
@@ -158,7 +160,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(linked.Socket.IsOnGrid && other.Socket.IsOnGrid);
             Assert.That(linked.Socket.Matches(other.Socket), $"{linked.Socket} / {other.Socket}");
             Assert.That(linked.Socket.X, Is.EqualTo(68));
-            Assert.That(linked.Socket.Z, Is.EqualTo(-16));
+            Assert.That(linked.Socket.Z, Is.EqualTo(-28));
             Assert.That(linked.IsLockedDoor(), Is.False);
 
             // Boşa açılan kapı, vent ve kapak kilitlidir; nedeni yazılıdır.
@@ -176,7 +178,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Socket vent = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 2))].Socket;
             Assert.That(vent.Facing, Is.EqualTo(SocketFacing.North));
             Assert.That(vent.Y, Is.EqualTo(SocketTestCells.FloorY + 8));
-            Assert.That(vent.Z, Is.EqualTo(52));
+            Assert.That(vent.Z, Is.EqualTo(60));
 
             // Kapağın yeri (DoorView bunu kullanır) iki tarafta aynı nokta, zıt yön.
             DoorPlacement.Get(a, linked, out Vec3 originA, out Vec3 forwardA, out _, out double widthA, out _);
@@ -200,7 +202,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
             // Kilit iki ucu birden bağlamalı: kilitli açıklık bağlanamaz (öbür taraf görüşü geçirirdi).
             var lockedLink = new PortalLink(SocketTestCells.IdA, CellPortal.ExtraSlotOf(0, 0), SocketTestCells.IdB, CellPortal.ExtraSlotOf(0, 0), DoorState.Open);
-            PrismRoom roomA = PrismRoom.CreateRectangle(SocketTestCells.IdA, 0, 0, 64, 48, 0, SocketTestCells.FloorY, 48, wallCentimeters: 25)
+            PrismRoom roomA = PrismRoom.CreateRectangle(SocketTestCells.IdA, 0, 0, 64, 56, 0, SocketTestCells.FloorY, 48, wallCentimeters: 25)
                 .WithOpening(RoomOpening.InWall("door", 1, -16, 0, 180, 240).Locked("test"));
             Assert.That(() => new StructureCell(SocketTestCells.IdA, CellKind.Room, new[] { roomA }, links: new[] { lockedLink }),
                 Throws.ArgumentException);

@@ -250,7 +250,7 @@ namespace ProjectProceduralPlaytime.World
             if (cell == null || !site.TryGetLabBlock(cell.Id, out Core.Labs.LabBlock block)) return;
 
             int low = (int)(cell.Id & 0xFFFFUL);
-            builder.Append("\nBlok ").Append(block.Index).Append(": ").Append(LabNames.Skeleton(block.Skeleton));
+            builder.Append("\nBlok ").Append(block.Index).Append(": ").Append(block.Catalog.SkeletonName(block.Skeleton));
             builder.Append(' ').Append(block.Nx).Append('x').Append(block.Nz).Append(", ").Append(block.FloorCount).Append(" kat");
             if (low / Core.Labs.LabBlock.PerFloor == Core.Labs.LabBlock.StairFloorField)
             {
@@ -261,8 +261,8 @@ namespace ProjectProceduralPlaytime.World
             int floor = low / Core.Labs.LabBlock.PerFloor;
             int floorMeters = block.FloorY(floor) / StructureUnits.PerMeter; // üretimdeki tamsayı bölmeyle aynı
             builder.Append("\nKat ").Append(floor + 1).Append('/').Append(block.FloorCount);
-            builder.Append(", bölüm ").Append(LabNames.Department(block.DepartmentOf(floor)));
-            if (block.TryDescribe(cell.Id, out _, out Core.Labs.LabRoomKind kind)) builder.Append(", oda ").Append(LabNames.Room(kind));
+            builder.Append(", bölüm ").Append(block.DepartmentOf(floor).Name);
+            if (block.TryDescribe(cell.Id, out _, out Core.Labs.LabRoomType kind)) builder.Append(", oda ").Append(kind.Name);
             builder.Append(", derinlik puanı ").Append(Core.Labs.LabDepthScore.Score(floorMeters, site.Tier));
         }
 

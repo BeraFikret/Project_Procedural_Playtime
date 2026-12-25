@@ -92,7 +92,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 for (int f = 0; f < block.FloorCount; f++)
                 {
                     LabFloor floor = block.GetFloor(f);
-                    int tier = LabDepartmentCatalog.TierOf(floor.Department);
+                    int tier = floor.Department.Tier;
                     if (!shownTiers.Add(tier)) continue;
 
                     PrismRoom junction = floor.AtLocal(LabBlock.JunctionLocal(0, 0)).Rooms[0];
@@ -105,7 +105,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             // M6b aşama B: iki katlı oda (kapıdan galeriye doğru), galeriden aşağı, mobilyalı odalar.
             bool tallShown = false;
-            var shownKinds = new System.Collections.Generic.HashSet<LabRoomKind>();
+            var shownKinds = new System.Collections.Generic.HashSet<LabRoomType>();
             foreach (LabBlock block in root.LabBlocks)
             {
                 for (int f = 0; f < block.FloorCount; f++)
@@ -116,7 +116,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                         if (cell.Kind != CellKind.Lab) continue;
 
                         PrismRoom room = cell.Rooms[0];
-                        block.TryDescribe(cell.Id, out _, out LabRoomKind kind);
+                        block.TryDescribe(cell.Id, out _, out LabRoomType kind);
                         bool northDoor = room.GetEdge(2) == EdgeState.Door;
                         float depth = (float)(room.HalfDepth / 16.0);
                         var center = new Vector3((float)room.CenterXMeters, (float)room.FloorYMeters, (float)room.CenterZMeters);

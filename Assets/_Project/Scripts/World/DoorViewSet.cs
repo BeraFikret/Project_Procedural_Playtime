@@ -20,6 +20,7 @@ namespace ProjectProceduralPlaytime.World
         private readonly int worldSeed;
         private readonly DoorStateStore store;
         private readonly SimplePool<DoorView> pool;
+        private readonly CoverMeshCache meshes = new CoverMeshCache();
         private readonly List<DoorView> active = new List<DoorView>();
         private readonly List<DoorView> alive = new List<DoorView>();
         private readonly Dictionary<ulong, DoorView> byId = new Dictionary<ulong, DoorView>();
@@ -34,7 +35,8 @@ namespace ProjectProceduralPlaytime.World
         public long Created => pool.Created;
 
         public DoorViewSet(
-            Transform parent, Material material, IStructureSource source, int worldSeed, DoorStateStore store)
+            Transform parent, Material material, IStructureSource source, int worldSeed, DoorStateStore store,
+            DoorModelSet models = null)
         {
             this.source = source;
             this.worldSeed = worldSeed;
@@ -42,10 +44,9 @@ namespace ProjectProceduralPlaytime.World
             pool = new SimplePool<DoorView>(
                 () =>
                 {
-                    var view = new DoorView(parent, material);
+                    var view = new DoorView(parent, material, meshes, models);
                     alive.Add(view);
-                    byCollider.Add(view.Trigger, view);
-                    byCollider.Add(view.LeafCollider, view);
+                    foreach (Collider collider in view.AllColliders()) byCollider.Add(collider, view);
                     return view;
                 },
                 null,
@@ -53,8 +54,7 @@ namespace ProjectProceduralPlaytime.World
                 view =>
                 {
                     alive.Remove(view);
-                    byCollider.Remove(view.Trigger);
-                    byCollider.Remove(view.LeafCollider);
+                    foreach (Collider collider in view.AllColliders()) byCollider.Remove(collider);
                     view.Destroy();
                 },
                 MaxPooled, retainsPeak: true); // Kapı yoğun bölgede (lab katları) havuz en çok kullanılana kadar tutar.
@@ -102,7 +102,7 @@ namespace ProjectProceduralPlaytime.World
         public int CountColliders()
         {
             int count = 0;
-            for (int i = 0; i < active.Count; i++) count += active[i].LeafCollider.enabled ? 2 : 1;
+            for (int i = 0; i < active.Count; i++) count += active[i].ActiveColliderCount;
             return count;
         }
 
@@ -110,6 +110,7 @@ namespace ProjectProceduralPlaytime.World
         {
             foreach (DoorView view in alive) view.Destroy();
             alive.Clear();
+            meshes.Destroy();
         }
 
         private static bool IsInRange(StructureCell cell, in CellPortal portal, Vec3 eye, double horizontal, double vertical)
@@ -132,10 +133,26 @@ namespace ProjectProceduralPlaytime.World
             if (!portal.OwnsDoor && !TryFindOwner(ref cell, ref portal, portalIndex)) return;
 
             view = pool.Get();
-            view.Place(cell, portal, store);
+            view.Place(cell, portal, store, PartnerDepth(cell, portal));
             view.Stamp = stamp;
             active.Add(view);
             byId.Add(portal.DoorId, view);
+        }
+
+        // Öbür hücrenin duvar kalınlığı (çerçevesi için); öbür taraf yoksa 0 (çerçeve yok).
+        private double PartnerDepth(StructureCell owner, in CellPortal portal)
+        {
+            if (!portal.HasLink) return 0.0;
+
+            int index = owner.IndexOfSlot(portal.Slot);
+            if (index < 0 || !source.TryGetLinkedCell(worldSeed, owner, index, out StructureCell partner)) return 0.0;
+
+            for (int i = 0; i < partner.Portals.Count; i++)
+            {
+                if (partner.Portals[i].DoorId == portal.DoorId) return DoorPlacement.Depth(partner, partner.Portals[i]);
+            }
+
+            return 0.0;
         }
 
         // Kapı karşı hücrenin duvarındaysa o hücreyi ve oradaki portalı bulur.

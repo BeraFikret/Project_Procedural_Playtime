@@ -56,11 +56,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Assert.AreEqual(DoorState.Closed, locked.State);
             }
 
-            // Kapılar arasındaki duvar parçası çarpışır; kilitli kapının kanadı da.
+            // Kapılar arasındaki duvar parçası çarpışır; kilitli kapının kanatları da (kapı standardı: iki kanat).
             Assert.IsTrue(Hit(new Vector3(2f, Floor + 1f, 0.25f), Vector3.right, out RaycastHit wall));
             Assert.Less(wall.point.x, 4.05f, "iki kapı arasındaki duvar yok");
             Assert.IsTrue(Hit(new Vector3(2f, Floor + 1f, 1.5f), Vector3.right, out RaycastHit leaf));
-            Assert.AreEqual(spare.LeafCollider, leaf.collider, "kilitli kapının kanadı yok");
+            Assert.That(leaf.collider == spare.LeafCollider || leaf.collider == spare.SecondLeafCollider, "kilitli kapının kanadı yok");
 
             // Zemindeki delik: aşağı bakan ışın kapağa (döşemenin altına) değer, yanında döşemeye.
             Assert.IsTrue(Hit(new Vector3(-2f, Floor + 1f, 0f), Vector3.down, out RaycastHit cover));

@@ -58,7 +58,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         {
             int floorY = block.FloorY(floor);
             var byLocal = new StructureCell[LabBlock.PerFloor];
-            var kinds = new LabRoomKind[LabBlock.PerFloor];
+            var kinds = new LabRoomType[LabBlock.PerFloor];
             var links = new List<PortalLink>[LabBlock.PerFloor];
             var rooms = new PrismRoom[LabBlock.PerFloor];
             var cellKinds = new CellKind[LabBlock.PerFloor];
@@ -135,8 +135,8 @@ namespace ProjectProceduralPlaytime.Core.Labs
             }
 
             // Odalar: çift sıra hattın altında (kapı kuzeyde), tek sıra hattın üstünde (kapı güneyde).
-            LabDepartment department = block.DepartmentOf(floor);
-            LabRoomKind[] kindList = LabDepartmentCatalog.RoomsOf(department);
+            LabDepartmentType department = block.DepartmentOf(floor);
+            IReadOnlyList<LabRoomType> kindList = department.Rooms;
             for (int row = 0; row < block.Rows; row++)
             {
                 RowRange(block, row, out int z0, out int z1);
@@ -182,11 +182,11 @@ namespace ProjectProceduralPlaytime.Core.Labs
                         Link(block, floor, links, pieceLocal, pieceEdge, local, doorEdge);
 
                         ulong h = SiteRandom.Draw(block.Hash, DrawKind + floor * 4096 + local);
-                        LabRoomKind kind = kindList[SiteRandom.Pick(h, kindList.Length)];
+                        LabRoomType kind = kindList[SiteRandom.Pick(h, kindList.Count)];
                         int area = (slotEnds[c][s] - slotStarts[c][s]) * (z1 - z0);
-                        kinds[local] = tall ? LabDepartmentCatalog.TallRoomOf(department)
-                            : gallery ? LabRoomKind.MonitoringRoom
-                            : area >= LabDepartmentCatalog.MinArea(kind) ? kind : kindList[0];
+                        kinds[local] = tall ? department.TallRoom
+                            : gallery ? block.Catalog.GalleryRoom
+                            : area >= kind.MinArea ? kind : kindList[0];
                     }
 
                     // Süit: aynı sıradaki iki komşu oda ortak yan kenardan kapıyla.

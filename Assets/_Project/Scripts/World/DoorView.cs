@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine;
@@ -5,35 +6,42 @@ using UnityEngine;
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Kayar kapının sahnedeki hali: açıklığı tam dolduran bir kanat ve bakış ışınını yakalayan bir trigger.
-    /// Havuzdan yeniden kullanılır; durumu DoorStateStore'dadır, burada yalnızca animasyonu yaşar.
+    /// Kapının (ya da vent/kapak) sahnedeki hali, kapı model standardına göre (CoverStandard): iki odanın
+    /// duvarında birer çerçeve, yalnızca sahibin tarafında kanatlar (kapıda iki, vent ve kapakta bir) ve bakış
+    /// ışınını yakalayan bir trigger. Havuzdan yeniden kullanılır; durumu DoorStateStore'dadır, burada yalnızca
+    /// animasyonu yaşar.
     /// <para>
-    /// Kanat, sahibi olan duvarın içinde ve dış yüzle aynı hizada durur: iki oda tam bu düzlemde buluşur,
-    /// kapalıyken hangi taraftan bakılırsa bakılsın arkadaki (çizilmeyen) oda görünmez. Açılırken duvarın
-    /// içine giriyormuş gibi daralır; düz renkli olduğu için bu, kaymakla aynı görünür.
+    /// Görsel DoorModelSet'teki modellerden gelir; boşsa aynı ölçülerde gri kutular. Çarpışma her zaman
+    /// standardın kutularıdır, modelin kendi collider'ları kapatılır. Kanatlar daralmaz, kendi yanlarına kayar;
+    /// tamamen açıkken duvarın içindedir ve çarpışmaları kapanır.
     /// </para>
     /// </summary>
     public sealed class DoorView
     {
-        public const int GameObjectsPerView = 2;
+        /// <summary>Kök, iki çerçeve ve iki kanat.</summary>
+        public const int GameObjectsPerView = 5;
+
         public const float SlideSeconds = 0.4f;
 
-        private const float LeafThickness = 0.1f;
-
-        // Trigger kanadın iki yüzünden de biraz taşar; ışın önce ona değer.
+        // Trigger açıklığı iki yüzden de biraz taşar; ışın önce ona değer.
         private const float TriggerMargin = 0.05f;
 
         private static readonly Collider[] Overlaps = new Collider[16];
+        private static readonly List<CoverBox> Boxes = new List<CoverBox>();
 
         private readonly GameObject root;
-        private readonly Transform leaf;
-        private readonly MeshRenderer leafRenderer;
-        private readonly BoxCollider leafCollider;
         private readonly BoxCollider trigger;
+        private readonly CoverPart ownerFrame;
+        private readonly CoverPart partnerFrame;
+        private readonly CoverPart[] leaves = new CoverPart[2];
+        private readonly CoverMeshCache meshes;
+        private readonly DoorModelSet models;
 
         private DoorStateStore store;
+        private CoverStyle style;
         private float width;
         private float height;
+        private int leafCount;
 
         // 0 = kapalı, 1 = açık; targetOpenness'e doğru ilerler.
         private float openness;
@@ -51,11 +59,38 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Kilitliyse nedeni; değilse null.</summary>
         public string LockReason => Portal.Socket.LockReason;
 
-        /// <summary>Geçişi kesen kanat.</summary>
-        public BoxCollider LeafCollider => leafCollider;
+        /// <summary>Kapağın biçimi (çift kanat, tek kapak).</summary>
+        public CoverStyle Style => style;
+
+        /// <summary>Geçişi kesen ilk kanat (kapıda sol, vent ve kapakta tek kapak).</summary>
+        public BoxCollider LeafCollider => leaves[0].Collider(0);
+
+        /// <summary>İkinci kanat; tek kapakta null.</summary>
+        public BoxCollider SecondLeafCollider => leafCount > 1 ? leaves[1].Collider(0) : null;
 
         /// <summary>Açıklığın tamamını kaplar; kapı açıkken de ona bakılabilsin diye vardır.</summary>
         public BoxCollider Trigger => trigger;
+
+        /// <summary>Kanatlar dahil bütün collider'lar (bakış ve kayıt için).</summary>
+        internal IEnumerable<Collider> AllColliders()
+        {
+            yield return trigger;
+            foreach (Collider c in ownerFrame.Colliders()) yield return c;
+            foreach (Collider c in partnerFrame.Colliders()) yield return c;
+            foreach (CoverPart leaf in leaves) foreach (Collider c in leaf.Colliders()) yield return c;
+        }
+
+        /// <summary>Açık collider sayısı.</summary>
+        public int ActiveColliderCount
+        {
+            get
+            {
+                int count = trigger.enabled ? 1 : 0;
+                count += ownerFrame.ActiveColliderCount + partnerFrame.ActiveColliderCount;
+                for (int i = 0; i < leafCount; i++) count += leaves[i].ActiveColliderCount;
+                return count;
+            }
+        }
 
         /// <summary>Açıklığın ortası (dünya).</summary>
         public Vector3 Center => root.transform.TransformPoint(new Vector3(0f, height * 0.5f, 0f));
@@ -66,31 +101,33 @@ namespace ProjectProceduralPlaytime.World
         // DoorViewSet'in "bu planda hâlâ gerekli mi?" işareti.
         internal int Stamp { get; set; }
 
-        internal DoorView(Transform parent, Material material)
+        internal DoorView(Transform parent, Material material, CoverMeshCache meshes, DoorModelSet models)
         {
+            this.meshes = meshes;
+            this.models = models;
             root = new GameObject("Door");
             root.SetActive(false);
             root.transform.SetParent(parent, false);
             trigger = root.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
 
-            GameObject leafObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            leafObject.name = "Leaf";
-            leaf = leafObject.transform;
-            leaf.SetParent(root.transform, false);
-            leafRenderer = leafObject.GetComponent<MeshRenderer>();
-            leafRenderer.sharedMaterial = material;
-            leafCollider = leafObject.GetComponent<BoxCollider>();
+            ownerFrame = new CoverPart("Frame", root.transform, material, 4);
+            partnerFrame = new CoverPart("FramePartner", root.transform, material, 4);
+            leaves[0] = new CoverPart("Leaf_L", root.transform, material, 1);
+            leaves[1] = new CoverPart("Leaf_R", root.transform, material, 1);
         }
 
         /// <param name="owner">Kapının sahibi olan hücre (portal.OwnsDoor).</param>
-        internal void Place(StructureCell owner, CellPortal portal, DoorStateStore store)
+        /// <param name="partnerDepth">Öbür hücrenin duvar kalınlığı (metre); öbür taraf yoksa 0 (çerçeve yok).</param>
+        internal void Place(StructureCell owner, CellPortal portal, DoorStateStore store, double partnerDepth)
         {
             Portal = portal;
             this.store = store;
 
             // Yer Core'dan gelir: duvardaki kapı, ek açıklık ya da zemin/tavan kapağı aynı yoldan.
             DoorPlacement.Get(owner, portal, out Vec3 origin, out Vec3 forward, out Vec3 up, out double w, out double h);
+            style = DoorPlacement.CoverOf(owner, portal);
+            if (style == CoverStyle.None) style = CoverStyle.SlidingSingle;
             width = (float)w;
             height = (float)h;
 
@@ -99,8 +136,29 @@ namespace ProjectProceduralPlaytime.World
                 Quaternion.LookRotation(
                     new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
                     new Vector3((float)up.X, (float)up.Y, (float)up.Z)));
-            trigger.center = new Vector3(0f, height * 0.5f, -LeafThickness * 0.5f);
-            trigger.size = new Vector3(width, height, LeafThickness + 2f * TriggerMargin);
+            float depth = (float)CoverStandard.FrameFar;
+            trigger.center = new Vector3(0f, height * 0.5f, 0f);
+            trigger.size = new Vector3(width, height, 2f * (depth + TriggerMargin));
+
+            bool isDoor = style == CoverStyle.SlidingPair;
+            CoverStandard.FrameBoxes(style, w, h, DoorPlacement.Depth(owner, portal), false, Boxes);
+            ownerFrame.Show(Boxes, meshes, isDoor ? models?.DoorFrame : models?.VentFrame, w, h, isDoor);
+            CoverStandard.FrameBoxes(style, w, h, partnerDepth, true, Boxes);
+            partnerFrame.Show(Boxes, meshes, isDoor ? models?.DoorFrame : models?.VentFrame, w, h, isDoor, mirrored: true);
+
+            CoverStandard.LeafBoxes(style, w, h, Boxes);
+            leafCount = Boxes.Count;
+            for (int i = 0; i < leaves.Length; i++)
+            {
+                if (i >= leafCount)
+                {
+                    leaves[i].Hide();
+                    continue;
+                }
+
+                GameObject model = isDoor ? (i == 0 ? models?.DoorLeafLeft : models?.DoorLeafRight) : models?.VentCover;
+                leaves[i].ShowSingle(Boxes[i], meshes, model, w, h, isDoor);
+            }
 
             openness = targetOpenness = State == DoorState.Closed ? 0f : 1f;
             ApplyOpenness();
@@ -160,11 +218,11 @@ namespace ProjectProceduralPlaytime.World
             store.Set(Portal, targetOpenness == 0f ? DoorState.Closed : DoorState.Open);
         }
 
-        // Kanadın kapalıyken duracağı yerde bir Rigidbody (oyuncu) var mı?
+        // Kanatların kapalıyken duracağı yerde bir Rigidbody (oyuncu) var mı?
         private bool IsBlocked()
         {
-            Vector3 center = root.transform.TransformPoint(new Vector3(0f, height * 0.5f, -LeafThickness * 0.5f));
-            var halfExtents = new Vector3(width * 0.5f - 0.02f, height * 0.5f - 0.05f, LeafThickness * 0.5f + 0.02f);
+            Vector3 center = root.transform.TransformPoint(new Vector3(0f, height * 0.5f, -(float)CoverStandard.LeafThickness * 0.5f));
+            var halfExtents = new Vector3(width * 0.5f - 0.02f, height * 0.5f - 0.05f, (float)CoverStandard.LeafThickness * 0.5f + 0.02f);
             int count = Physics.OverlapBoxNonAlloc(
                 center, halfExtents, Overlaps, root.transform.rotation, Physics.AllLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < count; i++)
@@ -175,17 +233,16 @@ namespace ProjectProceduralPlaytime.World
             return false;
         }
 
-        // Kanat +x yanındaki pervaza doğru daralır.
+        // Kanatlar kendi yanlarına kayar (daralmaz); tamamen açıkken duvarın içindedir, çizilmez ve çarpışmaz.
         private void ApplyOpenness()
         {
             float open = Mathf.SmoothStep(0f, 1f, openness);
-            bool hasLeaf = openness < 1f;
-            leafRenderer.enabled = hasLeaf;
-            leafCollider.enabled = hasLeaf;
-            if (!hasLeaf) return;
-
-            leaf.localPosition = new Vector3(width * 0.5f * open, height * 0.5f, -LeafThickness * 0.5f);
-            leaf.localScale = new Vector3(Mathf.Max(width * (1f - open), 0.001f), height, LeafThickness);
+            bool visible = openness < 1f;
+            for (int i = 0; i < leafCount; i++)
+            {
+                float shift = (float)CoverStandard.LeafShift(style, width, i, open);
+                leaves[i].SetShift(shift, visible);
+            }
         }
     }
 }

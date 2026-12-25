@@ -52,7 +52,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         private readonly int[] zSize;
         private readonly int[] stairColumns;
         private readonly bool[] stairNorth;
-        private readonly LabDepartment[] departments;
+        private readonly LabDepartmentType[] departments;
 
         private readonly object gate = new object();
         private readonly LabFloor[] floors;
@@ -104,8 +104,9 @@ namespace ProjectProceduralPlaytime.Core.Labs
             ulong key, ulong hash, int index, int tier, LabSkeletonKind skeleton, int corridorWidth,
             int[] xSizes, int[] zSizes, int floorCount, int topFloorY, int entryFloor, int entryLine, int entryColumn,
             int entryEdge, PortalLink entryLink, double originX, double originZ, int[] stairColumns, bool[] stairNorth,
-            LabDepartment[] departments)
+            LabDepartmentType[] departments, LabCatalog catalog)
         {
+            Catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
             Key = key;
             Hash = hash;
             Index = index;
@@ -192,7 +193,10 @@ namespace ProjectProceduralPlaytime.Core.Labs
         public bool IsStairNorth(int stair) => stairNorth[stair];
 
         /// <summary>Katın bölümü (3 katlık gruplar; sonraki grup aynı bölümü sürdürebilir).</summary>
-        public LabDepartment DepartmentOf(int floor) => departments[floor];
+        public LabDepartmentType DepartmentOf(int floor) => departments[floor];
+
+        /// <summary>Bloğun veri tablosu (bölümler, oda tipleri, mobilya).</summary>
+        public LabCatalog Catalog { get; }
 
         public ulong CellId(int floor, int local) => Key | (ulong)(floor * PerFloor + local);
 
@@ -410,10 +414,10 @@ namespace ProjectProceduralPlaytime.Core.Labs
         }
 
         /// <summary>Hücre bu bloğun bir odasıysa tipi.</summary>
-        public bool TryDescribe(ulong id, out LabDepartment department, out LabRoomKind kind)
+        public bool TryDescribe(ulong id, out LabDepartmentType department, out LabRoomType kind)
         {
-            department = default;
-            kind = default;
+            department = null;
+            kind = null;
             if ((id & ~0xFFFFUL) != Key) return false;
 
             int low = (int)(id & 0xFFFFUL);
@@ -425,7 +429,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             if (local < RoomLocal(0, 0, 0)) return false;
 
             kind = GetFloor(floor).KindAt(local);
-            return true;
+            return kind != null;
         }
 
         private void Touch(int floor)
