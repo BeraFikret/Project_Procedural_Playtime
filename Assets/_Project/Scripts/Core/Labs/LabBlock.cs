@@ -38,6 +38,13 @@ namespace ProjectProceduralPlaytime.Core.Labs
         public const int PorchMeters = 2;
         public const int PorchLocal = 31;
 
+        /// <summary>İki katlı oda: (çift f, f + 1) kat çifti bu olasılıkla çifttir; çiftte ada odalarının bir kısmı iki katlı.</summary>
+        public const int TallPairPercent = 70;
+        public const int TallRoomPercent = 50;
+        public const int TallRoomHeight = FloorPitch + RoomHeight;
+        private const int DrawTallPair = 9000;
+        private const int DrawTallRoom = 9100;
+
         private readonly int[] xStart;
         private readonly int[] xSize;
         private readonly int[] zStart;
@@ -175,6 +182,40 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
         public ulong StairId(int stair) => CellId(StairFloorField, stair);
 
+        /// <summary>Üst kat f ile alt kat f + 1 iki katlı oda çifti mi? (f çift, iki kat aynı bölümde)</summary>
+        public bool IsTallPair(int upperFloor) =>
+            upperFloor >= 0 && upperFloor % 2 == 0 && upperFloor + 1 < FloorCount &&
+            departments[upperFloor] == departments[upperFloor + 1] &&
+            SiteRandom.Pick(SiteRandom.Draw(Hash, DrawTallPair + upperFloor), 100) < TallPairPercent;
+
+        /// <summary>Kat bir çiftin alt katı mı?</summary>
+        public bool IsTallLower(int floor) => floor % 2 == 1 && IsTallPair(floor - 1);
+
+        /// <summary>Oda yuvaları hangi katın çekilişinden? Çiftin alt katı üst katın yuvalarını kullanır (galeri hizası).</summary>
+        public int SlotFloor(int floor) => IsTallLower(floor) ? floor - 1 : floor;
+
+        /// <summary>Adanın öbür yarısındaki sıra (sırt sırta oda); dış şeritte -1.</summary>
+        public int PartnerRow(int row) => row == 0 || row == Rows - 1 ? -1 : row % 2 == 1 ? row + 1 : row - 1;
+
+        /// <summary>Sıranın arka kenarı: tek sırada kapı güneyde, arka kuzey (2); çift sırada tersi (0).</summary>
+        public static int BackEdge(int row) => row % 2 == 1 ? 2 : 0;
+
+        /// <summary>
+        /// İki katlı odanın galerisi var mı? Ada odasıysa ve arkasındaki (öbür yarı) oda iki katlı değilse: o odanın üst
+        /// kattaki karşılığı galeridir.
+        /// </summary>
+        public bool HasGallery(int lowerFloor, int row, int column, int slot)
+        {
+            int partner = PartnerRow(row);
+            return partner >= 0 && IsTallRoom(lowerFloor, row, column, slot) && !IsTallRoom(lowerFloor, partner, column, slot);
+        }
+
+        /// <summary>Alt kattaki bu oda iki katlı mı? Çiftin alt katında her oda yuvası (merdiven yuvası hariç).</summary>
+        public bool IsTallRoom(int lowerFloor, int row, int column, int slot) =>
+            IsTallLower(lowerFloor) && !LabFloorBuilder.IsStairSlot(this, row, column, slot) &&
+            SiteRandom.Pick(SiteRandom.Draw(SiteRandom.Draw(Hash, DrawTallRoom), lowerFloor * PerFloor + RoomLocal(row, column, slot)), 100) <
+            TallRoomPercent; // Ayrı alt akış: oda tipi çekilişleriyle (5000 + kat × 4096 + sıra) çakışmaz.
+
         // Yerel sıra şeması (kat başına < 512): kavşaklar, Z parçaları, X parçaları, odalar.
         public static int JunctionLocal(int line, int column) => line * 4 + column;
         public static int ZSegmentLocal(int line, int column) => 16 + line * 4 + column;
@@ -190,11 +231,11 @@ namespace ProjectProceduralPlaytime.Core.Labs
         }
 
         /// <summary>Yerel dikdörtgen (metre) için oda; dünyaya taşınmış.</summary>
-        public PrismRoom CreateRoom(ulong id, int x0, int x1, int z0, int z1, int floorY)
+        public PrismRoom CreateRoom(ulong id, int x0, int x1, int z0, int z1, int floorY, int height = RoomHeight)
         {
             PrismRoom room = PrismRoom.CreateRectangle(
                 id, 0, 0, (x1 - x0) * StructureUnits.PerMeter / 2, (z1 - z0) * StructureUnits.PerMeter / 2, 0, floorY,
-                RoomHeight, wallCentimeters: WallCentimeters);
+                height, wallCentimeters: WallCentimeters);
             return room.MovedToExact(OriginX + (x0 + x1) * 0.5, OriginZ + (z0 + z1) * 0.5);
         }
 
@@ -275,8 +316,9 @@ namespace ProjectProceduralPlaytime.Core.Labs
             for (int f = 0; f < FloorCount; f++)
             {
                 double floorY = StructureUnits.ToMeters(FloorY(f));
+                int height = IsTallLower(f) ? TallRoomHeight : RoomHeight;
                 if (floorY - PrismRoom.FloorThicknessMeters > region.Max.Y) continue;
-                if (floorY + StructureUnits.ToMeters(RoomHeight) + PrismRoom.CeilingThicknessMeters < region.Min.Y) continue;
+                if (floorY + StructureUnits.ToMeters(height) + PrismRoom.CeilingThicknessMeters < region.Min.Y) continue;
 
                 IReadOnlyList<StructureCell> cells = GetFloor(f).Cells;
                 for (int i = 0; i < cells.Count; i++)

@@ -495,3 +495,21 @@
 **Ölçümler** (seed 12345, Editor/Mono)
 - Kök sitede 9 blok (sığ, orta ve derin kademe), 56 kat; hepsi spawn'dan ulaşılır. Kat üretimi ort. 0.32 ms, en kötü 5.0 ms (ilk çağrı, JIT dahil). [-6, 6]², dört seed: 11754 blok (Halka 3882, Omurga 3956, Izgara 3916).
 - Site üretimi (kabuk dahil) ort. 24.6 ms (Mono, Editor; DESIGN 12'deki 17.9 ms .NET Release ölçümüyle doğrudan karşılaştırılamaz).
+
+### Aşama B (`feature/lab-floors-b`)
+**İki katlı oda ve izleme galerisi**
+- Kat çifti (çift f üstte, f + 1 altta, iki kat aynı bölümde) %70 olasılıkla "iki katlı"dır. Çiftin alt katında her oda yuvası (merdiven yuvası hariç) %50 olasılıkla iki katlı salon olur: yükseklik kat aralığı + oda yüksekliği (6.25 m). Üst kattaki aynı yuva boş kalır; o yuvanın koridor kapısı duvara döner.
+- **İzleme galerisi:** salon bir ada odasıysa ve arkasındaki (adanın öbür yarısı) oda iki katlı değilse, o odanın üst kattaki karşılığı galeridir (`MonitoringRoom`): arka duvarında pencere, salonun arka duvarındaki yükseltilmiş pencereye bağlı (`PrismRoom.WithRaisedWindow`; eşik salon zemini + 3.5 m + 1.1 m). Dış şerit salonlarının ve iki yarısı da iki katlı olan salonların galerisi yok. Kenar başına tek açıklık kuralı korunur (kapı önde, pencere arkada).
+- Galeri ve salon aynı genişlikte olsun diye çiftin alt katı üst katın oda yuvası çekilişini kullanır (`LabBlock.SlotFloor`).
+- İlk deneme yalnızca adanın güney yarısında ve hep galerili salon yapıyordu: odaların %2.2'si. Plandaki kullanıcı kararı ~%15 → kural genişletildi.
+- Salon tipi bölümden (`LabDepartmentCatalog.TallRoomOf`): yemekhane, oyun odası, resepsiyon, test, arşiv, güvenlik, gözlem, tank salonu, güç odası.
+- `GetOpeningHeights` pencerede de kayıtlı eşiği ekler; eşik yalnızca `WithRaisedDoor/WithRaisedWindow` ile konduğu için mevcut pencereler değişmez.
+- Ölçüm ([-2, 2]², seed 12345): 2808 aday kat, 907 iki katlı çift, 15077 iki katlı oda / 90394 oda (**%16.7**), 4838'i galerili.
+
+**Adlandırılmış mobilya yuvaları** (`LabFurniturePlanner`, `FurnitureCatalog`, `FurnitureSlot`)
+- Her oda tipinin şablonu: arka duvar sırası (liste tekrar eder), açıklığı olmayan yan duvarlar boyunca sıra, büyük odada orta parça. Kapı duvarı önünde 1.3 m tam genişlikte boş şerit; kapılı yan duvarın (süit) önü de 1.3 m boş (inceleme bulgusu: arka sıra yan kapıyı kapatıyordu); duvardan 15 cm, parçalar arası 30 cm, orta parçanın çevresinde 80 cm.
+- Bütün ölçüler tamsayı santimetre (sayı, sığma kararları float'a bağlı değil). 18 ad (`FurnitureCatalog.AllNames`); yayımlanan ad değişmez (model eşlemesi adla yapılacak, iş 7).
+- Bugün her yuva gri kutudur: hücrenin katılarına eklenir (çizilir ve çarpışır, uzak halkada çizilmez). `FurnitureSlot.SolidIndex` kutunun hücredeki sırası: model takılınca o katı çizilmeyecek, çarpışma kutusu aynı kalacak.
+- Yaw: kapıya bakan parça kuzey kapıda 0, güneyde 180; yan duvardakiler odanın içine bakar.
+- Ölçüm ([-1, 1]², seed 12345): 30396 odanın %98.9'u mobilyalı, 134697 yuva, 18 adın hepsi kullanılıyor.
+

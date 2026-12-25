@@ -9,6 +9,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         private readonly StructureCell[] byLocal;
         private readonly LabRoomKind[] kinds;
         private readonly StructureCell[] cells;
+        private readonly FurnitureSlot[] furniture;
 
         public int Floor { get; }
         public LabDepartment Department { get; }
@@ -16,12 +17,17 @@ namespace ProjectProceduralPlaytime.Core.Labs
         /// <summary>Hücreler, yerel sıra artan.</summary>
         public IReadOnlyList<StructureCell> Cells => cells;
 
-        public LabFloor(int floor, LabDepartment department, StructureCell[] byLocal, LabRoomKind[] kinds)
+        /// <summary>Kattaki bütün mobilya yuvaları (oda sırası). Her yuvanın gri kutusu hücresinin katılarında.</summary>
+        public IReadOnlyList<FurnitureSlot> Furniture => furniture;
+
+        public LabFloor(int floor, LabDepartment department, StructureCell[] byLocal, LabRoomKind[] kinds,
+            FurnitureSlot[] furniture = null)
         {
             Floor = floor;
             Department = department;
             this.byLocal = byLocal;
             this.kinds = kinds;
+            this.furniture = furniture ?? new FurnitureSlot[0];
             var list = new List<StructureCell>();
             foreach (StructureCell cell in byLocal)
             {

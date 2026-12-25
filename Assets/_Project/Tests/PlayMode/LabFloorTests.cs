@@ -10,7 +10,7 @@ using UnityEngine.TestTools;
 
 namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
-    /// <summary>M6b aşama A: şaft kapısından L koridoruyla bloğa yürüyüş, döngü, merdiven çekirdeğiyle iki kat iniş.</summary>
+    /// <summary>M6b: L koridoruyla bloğa yürüyüş, döngü, merdivenle iki kat iniş (A); mobilya çarpışması, iki katlı oda (B).</summary>
     public class LabFloorTests : StructureTestBase
     {
         private const float Speed = 5f;
@@ -93,6 +93,62 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             float expected = (float)block.FloorY(2) / 16f + 1f;
             TestContext.WriteLine($"merdiven: {stair.Distance:F1} m, y {body.position.y:F2} (beklenen ≈ {expected:F2}), havada {stair.Airborne}");
             Assert.That(body.position.y, Is.EqualTo(expected).Within(0.3f), "iki kat (7 m) indi");
+        }
+
+        [UnityTest]
+        [Timeout(600000)]
+        public IEnumerator Lab_MobilyaCarpisir_IkiKatliOdaninTavaniIkiKatYuksekte()
+        {
+            CreateStreamer(withBody: true);
+            yield return WaitUntilIdle();
+
+            // Kök sitede ilk iki katlı oda ve ilk mobilyalı oda.
+            StructureCell tall = null, furnished = null;
+            FurnitureSlot slot = default;
+            foreach (LabBlock block in RootSite.LabBlocks)
+            {
+                for (int f = 0; f < block.FloorCount && (tall == null || furnished == null); f++)
+                {
+                    LabFloor floor = block.GetFloor(f);
+                    foreach (StructureCell cell in floor.Cells)
+                    {
+                        if (tall == null && cell.Rooms[0].Height == LabBlock.TallRoomHeight) tall = cell;
+                    }
+
+                    if (furnished == null && floor.Furniture.Count > 0)
+                    {
+                        slot = floor.Furniture[0];
+                        Assert.IsTrue(RootSite.TryGetCell(slot.CellId, out furnished));
+                    }
+                }
+            }
+
+            Assert.IsNotNull(tall, "kök sitede iki katlı oda yok");
+            Assert.IsNotNull(furnished, "kök sitede mobilya yok");
+
+            // Mobilya: yukarıdan aşağı ışın kutunun üstüne çarpar.
+            PrismRoom room = furnished.Rooms[0];
+            Teleport(Center(room, (float)room.FloorYMeters + Eye));
+            yield return WaitUntilIdle();
+            Physics.SyncTransforms();
+            var above = new Vector3((float)slot.Center.X, (float)room.FloorYMeters + 2.6f, (float)slot.Center.Z);
+            Assert.IsTrue(Physics.Raycast(above, Vector3.down, out RaycastHit top, 3f), $"{slot}: çarpışma yok");
+            Assert.AreEqual((float)(room.FloorYMeters + slot.Height), top.point.y, 0.01f, $"{slot}: kutunun üstü");
+            TestContext.WriteLine($"mobilya {slot}: üstü {top.point.y:F2}");
+
+            // İki katlı oda: zeminden tavana 6.25 m.
+            PrismRoom high = tall.Rooms[0];
+            Teleport(Center(high, (float)high.FloorYMeters + Eye));
+            yield return WaitUntilIdle();
+            Physics.SyncTransforms();
+            // Kapı önündeki boş şeritten (mobilya yok) aşağı zemine, yukarı tavana.
+            float toDoor = high.GetEdge(2) == EdgeState.Door ? 1f : -1f;
+            var free = new Vector3((float)high.CenterXMeters, (float)high.FloorYMeters + 1f,
+                (float)high.CenterZMeters + toDoor * (float)(high.HalfDepth / 16.0 - 0.6));
+            Assert.IsTrue(Physics.Raycast(free, Vector3.down, out RaycastHit floorHit, 2f), "iki katlı oda: zemin");
+            Assert.IsTrue(Physics.Raycast(free, Vector3.up, out RaycastHit ceilingHit, 10f), "iki katlı oda: tavan");
+            Assert.AreEqual(6.25f, ceilingHit.point.y - floorHit.point.y, 0.01f, "iki katlı oda iki kat yüksek");
+            TestContext.WriteLine($"iki katlı oda {tall}: zemin {floorHit.point.y:F2}, tavan {ceilingHit.point.y:F2}");
         }
 
         private void Teleport(Vector3 position)

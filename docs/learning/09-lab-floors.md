@@ -52,3 +52,19 @@ Derine indikçe tesis değişir. Puan = derinlik + (sitenin köke uzaklığı ×
 - Kök şaftın rampasından in. Duvarda yeni kapılar göreceksin; arkasında L koridoru var.
 - Bloğun içinde koridor döngüsünü dolaş, başladığın yere dönersin.
 - Merdiven çekirdeğinin kapısını E ile aç, zikzak merdivenden kat kat in.
+
+## 6. Aşama B: iki katlı odalar ve mobilya
+
+**İki katlı salon.** Bazı kat çiftlerinde (üst kat çift numaralı, altı onun bir altı) alt kattaki odaların yarısı iki kat yüksekliğinde olur (6.25 m). Üst kattaki aynı yerde oda yoktur; koridorun o kapısı duvara döner. Odaların yaklaşık %15'i böyle.
+
+**İzleme galerisi.** Salon bir "ada" odasıysa (iki koridor arasındaki sırt sırta odalardan biri), arkasındaki odanın üst kattaki karşılığı bir galeridir: galerinin penceresinden salona aşağı bakarsın. Dış şeritteki salonların arkası bloğun dış duvarıdır, onların galerisi yok.
+
+Neden alt kat üst katın yuva çizimini kullanıyor? Galeri ile salonun aynı genişlikte olması gerekir; yoksa pencereler hizalanmaz. Kod bunu `LabBlock.SlotFloor` ile yapar: "bu katın odaları hangi katın zarıyla bölünsün?"
+
+**Mobilya yuvaları.** Her odaya tipine göre adlandırılmış kutular konur: yatakhanede `Bed_Small` ve `Locker`, ofiste `Desk_Office` ve `Shelf_Archive` gibi. Kurallar:
+- Arka duvar boyunca bir sıra, kapısız yan duvarlarda bir sıra, büyük odada ortada bir parça.
+- Kapının önünde 1.3 m'lik şerit hep boş kalır (kapıdan girebilmen için). Yan duvarda komşu odaya kapı varsa onun önü de boş.
+- Ölçüler tamsayı santimetre: aynı seed her bilgisayarda aynı yerleşimi verir.
+
+Bugün bunlar gri kutu. İş 7'de her ada bir Blender modeli bağlayabileceksin; model yoksa gri kutu kalır, çarpışma kutusu her durumda aynıdır.
+

@@ -103,6 +103,51 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 }
             }
 
+            // M6b aşama B: iki katlı oda (kapıdan galeriye doğru), galeriden aşağı, mobilyalı odalar.
+            bool tallShown = false;
+            var shownKinds = new System.Collections.Generic.HashSet<LabRoomKind>();
+            foreach (LabBlock block in root.LabBlocks)
+            {
+                for (int f = 0; f < block.FloorCount; f++)
+                {
+                    LabFloor floor = block.GetFloor(f);
+                    foreach (StructureCell cell in floor.Cells)
+                    {
+                        if (cell.Kind != CellKind.Lab) continue;
+
+                        PrismRoom room = cell.Rooms[0];
+                        block.TryDescribe(cell.Id, out _, out LabRoomKind kind);
+                        bool northDoor = room.GetEdge(2) == EdgeState.Door;
+                        float depth = (float)(room.HalfDepth / 16.0);
+                        var center = new Vector3((float)room.CenterXMeters, (float)room.FloorYMeters, (float)room.CenterZMeters);
+                        Vector3 toBack = northDoor ? Vector3.back : Vector3.forward;
+                        Vector3 nearDoor = center - toBack * (depth - 0.6f) + Vector3.up * 1.7f;
+                        int window = -1;
+                        for (int p = 0; p < cell.Portals.Count; p++) if (cell.Portals[p].Kind == EdgeState.Window) window = p;
+                        if (!tallShown && room.Height == LabBlock.TallRoomHeight && window >= 0 &&
+                            streamer.Source.TryGetLinkedCell(seed, cell, window, out StructureCell galleryCell))
+                        {
+                            tallShown = true;
+                            yield return Capture(player, nearDoor, Quaternion.LookRotation(toBack) * Quaternion.Euler(-25f, 0f, 0f),
+                                $"lab-iki-katli-{kind}");
+                            PrismRoom gallery = galleryCell.Rooms[0];
+                            var galleryEye = new Vector3((float)gallery.CenterXMeters, (float)gallery.FloorYMeters + 1.7f,
+                                (float)gallery.CenterZMeters);
+                            Vector3 toTall = new Vector3((float)(room.CenterXMeters - gallery.CenterXMeters), 0f,
+                                (float)(room.CenterZMeters - gallery.CenterZMeters)).normalized;
+                            yield return Capture(player, galleryEye, Quaternion.LookRotation(toTall) * Quaternion.Euler(30f, 0f, 0f),
+                                "lab-galeriden-asagi");
+                        }
+
+                        if (shownKinds.Count < 6 && room.HalfWidth >= 32 && shownKinds.Add(kind))
+                        {
+                            yield return Capture(player, nearDoor, Quaternion.LookRotation(toBack) * Quaternion.Euler(15f, 0f, 0f),
+                                $"lab-oda-{kind}");
+                        }
+                    }
+                }
+            }
+
             UnityEngine.Object.Destroy(shot.gameObject);
             TestContext.WriteLine($"Görüntüler: {folder}");
         }

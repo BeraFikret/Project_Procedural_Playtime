@@ -16,6 +16,16 @@ namespace ProjectProceduralPlaytime.Core.Labs
             new[] { LabRoomKind.PowerRoom, LabRoomKind.Storage, LabRoomKind.Storage },
         };
 
+        // Bölüm başına iki katlı salonun tipi (bölüm sırası).
+        private static readonly LabRoomKind[] TallRooms =
+        {
+            LabRoomKind.DiningHall, LabRoomKind.Playroom, LabRoomKind.Reception, LabRoomKind.TestRoom, LabRoomKind.Archive,
+            LabRoomKind.SecurityPost, LabRoomKind.MonitoringRoom, LabRoomKind.TankHall, LabRoomKind.PowerRoom,
+        };
+
+        /// <summary>İki katlı salonun tipi.</summary>
+        public static LabRoomKind TallRoomOf(LabDepartment department) => TallRooms[(int)department];
+
         /// <summary>Bölümün kademesi: 0 sığ, 1 orta, 2 derin.</summary>
         public static int TierOf(LabDepartment department) => (int)department / 3;
 

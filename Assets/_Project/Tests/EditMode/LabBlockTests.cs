@@ -101,7 +101,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 foreach (LabBlock block in site.LabBlocks)
                 {
                     kinds.Add(block.Skeleton);
-                    foreach (int f in new[] { 0, block.EntryFloor, block.FloorCount - 1 }.Distinct())
+                    foreach (int f in new[] { 0, Math.Min(1, block.FloorCount - 1), block.EntryFloor, block.FloorCount - 1 }.Distinct())
                     {
                         LabFloor floor = block.GetFloor(f);
                         floorsChecked++;
@@ -120,7 +120,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                                 CellPortal back = SiteTestKit.Partner(source, SiteTestKit.Seed, cell, p, out StructureCell other);
                                 SiteTestKit.AssertAligned(cell, portal, other, back);
                                 if (portal.Kind == EdgeState.Open) openCount++;
-                                else doorCount++;
+                                else if (portal.Kind == EdgeState.Door) doorCount++;
                                 bool otherCorridor = other.Kind == CellKind.LabCorridor || other.Kind == CellKind.Junction;
                                 if (corridor && otherCorridor && portal.Kind == EdgeState.Open) edges++;
                             }
