@@ -179,6 +179,49 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             }
         }
 
+        [Test]
+        public void PrefetchedFloors_AreIdenticalToSynchronousOnes()
+        {
+            Site a = SiteGenerator.Generate(SiteTestKit.Seed, Core.Generation.WorldSettings.Default, SiteCoord.Root);
+            Site b = SiteGenerator.Generate(SiteTestKit.Seed, Core.Generation.WorldSettings.Default, SiteCoord.Root);
+            int prefetched = 0;
+            foreach (LabBlock block in a.LabBlocks) block.Prefetch(block.Bounds);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            foreach (LabBlock block in a.LabBlocks)
+            {
+                while (block.PendingFloorCount > 0 && clock.ElapsedMilliseconds < 60000) System.Threading.Thread.Sleep(5);
+                prefetched += block.PrefetchedFloorCount;
+            }
+
+            int floors = 0;
+            for (int i = 0; i < a.LabBlocks.Count; i++)
+            {
+                LabBlock blockA = a.LabBlocks[i], blockB = b.LabBlocks[i];
+                for (int f = 0; f < blockA.FloorCount; f++)
+                {
+                    floors++;
+                    Assert.That(blockA.IsFloorReady(f), $"blok {i} kat {f} arka planda üretilmedi");
+                    Assert.That(DescribeCells(blockA.GetFloor(f)) + Describe(blockA.GetFloor(f)),
+                        Is.EqualTo(DescribeCells(blockB.GetFloor(f)) + Describe(blockB.GetFloor(f))), $"blok {i} kat {f}");
+                }
+            }
+
+            TestContext.Out.WriteLine($"{floors} kat, {prefetched} tanesi arka planda üretildi");
+            Assert.That(prefetched, Is.EqualTo(floors));
+        }
+
+        private static string DescribeCells(LabFloor floor)
+        {
+            var text = new StringBuilder();
+            foreach (StructureCell cell in floor.Cells)
+            {
+                text.Append(cell.Id.ToString("X")).Append(cell.Kind).Append(cell.Bounds).Append(cell.Portals.Count)
+                    .Append(cell.Solids.Count).Append(';');
+            }
+
+            return text.ToString();
+        }
+
         private static string Describe(LabFloor floor)
         {
             var text = new StringBuilder();

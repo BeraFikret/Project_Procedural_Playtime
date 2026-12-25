@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
@@ -83,6 +84,21 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
         /// <summary>Üretilmiş kat sayısı (tanılama).</summary>
         public int GeneratedFloorCount { get; private set; }
+
+        /// <summary>Arka planda (Prefetch) üretilen kat sayısı; GeneratedFloorCount'un parçası.</summary>
+        public int PrefetchedFloorCount { get; private set; }
+
+        /// <summary>Arka planda üretimi süren kat sayısı.</summary>
+        public int PendingFloorCount
+        {
+            get
+            {
+                lock (gate) return pendingFloors.Count;
+            }
+        }
+
+        private readonly HashSet<int> pendingFloors = new HashSet<int>();
+        private readonly HashSet<int> failedFloors = new HashSet<int>(); // arka planda hata veren katlar yeniden denenmez
 
         public LabBlock(
             ulong key, ulong hash, int index, int tier, LabSkeletonKind skeleton, int corridorWidth,
@@ -270,6 +286,68 @@ namespace ProjectProceduralPlaytime.Core.Labs
             }
         }
 
+        /// <summary>Kat önbellekte mi (GetFloor üretim yapmadan döner mi)?</summary>
+        public bool IsFloorReady(int floor)
+        {
+            lock (gate) return floors[floor] != null;
+        }
+
+        /// <summary>
+        /// Bölgeye (Y aralığına) değen, önbellekte olmayan katları iş parçacığı havuzunda üretir. Kat saf
+        /// fonksiyondur: sonuç senkron üretimle aynıdır; ilk biten önbelleğe girer.
+        /// </summary>
+        public void Prefetch(Aabb region)
+        {
+            if (!Bounds.TouchesRegion(region)) return;
+
+            lock (gate)
+            {
+                for (int f = 0; f < FloorCount; f++)
+                {
+                    if (floors[f] != null || failedFloors.Contains(f) || !TouchesFloor(f, region) || !pendingFloors.Add(f)) continue;
+
+                    int floor = f;
+                    Task.Run(() => PrefetchFloor(floor));
+                }
+            }
+        }
+
+        private void PrefetchFloor(int floor)
+        {
+            try
+            {
+                LabFloor built = LabFloorBuilder.Build(this, floor);
+                lock (gate)
+                {
+                    if (floors[floor] != null) return;
+
+                    floors[floor] = built;
+                    GeneratedFloorCount++;
+                    PrefetchedFloorCount++;
+                    Touch(floor);
+                }
+            }
+            catch (Exception)
+            {
+                // Hata bekleyen kümeyi kilitlemesin ve her karede yeniden zamanlanmasın: kat ilk sorguda senkron
+                // üretilir (hata orada görünür).
+                lock (gate) failedFloors.Add(floor);
+            }
+            finally
+            {
+                lock (gate) pendingFloors.Remove(floor);
+            }
+        }
+
+        // Katın Y aralığı (iki katlı salon dahil) bölgeye değiyor mu?
+        private bool TouchesFloor(int f, Aabb region)
+        {
+            double floorY = StructureUnits.ToMeters(FloorY(f));
+            int height = IsTallLower(f) ? TallRoomHeight : RoomHeight;
+            return floorY - PrismRoom.FloorThicknessMeters <= region.Max.Y &&
+                   floorY + StructureUnits.ToMeters(height) + PrismRoom.CeilingThicknessMeters >= region.Min.Y;
+        }
+
         /// <summary>Merdiven çekirdeği hücresi (ilk istekte kurulur, önbellekten düşmez).</summary>
         public StructureCell GetStair(int stair)
         {
@@ -315,10 +393,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
             for (int f = 0; f < FloorCount; f++)
             {
-                double floorY = StructureUnits.ToMeters(FloorY(f));
-                int height = IsTallLower(f) ? TallRoomHeight : RoomHeight;
-                if (floorY - PrismRoom.FloorThicknessMeters > region.Max.Y) continue;
-                if (floorY + StructureUnits.ToMeters(height) + PrismRoom.CeilingThicknessMeters < region.Min.Y) continue;
+                if (!TouchesFloor(f, region)) continue;
 
                 IReadOnlyList<StructureCell> cells = GetFloor(f).Cells;
                 for (int i = 0; i < cells.Count; i++)

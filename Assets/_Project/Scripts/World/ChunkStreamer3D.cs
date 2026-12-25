@@ -613,6 +613,13 @@ namespace ProjectProceduralPlaytime.World
             Aabb window = far != null ? Box(TargetChunk, far.Range.LoadRadius, far.Range.VerticalRadius) : LoadBox(TargetChunk);
             for (int i = 0; i < rendered.Count; i++) rendered[i].Interior?.Prefetch(window);
             for (int i = 0; i < prepared.Count; i++) prepared[i].Interior?.Prefetch(window);
+
+            // Lab katları: yükleme kutusundan bir chunk geniş bölgedekiler, görünürlük onlara varmadan üretilsin.
+            if (TargetSite == null) return;
+
+            Aabb labWindow = Box(TargetChunk, loadRadius + 1, verticalRadius + 1);
+            IReadOnlyList<Core.Labs.LabBlock> blocks = TargetSite.LabBlocks;
+            for (int i = 0; i < blocks.Count; i++) blocks[i].Prefetch(labWindow);
         }
 
         // Parçanın iç dolgusu hazır mı (kurulumu ana iş parçacığında üretim yaptırmaz mı)?
