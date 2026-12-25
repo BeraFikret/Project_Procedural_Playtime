@@ -70,7 +70,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public int SectionHeight { get; }
 
         /// <summary>Bölüm sayısı (SectionHeight 0 ise 1).</summary>
-        public int SectionCount => SectionHeight > 0 ? LastBand(TopY, FloorY, SectionHeight) - FirstBand(TopY, SectionHeight) + 1 : 1;
+        public int SectionCount => SectionHeight > 0 ? SectionCountOf(TopY, FloorY, SectionHeight) : 1;
 
         public ShaftSpec(
             ulong id, int radius = 2048, int sides = 64, int wallCentimeters = 100, int floorY = -1920, int topY = 56,
@@ -187,13 +187,24 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public int SectionOf(int y) => SectionHeight > 0 ? SectionOf(y, TopY, FloorY, SectionHeight) : 0;
 
         /// <summary>Bölümün tavan tarafı (üst bölümde duvarın üstü).</summary>
-        public int SectionTop(int section) =>
-            section == 0 ? TopY : Boundary(FirstBand(TopY, SectionHeight) + section, SectionHeight);
+        public int SectionTop(int section) => SectionTopOf(section, TopY, SectionHeight);
 
         /// <summary>Bölümün taban tarafı (alt bölümde zemin).</summary>
-        public int SectionBottom(int section) => section == SectionCount - 1
-            ? FloorY
-            : Boundary(FirstBand(TopY, SectionHeight) + section + 1, SectionHeight);
+        public int SectionBottom(int section) => SectionBottomOf(section, TopY, FloorY, SectionHeight);
+
+        /// <summary>Sabit bölüm sayısı; yalnızca borunun ucu ve tabanına bakar (sectionHeight &gt; 0).</summary>
+        public static int SectionCountOf(int topY, int floorY, int sectionHeight) =>
+            LastBand(topY, floorY, sectionHeight) - FirstBand(topY, sectionHeight) + 1;
+
+        /// <summary>Bölümün tavan tarafı (sectionHeight &gt; 0).</summary>
+        public static int SectionTopOf(int section, int topY, int sectionHeight) =>
+            section == 0 ? topY : Boundary(FirstBand(topY, sectionHeight) + section, sectionHeight);
+
+        /// <summary>Bölümün taban tarafı (sectionHeight &gt; 0).</summary>
+        public static int SectionBottomOf(int section, int topY, int floorY, int sectionHeight) =>
+            section == SectionCountOf(topY, floorY, sectionHeight) - 1
+                ? floorY
+                : Boundary(FirstBand(topY, sectionHeight) + section + 1, sectionHeight);
 
         /// <summary>Sabit bölümlerde kapının bölümü; yalnızca borunun ucu ve tabanına bakar (komşu siteler için).</summary>
         public static int SectionOf(int y, int topY, int floorY, int sectionHeight)

@@ -26,6 +26,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly ChamberChain[] chambers;
         private readonly StairwellChain[] stairwells;
         private readonly StructureCell[] trunks;
+        private readonly Labs.LabEntrance[] labEntrances;
+        private readonly Labs.LabBlock[] labBlocks;
+        private readonly Dictionary<ulong, Labs.LabBlock> labByKey;
 
         public SiteCoord Coord { get; }
         public int Tier => Coord.Tier;
@@ -55,11 +58,31 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Bütün hücreler, sorgu sırasıyla: sabit kök hücreleri, şaft, trunk'lar, oda kolları.</summary>
         public IReadOnlyList<StructureCell> Cells => cells;
 
+        /// <summary>Lab blokları (M6b). Katları tembeldir: Cells'te yoktur, istendikçe üretilir.</summary>
+        public IReadOnlyList<Labs.LabBlock> LabBlocks => labBlocks;
+
+        /// <summary>Blokların şaft girişleri (L koridorları; hücreleri Cells'tedir).</summary>
+        public IReadOnlyList<Labs.LabEntrance> LabEntrances => labEntrances;
+
+        /// <summary>Blok yerleştirme sayıları (tanılama).</summary>
+        public Labs.LabPlanStats LabStats { get; }
+
         public Site(
             SiteCoord coord, ShaftShape shape, Shaft shaft, StructureCell shaftCell, bool hasParent,
             SiteDirection parentDirection, SiteLink[] links, ChamberChain[] chambers, StairwellChain[] stairwells,
-            StructureCell[] trunks, StructureCell[] cells)
+            StructureCell[] trunks, StructureCell[] cells, Labs.LabEntrance[] labEntrances = null,
+            Labs.LabPlanStats labStats = null)
         {
+            this.labEntrances = labEntrances ?? new Labs.LabEntrance[0];
+            labBlocks = new Labs.LabBlock[this.labEntrances.Length];
+            labByKey = new Dictionary<ulong, Labs.LabBlock>(labBlocks.Length);
+            for (int i = 0; i < labBlocks.Length; i++)
+            {
+                labBlocks[i] = this.labEntrances[i].Block;
+                labByKey[labBlocks[i].Key] = labBlocks[i];
+            }
+
+            LabStats = labStats ?? new Labs.LabPlanStats();
             this.stairwells = stairwells;
             Coord = coord;
             Shape = shape;
@@ -111,6 +134,8 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 return true;
             }
 
+            if (labByKey.TryGetValue(id & ~0xFFFFUL, out Labs.LabBlock block)) return block.TryGetCell(id, out cell);
+
             cell = null;
             return false;
         }
@@ -157,7 +182,13 @@ namespace ProjectProceduralPlaytime.Core.Sites
             }
 
             for (int i = 0; i < scratch.Count; i++) output.Add(cells[scratch[i]]);
+
+            // Lab katları: blok sırası, kat sırası (tembel üretilir).
+            for (int i = 0; i < labBlocks.Length; i++) labBlocks[i].AddTouching(region, output);
         }
+
+        /// <summary>Hücre bu sitenin bir lab bloğundaysa o blok.</summary>
+        public bool TryGetLabBlock(ulong id, out Labs.LabBlock block) => labByKey.TryGetValue(id & ~0xFFFFUL, out block);
 
         public override string ToString() => $"{Coord} tier {Tier} {Shape.Form} {Shape.Size} {Shape.DescribeSize()} {Shape.DepthMeters:F0} m";
     }

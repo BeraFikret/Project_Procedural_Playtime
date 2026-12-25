@@ -167,11 +167,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
             this.fineZ = fineZ;
         }
 
+        /// <param name="wallCentimeters">Duvar kalınlığı; lab blokları 50 cm kullanır (komşu iç alanlar tam 1 m arayla).</param>
         public static PrismRoom CreateRectangle(
             ulong id, int centerX, int centerZ, int halfWidth, int halfDepth, int yawDegrees, int floorY, int height,
-            bool hasFloor = true, bool hasCeiling = true) =>
+            bool hasFloor = true, bool hasCeiling = true, int wallCentimeters = StandardWallCentimeters) =>
             new PrismRoom(id, RoomShape.Rectangle, centerX, centerZ, halfWidth, halfDepth, 0, 4,
-                yawDegrees, floorY, height, hasFloor, hasCeiling);
+                yawDegrees, floorY, height, hasFloor, hasCeiling, wallCentimeters);
 
         public static PrismRoom CreateRound(
             ulong id, int centerX, int centerZ, int radius, int sides, int yawDegrees, int floorY, int height,

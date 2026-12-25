@@ -445,7 +445,9 @@ namespace ProjectProceduralPlaytime.World
             bounds.SetMinMax(Vector3.zero, new Vector3(side, height, side));
             int groundLayer = FindGroundLayer();
 
-            // Havuzun üst sınırı; pratikte çok daha azı doludur.
+            // Havuzun taban sınırı (chunk başına bir parça). Hücre başına parça olduğu için yoğun bölgede (B modunda
+            // lab katları) aynı anda binlerce görünüm gerekebilir: havuz en çok kullanılana kadar tutar, ikinci
+            // geçişte yeniden üretmez.
             int horizontal = 2 * (loadRadius + unloadMargin) + 1;
             int vertical = 2 * (verticalRadius + unloadMargin) + 1;
             pool = new SimplePool<ChunkView3D>(
@@ -462,7 +464,7 @@ namespace ProjectProceduralPlaytime.World
                     alive.Remove(view);
                     view.Destroy();
                 },
-                horizontal * horizontal * vertical);
+                horizontal * horizontal * vertical, retainsPeak: true);
 
             if (!HasFarRing) return;
 
@@ -543,6 +545,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 // Portal süzgeci yok: yükleme kutusuna değen her hücre çizilir.
                 source.Query(worldSeed, LoadBox(TargetChunk), rendered);
+                KeepNearLabCells(Box(TargetChunk, 1, 0));
                 prepared.Clear();
             }
             else
@@ -584,6 +587,24 @@ namespace ProjectProceduralPlaytime.World
             LastRefreshFrame = Time.frameCount;
             MaxRefreshMs = Mathf.Max(MaxRefreshMs, LastRefreshMs);
         }
+
+        // B modu: lab iç hücreleri (oda, koridor, kavşak, merdiven) yalnızca oyuncunun chunk'ı ve yatay
+        // komşularında (3 × 3 × 1). Yoğun lab bölgesinde yükleme kutusu binlerce küçük hücre tutar; hızlı uçuşta
+        // kuyruk bitmez. Kutu chunk'a bağlı: aynı chunk'ta küme hep aynı (göz konumuna bağlı değil). Yerinde süzülür.
+        private void KeepNearLabCells(Aabb near)
+        {
+            int kept = 0;
+            for (int i = 0; i < rendered.Count; i++)
+            {
+                StructureCell cell = rendered[i];
+                if (!IsLabInterior(cell.Kind) || cell.Bounds.TouchesRegion(near)) rendered[kept++] = cell;
+            }
+
+            rendered.RemoveRange(kept, rendered.Count - kept);
+        }
+
+        private static bool IsLabInterior(CellKind kind) =>
+            kind == CellKind.Lab || kind == CellKind.LabCorridor || kind == CellKind.Junction || kind == CellKind.StairCore;
 
         // Görünen (ve kapı arkasındaki) hücrelerin, yükleme penceresindeki iç dolgusu arka planda üretilir;
         // kuyruktaki parça kurulana kadar çoğu zaman hazırdır.

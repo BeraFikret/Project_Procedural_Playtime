@@ -86,6 +86,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Bu yükseklikteki kapının şaft bölümü; yalnızca ölçülere bağlıdır (komşu siteler de hesaplar).</summary>
         public int SectionOf(int y) => ShaftSpec.SectionOf(y, TopY, FloorY, SectionHeight);
 
+        /// <summary>Şaftın sabit bölümleri (ShaftSpec ile aynı sınırlar).</summary>
+        public int SectionCount => ShaftSpec.SectionCountOf(TopY, FloorY, SectionHeight);
+        public int SectionTop(int section) => ShaftSpec.SectionTopOf(section, TopY, SectionHeight);
+        public int SectionBottom(int section) => ShaftSpec.SectionBottomOf(section, TopY, FloorY, SectionHeight);
+
         /// <summary>
         /// 45 derecelik 8 yönden birine (0 = +X, saat yönünün tersine) bakan kenar. Dikdörtgende yalnızca çift
         /// yönlerin (+X, +Z, -X, -Z) kenarı vardır; tek yönde -1.

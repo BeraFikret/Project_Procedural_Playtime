@@ -456,3 +456,42 @@
 - 169 site, 0 hata. Biçim/boy: Dev çokgen 43, Dev dikdörtgen 40, Orta dikdörtgen 48, Orta çokgen 38.
 - 11404 bant, 7400'ü dolu, bant başına ~9 parça; plan + katılar ortalama 0.05 ms, en kötü 8.3 ms (bant başına). Aşama 2'den beri arka planda üretilir (yukarıda); boy çarpanından önce ölçüldü.
 - 1138 merdiven boşluğu, 1746 kol.
+
+## 14. Lab katları (M6b)
+
+**Bağlam:** şaftlar arasındaki kaya, insan ölçekli tesis bloklarıyla dolar. Yüzeyde yasal bir kurum, derinde gizli bir tesis; korku yalnızca mekânla anlatılır. Plan: `.claude/plans/pasted-content-id-5e27…` (revizyon 2).
+
+### Aşama A (`feature/lab-floors-a`)
+**Mimari: eager kabuk + tembel kat** (`Core/Labs`)
+- **Kabuk** (`LabBlockPlanner`, site üretiminde, oda kollarından sonra; kollar ve merdiven boşlukları birebir aynı kalır): şaftın her sabit 84 m'lik bölümü (`ShaftShape.SectionTop/Bottom`, kapı yuvalarıyla aynı sınırlar) için yoğunluk zarı; geçerse en çok 3 deneme. Kabukta iskelet, ölçüler, kat sayısı, bölümler, merdiven çekirdeklerinin yeri ve giriş kesinleşir.
+- **Kat** (`LabFloorBuilder`): yalnızca (kabuk, kat)'tan üretilir; `LabBlock` başına kilitli önbellek, bloğun bütün katlarını (en çok 12) tutar. İlk denemede 6 katlık LRU vardı; katları sırayla gezen sorgu (B modu, görünürlük) 7+ katlı blokta her seferinde hepsini yeniden üretiyordu. `Site.AddTouching` ve `Site.TryGetCell` lab hücrelerini de verir; `Site.Cells`'te yoktur.
+- **Kimlik:** blok anahtarı = hash (alt 16 bit sıfır, bit 63/62 bir); hücre = anahtar | (kat × 512 + yerel sıra). Yerel sıra şeması sabittir (kavşak, Z parçası, X parçası, oda); merdiven çekirdekleri kat alanı 15. Böylece merdivenin kapı bağlantıları katı üretmeden hesaplanır.
+
+**Derinlik puanı ve bölümler** (`LabDepthScore`, `LabDepartmentCatalog`)
+- Puan = -y + min(25 m × tier, 250 m). Bantlar 0-150 sığ, 150-300 karışım, 300-500 orta, 500-650 karışım, 650+ derin; karışımda doğrusal ağırlık. Yoğunluk %60 → %85 (650 m puanda).
+- Bölümler 3 katlık gruplarda seçilir; sonraki grup %50 aynı bölümü sürdürür. Sığ: yatakhane, okul, idare. Orta: gözlem, kayıt, personel. Derin: hücre bloğu, deney, altyapı. Oda tipi bölüm listesinden hash ile; büyük salonlar (deney salonu, yemekhane, tank salonu) ≥ 60 m² ister.
+- **Karar:** sabitler şimdilik `LabDepthScore`'da; `WorldSettings`'e taşınmadı (aşama C'de gerekirse).
+
+**İskelet** (`LabSkeletonKind`; hepsi eksene hizalı, yaw 0)
+- Yerel ızgara tam metredir: lab duvarı **50 cm**, komşu iç alanlar arası tam 1 m. (30 cm'lik duvarla 0.6 m'lik aralık 1/16 m'ye oturmuyordu.) `PrismRoom.CreateRectangle`'a isteğe bağlı duvar kalınlığı eklendi.
+- X dizisi: Z-hattı, sütun, ..., Z-hattı. Z dizisi: güney şerit, X-hattı, ada, ..., X-hattı, kuzey şerit. Halka 2×2 (sütun 24-40 m, ada 16-24 m), Omurga+kaburga 2×3-4 (12-24 / 10-20 m), Izgara 3-4×3-4 (12-24 / 8-16 m). Şeritler 8-12 m.
+- En az iki X- ve iki Z-hattı olduğu için **her katta koridor grafında döngü vardır** (test: kenar ≥ düğüm); çıkmaz koridor yoktur (ölçülen 0 / 24596).
+- Koridor genişliği bloğun kademesinden: sığ 5 m, orta 4 m, derin 3 m. **Karar:** blok içinde tek genişlik; farklı genişlikli kanatların kapıyla birleşmesi ertelendi. 2.5 m yerine 3 m: kavşak kenarına kapı sığmalı (≥ 2.8 m).
+- Kenar başına tek açıklık: X-hattı, sütunun o kattaki oda yuvalarıyla aynı sınırlarda parçalara bölünür (yuvalar 3-8 m). Parçalar ve kavşaklar `Open` kenarla, odalar kapıyla bağlanır. Ada iki sıradır: güney sıra alttaki hatta, kuzey sıra üstteki hatta açılır.
+- **Süit:** aynı sıradaki komşu iki oda %15 olasılıkla ortak yan kenardan kapıyla (ölçülen: odaların %19.2'sinin ikinci kapısı var). Geçiş odası (adanın iki yanına açılan) aşama A'da yok.
+- **Merdiven çekirdeği:** 1-2 adet (kuzey şerit, %50 ikincisi güney şerit), sütunun ilk yuvası her katta 6 m sabit. `Stairwell` 8.125 × 6 m, kol 1.75 m, her katta bir kapı (sahanlık 2k). İki çekirdek katlar arası döngü kurar.
+
+**Şaft girişi** (`LabEntrance`)
+- **Karar:** her şaft biçiminde L koridoru (yalnızca eksen yönleri; dikdörtgende kapılar zaten yalnızca yan ortalarında). Koridor bloğun koridoru kadar geniş (3-5 m; dar blokta kenar Z-hattının yanındaki odaya değmesin). Şaft kapısından eksen boyunca 8-40 m, dönüş holü (kollardan her yanda 1 m geniş: iki kol birbirine değmez), dik yönde 8-40 m, kapı, **giriş holü** (kavşağın dışında; kuzey/güney girişte şeridin boyu + 2 m, doğu/batıda 2 m), açık kenarla bloğun köşe kavşağı. Hol, ikinci kolun bloğun şerit odalarına yanaşmasını önler (ilk denemede kol, kavşağa giderken şerit odalarının yanından 0 m arayla geçiyordu). Her parça ayrı hücre. Blok dönüşten uzağa ve şafttan uzağa uzanır (bir çeyrek).
+- Çarpışma: dört kutu (iki kol, dönüş, hol dahil blok) yalnızca tamsayılarla, şaftın dış duvarından dışarı zincirle hesaplanır (gerçek konumlar yalnızca kapıları hizalar; karar float'a bağlı değil), bütün ayrılmış şekillere karşı (1 m boşluk); ilk kol yalnızca şafta değebilir. Sonra `RampPlanner.TryPlan`; tutmazsa kapı geri alınır.
+- **Ölçüm** ([-6, 6]², dört seed, 676 site, 9117 blok): giriş (rampa) tutmadığı için atlanan blok oranı her biçim/boyda %0 (sınır %10). Kapı yuvası çakışması (ucuz, TryPlan yok) bölümün üç denemesinden sayılmaz; bölüm başına en çok 12 çekiliş. Bu olmadan kök şaftın sığ bölümleri yuva çakışmasında tükeniyor, kökte sığ kademe hiç çıkmıyordu. T koridoru ve blok köprüsü gerekmedi; yapılmadı. TryPlan çağrısı blok başına bir (toplu TryPlan gerekmedi).
+- RampPlanner'a eklenen kapılar şaft rampa planını, dolayısıyla iç dolgu bağlantılarını değiştirir (farklı ama deterministik). M6a testleri değişmeden yeşil.
+
+**Akış (World)**
+- Görünüm havuzları (yakın, uzak, kapı) artık aynı anda kullanılan en çok nesneye kadar tutar (`SimplePool` `retainsPeak`). Eski sınır chunk başına bir parça varsayıyordu; noclip'in B modunda (bütün hücreler) lab bölgesinde 8000+ parça aynı anda gerekiyor ve havuz her geçişte binlercesini yok edip yeniden üretiyordu (300 m/sn uçuşta 17163 görünüm, 16512 kapı → 4400 ve 1791).
+- **Karar:** B modunda lab iç hücreleri yalnızca oyuncunun chunk'ı ve yatay komşularında (3 × 3 × 1) çizilir; geri kalan her hücre eskisi gibi. Bütün yükleme kutusu 8300 mesh tutuyordu ve 300 m/sn'de kuyruk bitmediği için en çok sayı kare zamanlamasına bağlıydı (ısınan havuz daha hızlı kurup daha çok tutuyordu). Göze uzaklıkla süzmek de yetmedi (küme her Refresh'te gözün o anki yerine bağlı); kutu chunk'a bağlı olunca aynı chunk'ta küme hep aynı. Ölçülen: 5256 mesh, iki inişte aynı; 6826 GameObject.
+- **Karar:** lab iç hücreleri (oda, lab koridoru, kavşak, merdiven) uzak halkada çizilmez. Kapalı odalardır, siste siluet vermezler; uzak havuzu küçük parçalarla doldurup kare zamanlamasına bağlı büyüme yapıyordu.
+
+**Ölçümler** (seed 12345, Editor/Mono)
+- Kök sitede 9 blok (sığ, orta ve derin kademe), 56 kat; hepsi spawn'dan ulaşılır. Kat üretimi ort. 0.32 ms, en kötü 5.0 ms (ilk çağrı, JIT dahil). [-6, 6]², dört seed: 11754 blok (Halka 3882, Omurga 3956, Izgara 3916).
+- Site üretimi (kabuk dahil) ort. 24.6 ms (Mono, Editor; DESIGN 12'deki 17.9 ms .NET Release ölçümüyle doğrudan karşılaştırılamaz).

@@ -5,6 +5,7 @@ using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Hashing;
 using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.Core.Labs;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Sites
@@ -145,6 +146,14 @@ namespace ProjectProceduralPlaytime.Core.Sites
             List<ChamberChain> chambers = PlanChambers(
                 worldSeed, settings, coord, shape, centerX, centerZ, half, portals, reserved, plan, stairwells);
 
+            // Lab blokları kollardan sonra: kollar ve merdiven boşlukları değişmez.
+            var labEntrances = new List<LabEntrance>();
+            var labStats = new LabPlanStats();
+            GetStepRange(coord, shape, out int minSteps, out int maxSteps);
+            LabBlockPlanner.Plan(worldSeed, coord, shape, centerX, centerZ, half,
+                -settings.MaxWorldDepthMeters * StructureUnits.PerMeter, minSteps, maxSteps, portals, reserved, plan,
+                list => SpecFor(shape, list), labEntrances, labStats);
+
             // Rampa planı son kapı listesiyle bir kez daha; iç dolgu bağlantı sahanlıklarını bundan seçer.
             ShaftSpec shaftSpec = SpecFor(shape, portals);
             RampSegment[] rampPlan = RampPlanner.Plan(shaftSpec, portals);
@@ -178,6 +187,15 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
             if (coord.IsRoot) shaftLinks.Add(TestComplex.RootShaftLink);
             var chamberLinks = new PortalLink[chambers.Count];
+            var labLinks = new PortalLink[labEntrances.Count];
+            for (int i = 0; i < labEntrances.Count; i++)
+            {
+                ulong first = labEntrances[i].First.Id;
+                labLinks[i] = new PortalLink(first, West, shape.Id, shaft.PortalSlots[labEntrances[i].PortalIndex],
+                    DefaultState(first, West));
+                shaftLinks.Add(labLinks[i]);
+            }
+
             for (int i = 0; i < chambers.Count; i++)
             {
                 ChamberChain chain = chambers[i];
@@ -210,10 +228,33 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
             for (int i = 0; i < chambers.Count; i++) AddChamberCells(chambers[i], chamberLinks[i], cells);
             for (int i = 0; i < stairwells.Count; i++) AddStairwellCells(stairwells[i], stairwellLinks[i], cells);
+            for (int i = 0; i < labEntrances.Count; i++) AddLabEntranceCells(labEntrances[i], labLinks[i], cells);
 
             bool hasParent = SiteTree.TryGetParent(worldSeed, coord, out SiteDirection parent);
             return new Site(coord, shape, shaft, shaftCell, hasParent, parent, links.ToArray(), chambers.ToArray(),
-                stairwells.ToArray(), trunks.ToArray(), cells.ToArray());
+                stairwells.ToArray(), trunks.ToArray(), cells.ToArray(), labEntrances.ToArray(), labStats);
+        }
+
+        // L girişinin üç hücresi: şafttan ilk kol, dönüş, bloğa giden ikinci kol.
+        private static void AddLabEntranceCells(LabEntrance entrance, PortalLink toShaft, List<StructureCell> cells)
+        {
+            ulong first = entrance.First.Id;
+            ulong corner = entrance.Corner.Id;
+            ulong second = entrance.Second.Id;
+            var toCorner = new PortalLink(first, East, corner, entrance.CornerBackEdge, DefaultState(first, East));
+            var fromCorner = new PortalLink(second, West, corner, entrance.CornerTurnEdge, DefaultState(second, West));
+            cells.Add(new StructureCell(first, CellKind.Corridor, entrance.First, null, new[] { toShaft, toCorner }));
+            cells.Add(new StructureCell(corner, CellKind.Corridor, entrance.Corner, null, new[] { toCorner, fromCorner }));
+            cells.Add(new StructureCell(second, CellKind.Corridor, entrance.Second, null,
+                new[] { fromCorner, entrance.Block.EntryLink }));
+        }
+
+        // Kapıların konabileceği basamak aralığı (y = -Step × k): oda kollarıyla aynı kural.
+        private static void GetStepRange(SiteCoord coord, in ShaftShape shape, out int minSteps, out int maxSteps)
+        {
+            minSteps = Math.Max(0, -WorldMath.FloorDiv(shape.MaxPortalY, SiteTrunks.Step));
+            if (coord.IsRoot) minSteps = Math.Max(minSteps, SiteTrunks.RootMinSteps);
+            maxSteps = WorldMath.FloorDiv(-shape.MinPortalY, SiteTrunks.Step);
         }
 
         /// <summary>
@@ -224,7 +265,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             CellPortal.SlotOf(SiteShafts.ShapeOf(worldSeed, settings, coord).SectionOf(y), edge);
 
         // En yüksek kapı en üst platformdur; eşitlikte küçük kenar (RampPlanner ile aynı sıra).
-        private static ShaftSpec SpecFor(in ShaftShape shape, List<RampPortal> portals)
+        internal static ShaftSpec SpecFor(in ShaftShape shape, List<RampPortal> portals)
         {
             RampPortal top = portals[0];
             for (int i = 1; i < portals.Count; i++)
