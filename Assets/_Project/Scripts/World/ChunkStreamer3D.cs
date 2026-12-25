@@ -53,6 +53,12 @@ namespace ProjectProceduralPlaytime.World
 
         [Tooltip("Kapı ve vent modelleri (kapı model standardı). Boşsa gri kutular.")]
         [SerializeField] private DoorModelSet doorModels;
+
+        [Tooltip("Hazır oda modülleri (prefab + Bake). Boşsa modül yok.")]
+        [SerializeField] private ModuleLibrary moduleLibrary;
+
+        [Tooltip("Modül deneme katmanı: spawn'ın güney odasından kütüphanedeki modüllere giden kapı ve koridor.")]
+        [SerializeField] private bool moduleTestLayer;
         [Tooltip("En çok bu kadar portal ötedeki hücre görünür.")]
         [SerializeField] private int maxPortalHops = CellVisibility.DefaultMaxPortalHops;
         [Tooltip("Görünmez olan hücrenin geometrisi bu kadar saniye daha saklanır.")]
@@ -86,6 +92,8 @@ namespace ProjectProceduralPlaytime.World
         private CellStreamingPlanner planner;
         private SimplePool<ChunkView3D> pool;
         private DoorViewSet doors;
+        private ModuleViewSet modules;
+        private bool definitionGiven;
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
@@ -254,7 +262,8 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Akışın yarattığı GameObject'ler (havuzda bekleyenler dahil).</summary>
         public int GameObjectCount => pool != null
             ? 2 + alive.Count * ChunkView3D.GameObjectsPerView + doors.AliveCount * DoorView.GameObjectsPerView +
-              (far != null ? 1 + far.ViewCount * ChunkView3D.GameObjectsPerView : 0)
+              (far != null ? 1 + far.ViewCount * ChunkView3D.GameObjectsPerView : 0) +
+              (modules != null ? 1 + modules.InstanceCount : 0)
             : 0;
 
         /// <summary>Son karede ana iş parçacığında kurma ve sökmeye harcanan süre (milisaniye).</summary>
@@ -297,9 +306,6 @@ namespace ProjectProceduralPlaytime.World
             ClampSettings();
         }
 
-        /// <summary>
-        /// Dünya tanımını (katman listesi) değiştirir; testler ve deneme katmanları için. Awake'ten önce çağrılmalıdır.
-        /// </summary>
         /// <summary>Kapı modellerini koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
         public void UseDoorModels(DoorModelSet models)
         {
@@ -312,6 +318,22 @@ namespace ProjectProceduralPlaytime.World
             doorModels = models;
         }
 
+        /// <summary>Modül kütüphanesini ve deneme katmanını koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
+        public void UseModules(ModuleLibrary library, bool testLayer)
+        {
+            if (pool != null)
+            {
+                Debug.LogError("ChunkStreamer3D: UseModules, Awake'ten önce çağrılmalı.", this);
+                return;
+            }
+
+            moduleLibrary = library;
+            moduleTestLayer = testLayer;
+        }
+
+        /// <summary>
+        /// Dünya tanımını (katman listesi) değiştirir; testler ve deneme katmanları için. Awake'ten önce çağrılmalıdır.
+        /// </summary>
         public void UseDefinition(WorldDefinition definition)
         {
             if (pool != null)
@@ -321,6 +343,31 @@ namespace ProjectProceduralPlaytime.World
             }
 
             source = new SiteStructureSource(definition: definition);
+            definitionGiven = true;
+        }
+
+        /// <summary>Görünen modüllerin prefab içerikleri (modül yoksa null).</summary>
+        internal ModuleViewSet Modules => modules;
+
+        /// <summary>Modülün sahnedeki örneği (görünürse).</summary>
+        public bool TryGetModuleInstance(Core.Modules.ModulePlacement placement, out GameObject instance)
+        {
+            instance = null;
+            return modules != null && modules.TryGetInstance(placement, out instance);
+        }
+
+        // Kütüphane ve deneme katmanı: dünya tanımı koddan verilmediyse varsayılana modül katmanı eklenir.
+        private void ApplyModuleSettings()
+        {
+            if (moduleLibrary == null || !moduleTestLayer || definitionGiven) return;
+
+            if (!moduleLibrary.TryBuildCatalog(out Core.Modules.ModuleCatalog catalog, out System.Collections.Generic.List<string> errors))
+            {
+                Debug.LogError("ChunkStreamer3D: modül kütüphanesi geçersiz, deneme katmanı kapalı:\n" + string.Join("\n", errors), moduleLibrary);
+                return;
+            }
+
+            source = new SiteStructureSource(definition: WorldDefinition.Default.With(new Core.Sites.Layers.ModuleTestLayer(catalog)));
         }
 
         /// <summary>Kurulan ya da hazır, dolu parçanın görünümü. Boş parçada false döner.</summary>
@@ -414,6 +461,7 @@ namespace ProjectProceduralPlaytime.World
             }
 
             ClampSettings();
+            ApplyModuleSettings();
             locator = new CellLocator(source, worldSeed);
             double nearRange = loadRadius * settings.ChunkWorldSizeMeters;
             visibility = new CellVisibility(
@@ -439,6 +487,7 @@ namespace ProjectProceduralPlaytime.World
             alive.Clear();
             doors?.Destroy();
             far?.Destroy();
+            modules?.Destroy();
         }
 
         private void Update()
@@ -456,6 +505,7 @@ namespace ProjectProceduralPlaytime.World
             source.CompletePrefetches();
             UpdateTargetSite();
             doors.Tick(Time.deltaTime);
+            modules?.Tick();
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
         }
@@ -467,6 +517,12 @@ namespace ProjectProceduralPlaytime.World
             Transform doorRoot = new GameObject("Doors").transform;
             doorRoot.SetParent(transform, false);
             doors = new DoorViewSet(doorRoot, doorMaterial, source, worldSeed, doorStates, doorModels);
+            if (moduleLibrary != null)
+            {
+                Transform moduleRoot = new GameObject("Modules").transform;
+                moduleRoot.SetParent(transform, false);
+                modules = new ModuleViewSet(moduleRoot, source, worldSeed, moduleLibrary);
+            }
 
             float side = (float)settings.ChunkWorldSizeMeters;
             float height = (float)settings.ChunkHeightMeters;
@@ -589,6 +645,7 @@ namespace ProjectProceduralPlaytime.World
             seenDoorVersion = doorStates.Version;
             double chunk = settings.ChunkWorldSizeMeters;
             doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
+            modules?.Sync(rendered);
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
             nextLoadIndex = 0;

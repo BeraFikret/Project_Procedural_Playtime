@@ -204,6 +204,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
         }
 
         /// <inheritdoc/>
+        /// <summary>Hücre bir hazır oda modülünün kutusuysa yerleşimi (kendi sitesinde aranır).</summary>
+        public bool TryGetModule(int worldSeed, StructureCell cell, out Modules.ModulePlacement placement)
+        {
+            if (cell == null) throw new ArgumentNullException(nameof(cell));
+
+            Aabb box = cell.Bounds;
+            SiteCoord coord = SiteMath.SiteOf(settings, (box.Min.X + box.Max.X) * 0.5, (box.Min.Z + box.Max.Z) * 0.5);
+            return GetSite(worldSeed, coord).TryGetModule(cell.Id, out placement);
+        }
+
         public bool TryGetLinkedCell(int worldSeed, StructureCell from, int portalIndex, out StructureCell linked)
         {
             if (from == null) throw new ArgumentNullException(nameof(from));

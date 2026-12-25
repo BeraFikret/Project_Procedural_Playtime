@@ -26,6 +26,14 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         private const int ShaftWest = 32;
 
+        /// <summary>Spawn'ın güney odasının hücre kimliği (modül deneme katmanı buna kapı açar).</summary>
+        public const ulong SouthRoomId = 5UL;
+
+        private static readonly PortalLink[] links;
+
+        /// <summary>Sabit hücrelerin bağlantıları.</summary>
+        public static IReadOnlyList<PortalLink> Links => links;
+
         /// <summary>Kök şaftın hücre kimliği; koridorun doğu kapısı ona bağlıdır.</summary>
         public const ulong RootShaftId = 3UL;
 
@@ -90,7 +98,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             RootShaftCenter = new Vec3(placed.CenterXMeters, 0.0, placed.CenterZMeters);
 
             RootShaftLink = new PortalLink(2UL, East, RootShaftId, ShaftWest, DoorState.Closed);
-            PortalLink[] links =
+            links = new[]
             {
                 new PortalLink(1UL, SpawnEast, 2UL, West, DoorState.Closed),
                 RootShaftLink,

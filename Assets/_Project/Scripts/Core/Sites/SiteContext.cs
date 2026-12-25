@@ -100,6 +100,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Sitenin bütün hücreleri, sorgu sırasıyla.</summary>
         public List<StructureCell> Cells { get; } = new List<StructureCell>();
 
+        /// <summary>Yerleşmiş hazır oda modülleri (M7 aşama 3); hücreleri Cells'tedir.</summary>
+        public List<Modules.ModulePlacement> Modules { get; } = new List<Modules.ModulePlacement>();
+
         public List<StructureCell> Trunks { get; } = new List<StructureCell>();
         public List<ChamberChain> Chambers { get; } = new List<ChamberChain>();
         public List<StairwellChain> Stairwells { get; } = new List<StairwellChain>();

@@ -34,7 +34,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             bool hasParent = SiteTree.TryGetParent(worldSeed, coord, out SiteDirection parent);
             return new Site(coord, context.Shape, context.Shaft, context.ShaftCell, hasParent, parent, context.Links.ToArray(),
                 context.Chambers.ToArray(), context.Stairwells.ToArray(), context.Trunks.ToArray(), context.Cells.ToArray(),
-                context.LabEntrances.ToArray(), context.LabStats);
+                context.LabEntrances.ToArray(), context.LabStats, context.Modules.ToArray());
         }
     }
 }

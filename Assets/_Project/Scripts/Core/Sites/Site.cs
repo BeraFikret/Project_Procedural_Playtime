@@ -29,6 +29,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly Labs.LabEntrance[] labEntrances;
         private readonly Labs.LabBlock[] labBlocks;
         private readonly Dictionary<ulong, Labs.LabBlock> labByKey;
+        private readonly Modules.ModulePlacement[] modules;
 
         public SiteCoord Coord { get; }
         public int Tier => Coord.Tier;
@@ -67,12 +68,31 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Blok yerleştirme sayıları (tanılama).</summary>
         public Labs.LabPlanStats LabStats { get; }
 
+        /// <summary>Yerleşmiş hazır oda modülleri (M7 aşama 3).</summary>
+        public IReadOnlyList<Modules.ModulePlacement> Modules => modules;
+
+        /// <summary>Hücre bir modülün kutusuysa o modül.</summary>
+        public bool TryGetModule(ulong cellId, out Modules.ModulePlacement placement)
+        {
+            foreach (Modules.ModulePlacement module in modules)
+            {
+                if (!module.OwnsCell(cellId)) continue;
+
+                placement = module;
+                return true;
+            }
+
+            placement = null;
+            return false;
+        }
+
         public Site(
             SiteCoord coord, ShaftShape shape, Shaft shaft, StructureCell shaftCell, bool hasParent,
             SiteDirection parentDirection, SiteLink[] links, ChamberChain[] chambers, StairwellChain[] stairwells,
             StructureCell[] trunks, StructureCell[] cells, Labs.LabEntrance[] labEntrances = null,
-            Labs.LabPlanStats labStats = null)
+            Labs.LabPlanStats labStats = null, Modules.ModulePlacement[] modules = null)
         {
+            this.modules = modules ?? new Modules.ModulePlacement[0];
             this.labEntrances = labEntrances ?? new Labs.LabEntrance[0];
             labBlocks = new Labs.LabBlock[this.labEntrances.Length];
             labByKey = new Dictionary<ulong, Labs.LabBlock>(labBlocks.Length);
