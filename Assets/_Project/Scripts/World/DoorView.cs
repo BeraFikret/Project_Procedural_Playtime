@@ -45,6 +45,12 @@ namespace ProjectProceduralPlaytime.World
         public bool IsMoving => openness != targetOpenness;
         public bool IsClosing => IsMoving && targetOpenness == 0f;
 
+        /// <summary>Kilitli: görünür, açılmaz (M7 soketleri).</summary>
+        public bool IsLocked => Portal.IsLockedDoor();
+
+        /// <summary>Kilitliyse nedeni; değilse null.</summary>
+        public string LockReason => Portal.Socket.LockReason;
+
         /// <summary>Geçişi kesen kanat.</summary>
         public BoxCollider LeafCollider => leafCollider;
 
@@ -83,17 +89,16 @@ namespace ProjectProceduralPlaytime.World
             Portal = portal;
             this.store = store;
 
-            PrismRoom room = owner.Rooms[portal.RoomIndex];
-            RoomFootprint footprint = owner.GetFootprint(portal.RoomIndex);
-            room.GetOpeningHeights(portal.Edge, out double sill, out double lintel);
-            Vec3 middle = footprint.OuterMiddle(portal.Edge);
-            Vec3 normal = footprint.Normals[portal.Edge];
-            width = (float)PrismRoom.DoorWidthMeters;
-            height = (float)(lintel - sill);
+            // Yer Core'dan gelir: duvardaki kapı, ek açıklık ya da zemin/tavan kapağı aynı yoldan.
+            DoorPlacement.Get(owner, portal, out Vec3 origin, out Vec3 forward, out Vec3 up, out double w, out double h);
+            width = (float)w;
+            height = (float)h;
 
             root.transform.SetPositionAndRotation(
-                new Vector3((float)middle.X, (float)sill, (float)middle.Z),
-                Quaternion.LookRotation(new Vector3((float)normal.X, 0f, (float)normal.Z), Vector3.up));
+                new Vector3((float)origin.X, (float)origin.Y, (float)origin.Z),
+                Quaternion.LookRotation(
+                    new Vector3((float)forward.X, (float)forward.Y, (float)forward.Z),
+                    new Vector3((float)up.X, (float)up.Y, (float)up.Z)));
             trigger.center = new Vector3(0f, height * 0.5f, -LeafThickness * 0.5f);
             trigger.size = new Vector3(width, height, LeafThickness + 2f * TriggerMargin);
 
@@ -105,6 +110,8 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Kapıyı açmaya ya da kapatmaya başlar. Araya biri girmişse kapatmayı reddeder.</summary>
         internal bool TryToggle()
         {
+            if (IsLocked) return false;
+
             if (targetOpenness == 0f)
             {
                 targetOpenness = 1f;

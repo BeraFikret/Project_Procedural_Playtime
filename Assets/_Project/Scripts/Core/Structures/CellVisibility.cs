@@ -77,6 +77,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
                 for (int p = 0; p < cell.Portals.Count; p++)
                 {
+                    // Kilitli kapı hiç açılmaz: arkası ne görünür ne de hazırlanır.
+                    if (cell.Portals[p].IsLockedDoor()) continue;
                     if (!source.TryGetLinkedCell(worldSeed, cell, p, out StructureCell next)) continue;
                     if (next.Bounds.SquaredDistanceTo(eye) > MaxVisibleDistance * MaxVisibleDistance) continue;
 
