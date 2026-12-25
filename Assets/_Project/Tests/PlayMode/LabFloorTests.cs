@@ -151,6 +151,72 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             TestContext.WriteLine($"iki katlı oda {tall}: zemin {floorHit.point.y:F2}, tavan {ceilingHit.point.y:F2}");
         }
 
+        [UnityTest]
+        [Timeout(600000)]
+        public IEnumerator Lab_KoridordaIkiTur_NesneSinirli_KareButcesi_KatlarArkaPlanda()
+        {
+            CreateStreamer(withBody: true);
+            yield return WaitUntilIdle();
+
+            LabEntrance entrance = RootSite.LabEntrances[0];
+            LabBlock block = entrance.Block;
+            LabFloor floor = block.GetFloor(block.EntryFloor);
+            float y = (float)block.FloorY(block.EntryFloor) / 16f + Eye;
+            int lastLine = block.Nx - 1, lastColumn = block.Nz - 1;
+            var corners = new List<Vector3>
+            {
+                Junction(floor, 0, 0, y), Junction(floor, 0, lastColumn, y),
+                Junction(floor, lastLine, lastColumn, y), Junction(floor, lastLine, 0, y),
+            };
+            Teleport(corners[0]);
+            yield return WaitUntilIdle();
+
+            int maxObjects = 0, overBudget = 0, steps = 0;
+            float maxBuildMs = 0f;
+            var stats = new WalkStats
+            {
+                OnStep = () =>
+                {
+                    steps++;
+                    maxObjects = Mathf.Max(maxObjects, streamer.GameObjectCount);
+                    maxBuildMs = Mathf.Max(maxBuildMs, streamer.LastBuildMs);
+                    if (streamer.LastBuildMs > 2f) overBudget++;
+                },
+            };
+
+            // İlk tur ısıtır (havuz, kat önbelleği); ikinci turda yeni görünüm, kapı ya da ana iş parçacığında kat yok.
+            for (int i = 1; i <= 4; i++) yield return WalkTo(corners[i % 4], Speed, stats);
+            long views = streamer.ViewsCreated, doors = streamer.DoorsCreated;
+            int mainThread = MainThreadFloors();
+            int firstMax = maxObjects;
+            for (int i = 1; i <= 4; i++) yield return WalkTo(corners[i % 4], Speed, stats);
+
+            TestContext.WriteLine($"{block}: {stats.Distance:F0} m, {steps} adım; en çok {maxObjects} GameObject (ilk tur {firstMax}), " +
+                $"en uzun kurulum {maxBuildMs:F2} ms, bütçeyi (2 ms) aşan {overBudget} adım; görünüm {streamer.ViewsCreated}, " +
+                $"kapı {streamer.DoorsCreated}; kat: ana iş parçacığında {MainThreadFloors()}, arka planda {PrefetchedFloors()}");
+            Assert.AreEqual(views, streamer.ViewsCreated, "ısınan havuz yeni görünüm yaratmaz");
+            Assert.AreEqual(doors, streamer.DoorsCreated, "kapılar havuzdan");
+            Assert.AreEqual(mainThread, MainThreadFloors(), "ikinci turda ana iş parçacığında kat üretilmez");
+            Assert.LessOrEqual(maxObjects, firstMax, "nesne sayısı turla büyümez");
+            Assert.Less(maxObjects, 300, "koridor ortasında nesne sınırı (plan bütçesi)");
+            Assert.LessOrEqual(overBudget, steps / 20, "adımların %95'i kurulum bütçesinde");
+            Assert.Zero(stats.Airborne);
+        }
+
+        private int MainThreadFloors()
+        {
+            int count = 0;
+            foreach (LabBlock block in RootSite.LabBlocks) count += block.GeneratedFloorCount - block.PrefetchedFloorCount;
+            return count;
+        }
+
+        private int PrefetchedFloors()
+        {
+            int count = 0;
+            foreach (LabBlock block in RootSite.LabBlocks) count += block.PrefetchedFloorCount;
+            return count;
+        }
+
         private void Teleport(Vector3 position)
         {
             targetObject.transform.position = position;

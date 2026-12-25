@@ -68,3 +68,11 @@ Neden alt kat üst katın yuva çizimini kullanıyor? Galeri ile salonun aynı g
 
 Bugün bunlar gri kutu. İş 7'de her ada bir Blender modeli bağlayabileceksin; model yoksa gri kutu kalır, çarpışma kutusu her durumda aynıdır.
 
+## 7. Aşama C: arka planda kat üretimi ve HUD
+
+Bir katı üretmek ~0.3 ms sürer; oyun karesinin içinde yapılırsa takılma olur. Bu yüzden oyun, yakındaki blokların katlarını **arka planda** (başka bir iş parçacığında) önceden üretir. Kat saf bir fonksiyon olduğu için hangi iş parçacığında üretildiği sonucu değiştirmez; test bunu birebir karşılaştırır.
+
+F3 HUD'unda lab satırları:
+- `Lab: 8 blok, üretilen kat 12 (arka plan 12, bekleyen 0)`: arka plan sayısı üretilenle aynıysa ana iş parçacığında hiç kat üretilmemiş demektir.
+- Lab hücresindeyken: blok, iskelet, kat, bölüm, oda tipi ve derinlik puanı.
+

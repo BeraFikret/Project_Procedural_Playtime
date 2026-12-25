@@ -513,3 +513,10 @@
 - Yaw: kapıya bakan parça kuzey kapıda 0, güneyde 180; yan duvardakiler odanın içine bakar.
 - Ölçüm ([-1, 1]², seed 12345): 30396 odanın %98.9'u mobilyalı, 134697 yuva, 18 adın hepsi kullanılıyor.
 
+### Aşama C (`feature/lab-floors-c`)
+- **Arka plan kat üretimi:** `LabBlock.Prefetch(bölge)` Y aralığı bölgeye değen, önbellekte olmayan katları iş parçacığı havuzunda üretir (kat saf fonksiyon; ilk biten önbelleğe girer, hata bekleyen kümeyi kilitlemez). Akış her Refresh'te hedef sitenin bloklarını yükleme kutusundan bir chunk geniş bölgeyle çağırır; görünürlük bir kata varmadan kat çoğu zaman hazırdır. `GeneratedFloorCount` / `PrefetchedFloorCount` sayaçları.
+- **HUD:** sitedeki blok sayısı, üretilen kat (arka plan, bekleyen); lab hücresindeyken blok, iskelet, ızgara, kat/kat sayısı, bölüm, oda tipi, derinlik puanı (`LabNames` Türkçe adlar).
+- **B modu sınırı:** aşama A'da yapıldı (lab iç hücreleri 3 × 3 × 1 chunk). Planın "±2 kat" önerisi yerine chunk kutusu: chunk'a bağlı olduğu için küme kare zamanlamasından bağımsız.
+- **Ölçüm** (PlayMode, kök sitenin ilk bloğu, giriş katında köşe kavşakları arası iki tur, 450 m): en çok **260 GameObject** (bütçe 300), en uzun kurulum 0.31 ms (bütçe 2 ms, aşan adım 0), ikinci turda yeni görünüm/kapı yok, ana iş parçacığında üretilen kat 0 (8 kat arka planda). Düşürme sırası gerekmedi.
+- Test: arka planda üretilen 58 kat senkron üretilenlerle birebir aynı (hücreler, katılar, mobilya).
+

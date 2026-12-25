@@ -182,6 +182,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 yield return new WaitForFixedUpdate();
 
                 stats.Steps++;
+                stats.OnStep?.Invoke();
                 if (!grounded) stats.Airborne++;
                 stats.HighestGap = Mathf.Max(stats.HighestGap, floor.distance);
                 Vector3 step = body.position - before;
@@ -198,6 +199,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             public int Airborne;
             public float HighestGap;
             public float Distance;
+
+            /// <summary>Her fizik adımında çağrılır (ölçüm için).</summary>
+            public System.Action OnStep;
         }
 
         /// <summary>

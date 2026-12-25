@@ -117,6 +117,7 @@ namespace ProjectProceduralPlaytime.World
             AppendSite(s.TargetSite);
             builder.Append("\nHücre: ");
             AppendCell(s.TargetCell);
+            AppendLab(s.TargetSite, s.TargetCell);
             builder.Append("\nRendered: ").Append(s.RenderedCellCount).Append(" hücre");
             builder.Append("   Prepared: ").Append(s.PreparedCellCount).Append(" hücre");
             builder.Append("\nYüklü parça: ").Append(s.FilledPartCount).Append(" dolu / ");
@@ -229,6 +230,40 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(KindName(cell.Kind)).Append(" #").Append(cell.Id.ToString("X"));
             builder.Append(", ").Append(ShapeName(room)).Append(", zemin y ").Append(room.FloorYMeters.ToString("F2"));
             builder.Append(", yükseklik ").Append(room.HeightMeters.ToString("F2")).Append(" m");
+        }
+
+        // Lab bloğundaysa: blok, iskelet, kat, bölüm, oda tipi, derinlik puanı; sitenin kat üretim sayaçları.
+        private void AppendLab(Site site, StructureCell cell)
+        {
+            if (site == null || site.LabBlocks.Count == 0) return;
+
+            int generated = 0, prefetched = 0, pending = 0;
+            for (int i = 0; i < site.LabBlocks.Count; i++)
+            {
+                generated += site.LabBlocks[i].GeneratedFloorCount;
+                prefetched += site.LabBlocks[i].PrefetchedFloorCount;
+                pending += site.LabBlocks[i].PendingFloorCount;
+            }
+
+            builder.Append("\nLab: ").Append(site.LabBlocks.Count).Append(" blok, üretilen kat ").Append(generated);
+            builder.Append(" (arka plan ").Append(prefetched).Append(", bekleyen ").Append(pending).Append(')');
+            if (cell == null || !site.TryGetLabBlock(cell.Id, out Core.Labs.LabBlock block)) return;
+
+            int low = (int)(cell.Id & 0xFFFFUL);
+            builder.Append("\nBlok ").Append(block.Index).Append(": ").Append(LabNames.Skeleton(block.Skeleton));
+            builder.Append(' ').Append(block.Nx).Append('x').Append(block.Nz).Append(", ").Append(block.FloorCount).Append(" kat");
+            if (low / Core.Labs.LabBlock.PerFloor == Core.Labs.LabBlock.StairFloorField)
+            {
+                builder.Append(", merdiven çekirdeği");
+                return;
+            }
+
+            int floor = low / Core.Labs.LabBlock.PerFloor;
+            int floorMeters = block.FloorY(floor) / StructureUnits.PerMeter; // üretimdeki tamsayı bölmeyle aynı
+            builder.Append("\nKat ").Append(floor + 1).Append('/').Append(block.FloorCount);
+            builder.Append(", bölüm ").Append(LabNames.Department(block.DepartmentOf(floor)));
+            if (block.TryDescribe(cell.Id, out _, out Core.Labs.LabRoomKind kind)) builder.Append(", oda ").Append(LabNames.Room(kind));
+            builder.Append(", derinlik puanı ").Append(Core.Labs.LabDepthScore.Score(floorMeters, site.Tier));
         }
 
         private static string KindName(CellKind kind)
