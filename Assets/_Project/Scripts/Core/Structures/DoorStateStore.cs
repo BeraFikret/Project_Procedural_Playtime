@@ -16,12 +16,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Her gerçek değişiklikte artar; görünürlüğün yenilenmesi gerektiğini anlatır.</summary>
         public int Version { get; private set; }
 
-        public DoorState Get(in CellPortal door) =>
-            changes.TryGetValue(door.DoorId, out DoorState state) ? state : door.DefaultDoorState;
+        /// <summary>Kapının durumu. Kilitli kapı her zaman kapalıdır.</summary>
+        public DoorState Get(in CellPortal door)
+        {
+            if (door.IsLockedDoor()) return DoorState.Closed;
+            return changes.TryGetValue(door.DoorId, out DoorState state) ? state : door.DefaultDoorState;
+        }
 
+        /// <summary>Kilitli kapıda hiçbir şey yapmaz.</summary>
         public void Set(in CellPortal door, DoorState state)
         {
-            if (Get(door) == state) return;
+            if (door.IsLockedDoor() || Get(door) == state) return;
 
             if (state == door.DefaultDoorState) changes.Remove(door.DoorId);
             else changes[door.DoorId] = state;

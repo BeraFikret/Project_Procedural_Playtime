@@ -65,7 +65,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             {
                 footprints[i] = new RoomFootprint();
                 footprints[i].Compute(rooms[i]);
-                CollectPortals(id, i, rooms[i], links ?? NoLinks, portalList);
+                CollectPortals(id, i, rooms[i], footprints[i], links ?? NoLinks, portalList);
                 Aabb roomBounds = BoundsOf(rooms[i], footprints[i]);
                 Bounds = i == 0 ? roomBounds : Aabb.Union(Bounds, roomBounds);
             }
@@ -155,7 +155,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         }
 
         private static void CollectPortals(
-            ulong cellId, int roomIndex, PrismRoom room, PortalLink[] links, List<CellPortal> result)
+            ulong cellId, int roomIndex, PrismRoom room, RoomFootprint footprint, PortalLink[] links, List<CellPortal> result)
         {
             for (int edge = 0; edge < room.SideCount; edge++)
             {
@@ -163,22 +163,57 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 if (kind == EdgeState.Solid) continue;
 
                 int slot = CellPortal.SlotOf(roomIndex, edge);
-                ulong doorId = DoorId.Create(cellId, slot);
-                DoorState defaultState = DoorId.DefaultState(doorId);
-                bool ownsDoor = true;
-                ulong? linked = null;
-                foreach (PortalLink link in links)
-                {
-                    if (!link.Touches(cellId, slot)) continue;
-
-                    ownsDoor = link.CellA == cellId;
-                    linked = ownsDoor ? link.CellB : link.CellA;
-                    doorId = DoorId.Create(link.CellA, link.EdgeA);
-                    defaultState = link.DefaultDoorState;
-                }
-
-                result.Add(new CellPortal(roomIndex, edge, kind, doorId, defaultState, ownsDoor, linked));
+                Resolve(cellId, slot, links, out ulong doorId, out DoorState defaultState, out bool ownsDoor, out ulong? linked);
+                Socket socket = PortalSockets.ForEdge(room, footprint, edge, doorId);
+                result.Add(new CellPortal(roomIndex, edge, kind, doorId, defaultState, ownsDoor, linked, slot,
+                    LockIfDangling(socket, kind, linked)));
             }
+
+            // Ek açıklıklar (M7): duvarda birden çok, zeminde/tavanda delik. Türün kesimi portalın türüdür.
+            IReadOnlyList<RoomOpening> extras = room.ExtraOpenings;
+            for (int i = 0; i < extras.Count; i++)
+            {
+                RoomOpening opening = extras[i];
+                EdgeState kind = opening.Cut;
+                int slot = CellPortal.ExtraSlotOf(roomIndex, i);
+                Resolve(cellId, slot, links, out ulong doorId, out DoorState defaultState, out bool ownsDoor, out ulong? linked);
+
+                // Kilit iki tarafı birden bağlamalı; bağlı açıklık kilitlenemez (öbür taraf görünürlüğü geçirirdi).
+                if (opening.Lock == SocketLock.Locked && linked.HasValue)
+                {
+                    throw new ArgumentException($"{cellId:X}: kilitli açıklık ({opening}) bir hücreye bağlanamaz.", nameof(links));
+                }
+                Socket socket = PortalSockets.ForOpening(room, footprint, opening, i, doorId);
+                if (opening.Lock == SocketLock.Locked) socket = socket.WithLock(SocketLock.Locked, opening.LockReason);
+                result.Add(new CellPortal(roomIndex, opening.IsHorizontal ? 0 : opening.Edge, kind, doorId, defaultState,
+                    ownsDoor, linked, slot, LockIfDangling(socket, kind, linked)));
+            }
+        }
+
+        private static void Resolve(
+            ulong cellId, int slot, PortalLink[] links, out ulong doorId, out DoorState defaultState, out bool ownsDoor,
+            out ulong? linked)
+        {
+            doorId = DoorId.Create(cellId, slot);
+            defaultState = DoorId.DefaultState(doorId);
+            ownsDoor = true;
+            linked = null;
+            foreach (PortalLink link in links)
+            {
+                if (!link.Touches(cellId, slot)) continue;
+
+                ownsDoor = link.CellA == cellId;
+                linked = ownsDoor ? link.CellB : link.CellA;
+                doorId = DoorId.Create(link.CellA, link.EdgeA);
+                defaultState = link.DefaultDoorState;
+            }
+        }
+
+        // Arkasında hücre olmayan kapı açılmaz: arkası boşluk göstermesin (üretimin saf sonucu).
+        private static Socket LockIfDangling(in Socket socket, EdgeState kind, ulong? linked)
+        {
+            if (kind != EdgeState.Door || linked.HasValue || socket.Lock != SocketLock.None) return socket;
+            return socket.WithLock(SocketLock.Locked, "arkasında bağlı hücre yok");
         }
 
         public override string ToString() => $"{Kind} {Id:X} {Bounds}";

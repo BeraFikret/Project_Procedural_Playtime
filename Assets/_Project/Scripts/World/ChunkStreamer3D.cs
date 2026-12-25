@@ -59,7 +59,7 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private float farRangeMeters = DefaultFarRangeMeters;
 
         private readonly WorldSettings settings = WorldSettings.Default;
-        private readonly SiteStructureSource source = new SiteStructureSource();
+        private SiteStructureSource source = new SiteStructureSource();
 
         private readonly DoorStateStore doorStates = new DoorStateStore();
         private readonly List<StructureCell> rendered = new List<StructureCell>();
@@ -292,6 +292,20 @@ namespace ProjectProceduralPlaytime.World
             this.visibilityGraceSeconds = visibilityGraceSeconds;
             this.farRangeMeters = farRangeMeters;
             ClampSettings();
+        }
+
+        /// <summary>
+        /// Dünya tanımını (katman listesi) değiştirir; testler ve deneme katmanları için. Awake'ten önce çağrılmalıdır.
+        /// </summary>
+        public void UseDefinition(WorldDefinition definition)
+        {
+            if (pool != null)
+            {
+                Debug.LogError("ChunkStreamer3D: UseDefinition, Awake'ten önce çağrılmalı.", this);
+                return;
+            }
+
+            source = new SiteStructureSource(definition: definition);
         }
 
         /// <summary>Kurulan ya da hazır, dolu parçanın görünümü. Boş parçada false döner.</summary>

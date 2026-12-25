@@ -543,3 +543,36 @@ Amaç: üretici veriyle beslenen, katman ve modül tabanlı bir motor. Yeni içe
   - Şafta kapı ekleyen her yeni katman rampayı ve iç dolguyu değiştirir. Oda kollarından (30) önce yer ayıran her katman kolların ve blokların yerini değiştirir. Dünyanın değişmesi beklenen bir sonuçtur, gizli bir yan etki değildir.
 - **Bilinen sınır:** trunk kapılarının şaft kapı sırasındaki yeri `TrunkPortalStart`'ta tutulur. Order'ı 10'dan küçük ve kapı ekleyen yeni bir katman, eski dünyanın rampa planını değiştirir; bu, dünyanın değişmesi demektir.
 
+### Aşama 2: soketler (`feature/engine-sockets`)
+- **Soket** (`Socket`): kararlı id; tür; konum (1/16 m); ölçü (**santimetre**, 1.8 × 2.4 m'lik kapı tam yazılsın diye; ızgara yalnızca konum içindir); yön (4 yatay + `Up`/`Down`, eksene hizalı olmayan duvarda `Angled`); genişlik/yükseklik; uyumluluk etiketleri; kilit (`None`/`Locked`/`Sealed`) ve nedeni.
+  - Konum temas düzlemidir: duvarın ya da plakanın dış yüzü, dışarı doğru tam 1/16 m'ye yuvarlanmış. Duvarda açıklığın alt kenarının ortası, zeminde/tavanda deliğin merkezidir.
+  - Modül soketleri 0.25 m ızgarasındadır. Eşleşme **tam eşitliktir**: aynı nokta, zıt yön, aynı tür, aynı ölçü, ortak etiket (etiketsiz soket her şeyle uyumludur).
+  - Ölçüler: 0.25 m'lik duvar (4 birim) ve 0.5 m'lik zemin ızgaraya oturur. Standart 0.3 m'lik duvar ve 0.2 m'lik tavan oturmaz; bu yüzden prosedürel hücrelerin soketleri yalnızca bilgidir, onlar `PortalLink` ile bağlı kalır.
+- **Türler veridir** (`SocketTypeCatalog`): `door` 180 × 240, `vent` 100 × 100, `hatch` 100 × 100, `window` 200 × 120, `open` 400 × 300 (cm). Her tür geçiş ve görüş izni, kapak, duvar/zemin, varsayılan ölçü ve kesim (`EdgeState`) taşır; `Register` ile yeni tür eklenir.
+- **Ek açıklıklar** (`RoomOpening`, `PrismRoom.WithOpening`): kenar başına tek açıklık sınırı kalktı. Bir duvarda kenar ortasındaki asıl açıklığın yanında istenen kadar kapı/vent/pencere olabilir; zeminde ve tavanda dikdörtgen delik (kapak) açılabilir.
+  - Konumlar 1/16 m, ölçüler cm; denetimler 1/1600 m'de tamsayıdır. Tür kesimi açıklığın içine yazılır (özel katalog sonradan aranmaz). Oda sonradan değişirse (kenar, eşik, ölçü, ince konum) açıklıklar baştan denetlenir, sığmayan hata verir. Oda başına en çok 1024 ek açıklık. Vent'in yükseltilmiş eşiği duvardır, yürünen döşeme değildir.
+  - Kurallar: köşeden 0.5 m, öbür açıklıklardan 0.25 m uzak, tavanın altında. Delik yalnızca eksenlere hizalı dikdörtgen odada olur ve iç yüzden 0.25 m içeride kalır. Yalnızca zeminli ve tavanlı odada. `WhyNotOpening` nedeni Türkçe söyler.
+  - Ek açıklığı olmayan kenar ve plaka eski yoldan çizilir, yani bugünkü dünyanın mesh'leri bit bit aynıdır. Altın özet değişmedi; ek açıklıklar dizi olduğu için özete girmez.
+  - Ek açıklıklı duvar genel yoldan çizilir: açıklıklar kenar boyunca sıralanır; aralarında tam boy duvar, altlarında ve üstlerinde parça, ayrıca yan, üst ve alt kalınlık yüzleri. Delikli plaka, deliklerin kenarlarından ızgaraya bölünür (dolu hücreler satır satır birleşir); deliğin dört iç yüzü plaka kalınlığı boyunca uzanır.
+- **Portal**: her ek açıklık bir portal olur. Numarası `ExtraSlotOf(oda, sıra)` = 2^20 + oda × 1024 + sıra, yani asıl açıklıklarla çakışmaz. `PortalLink`, görünürlük, `DoorStateStore` ve `DoorView` aynı yoldan çalışır. Kapağın yeri Core'daki `DoorPlacement`'tan gelir; zemin/tavan kapağı yatay bir kanattır.
+- **Kilit**:
+  - Bağlantısı olmayan bir kapı/vent/kapak üretimde `Locked` olur ("arkasında bağlı hücre yok").
+  - Kilitli kapı her zaman kapalıdır; `DoorStateStore` onu değiştirmez.
+  - Görünürlük kilitli kapıdan geçmez, arkasını hazırlamaz da (boşluk görünmez).
+  - Kapağı görünür ve çarpışır. Bakınca HUD "Kilitli" der, E bir şey yapmaz.
+  - Kilit iki ucu birden bağlamalıdır: kilitli açıklık bir hücreye **bağlanamaz** (hata). Çözümün 3. adımı bağlanmamış sokete uygulanır.
+  - Davranış farkı: daha önce bağsız bir kapı ~%25 olasılıkla açık doğardı; artık her zaman kapalı ve "Kilitli"dir.
+  - Bugünkü dünyada kilitli kapı yok: 7059 kapının hepsi bağlı (seed 12345, [-2,2]²).
+- **SocketResolver**: yalnızca ızgara soketleriyle çalışır. Kuyruk önce sabit parçaların soketleridir (verildiği sırayla), sonra yeni parçalarınkiler. Her açık soket için:
+  1. tam eşleşen boş bir sokete bağlanır;
+  2. olmazsa çakışmayan yeni bir parça yerleştirir: şablon sırası hash'ten ve ağırlıklıdır, eşleşen her şablon soketi ve 4 dönüş denenir; derinlik, şablon başına sayı, toplam sayı ve dış dünya (`ISocketSpace`) sınırlıdır;
+  3. olmazsa kapaklı türü `Locked`, kapaksızı `Sealed` yapar ve nedenini yazar ("derinlik sınırı", "parça sınırı", "uyumlu parça sığmadı", "eşleşen soket ya da uyumlu parça yok", "soket ızgarada değil (eğik duvar)").
+  - Parça ve soket kimlikleri açık soketin kimliğinden ve şablonun dize kimliğinin hash'inden türer, yani şablon listesinin sırası sonucu değiştirmez. Çözüm kapı durumunu görmez.
+- **Eğik duvarlar** (şaft): soketleri `Angled`'dır ve ızgara eşleşmesine girmez. Eski kapı hizalama yolundan bağlanırlar (test: iki tarafın kapak yeri aynı nokta, yönler zıt; en büyük kayma 1.5e-5 m).
+- **Açık konu (vent'te sürünme):** vent geçişi yaklaşık 1 × 1 m'dir; ayakta oyuncu sığmaz. Eğilme/sürünme mekaniği bu aşamada **yok**. Vent'ler şimdilik görsel/kilitli kapak ve yürüme grafında (aşama 4) "küçük geçit" olarak kalır. Oyuncu kapsülü 2 m; sürünme gelince kapsül yüksekliği, kamera ve `CharacterMovement` birlikte değişecek (kullanıcının kodu, sormadan dokunulmaz).
+- **Bilinen sınırlar:**
+  - Ek açıklık yalnızca zeminli ve tavanlı odada olur. Delik eğik, yuvarlak ya da ince konumlu odada olmaz.
+  - Zemin/tavan kapağı plakanın dış yüzündedir; içeriden bakınca plaka kalınlığı kadar (0.5 m / 0.2 m) çukurda görünür.
+  - Dikey eşleşmede tavan kalınlığı 0.2 m, ızgarada 0.25 m'ye yuvarlanır; üst üste duran iki modülün plakaları arasında 5 cm boşluk kalır.
+  - Şablon sırası anahtar, sonra kimlik hash'i, sonra liste sırasıdır (kararlı).
+  - Resolver açık soketleri her seferinde baştan tarar (parça × soket); onlarca parça için yeterli, binlerce için konum indeksi gerekir.

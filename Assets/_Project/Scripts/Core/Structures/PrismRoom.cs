@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Geometry;
 
 namespace ProjectProceduralPlaytime.Core.Structures
@@ -37,12 +38,17 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private const int StandardWallCentimeters = 30;
         private const int EdgesPerWord = 32;
 
+        private static readonly RoomOpening[] NoOpenings = new RoomOpening[0];
+
         // Her kenar 2 bit; 64 kenar iki sayıya sığar.
         private readonly ulong lowEdges;
         private readonly ulong highEdges;
 
         // Kenar başına kapı eşiğinin zeminden yüksekliği. Hepsi 0 ise null'dır; asla yerinde değiştirilmez.
         private readonly int[] sills;
+
+        // Kenar ortasındaki asıl açıklıklara ek açıklıklar (M7). Yoksa null; asla yerinde değiştirilmez.
+        private readonly RoomOpening[] openings;
 
         // Merkezin 1/16 m'den ince payı (1/65536 m). Yalnızca iki odayı tam hizalamak içindir, karara girmez.
         private readonly int fineX;
@@ -135,6 +141,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             lowEdges = 0UL;
             highEdges = 0UL;
             sills = null;
+            openings = null;
             fineX = 0;
             fineZ = 0;
             fineHalfWidth = 0;
@@ -146,6 +153,13 @@ namespace ProjectProceduralPlaytime.Core.Structures
             this = source;
             HalfWidth = halfWidth;
             this.fineHalfWidth = fineHalfWidth;
+        }
+
+        // Ek açıklıkları değişmiş kopya.
+        private PrismRoom(in PrismRoom source, RoomOpening[] openings)
+        {
+            this = source;
+            this.openings = openings;
         }
 
         // Kenarları değişmiş kopya.
@@ -238,7 +252,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             Split(meters, out int units, out int fine);
             if (units <= 0) throw new ArgumentOutOfRangeException(nameof(meters), meters, "Pozitif olmalı.");
-            return new PrismRoom(this, units, fine);
+            return Rechecked(new PrismRoom(this, units, fine));
         }
 
         public static PrismRoom CreateOctagon(
@@ -263,9 +277,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
             int shift = edge % EdgesPerWord * 2;
             ulong mask = 3UL << shift;
             ulong bits = (ulong)state << shift;
-            return edge < EdgesPerWord
+            return Rechecked(edge < EdgesPerWord
                 ? new PrismRoom(this, (lowEdges & ~mask) | bits, highEdges, sills)
-                : new PrismRoom(this, lowEdges, (highEdges & ~mask) | bits, sills);
+                : new PrismRoom(this, lowEdges, (highEdges & ~mask) | bits, sills));
         }
 
         /// <summary>Eşiği zeminden yukarıda olan kapı (ör. şaftta iniş platformunun hizasında).</summary>
@@ -281,7 +295,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             var updated = new int[SideCount];
             if (sills != null) Array.Copy(sills, updated, SideCount);
             updated[edge] = sill;
-            return new PrismRoom(room, room.lowEdges, room.highEdges, updated);
+            return Rechecked(new PrismRoom(room, room.lowEdges, room.highEdges, updated));
         }
 
         /// <summary>
@@ -300,7 +314,138 @@ namespace ProjectProceduralPlaytime.Core.Structures
             var updated = new int[SideCount];
             if (sills != null) Array.Copy(sills, updated, SideCount);
             updated[edge] = sill;
-            return new PrismRoom(room, room.lowEdges, room.highEdges, updated);
+            return Rechecked(new PrismRoom(room, room.lowEdges, room.highEdges, updated));
+        }
+
+        /// <summary>Kenar ortasındaki asıl açıklıklardan başka açıklıklar (duvarda birden çok, zeminde/tavanda delik).</summary>
+        public IReadOnlyList<RoomOpening> ExtraOpenings => openings ?? NoOpenings;
+
+        /// <summary>
+        /// Ek açıklık. Duvarda: kenarın köşelerinden 0.5 m, asıl açıklıktan ve diğerlerinden 0.25 m uzak, tavanın
+        /// altında. Zeminde/tavanda: oda dikdörtgen ve 90°'nin katı dönük, delik iç yüzden 0.25 m içeride, diğer
+        /// deliklere değmiyor. Yalnızca zeminli ve tavanlı odada. Sığmazsa hata verir.
+        /// </summary>
+        public PrismRoom WithOpening(in RoomOpening opening, SocketTypeCatalog catalog = null)
+        {
+            if (!(catalog ?? SocketTypeCatalog.Default).TryGet(opening.Type, out SocketTypeDefinition type))
+            {
+                throw new ArgumentException($"Bilinmeyen soket türü: {opening.Type}", nameof(opening));
+            }
+
+            string problem = WhyNot(opening, type);
+            if (problem != null) throw new ArgumentException($"{opening}: {problem}", nameof(opening));
+            return Appended(opening.WithCut(type.Cut));
+        }
+
+        private PrismRoom Appended(in RoomOpening opening)
+        {
+            int count = openings?.Length ?? 0;
+            var updated = new RoomOpening[count + 1];
+            if (count > 0) Array.Copy(openings, updated, count);
+            updated[count] = opening;
+            return new PrismRoom(this, updated);
+        }
+
+        /// <summary>Ek açıklık sığar mı (WithOpening hata vermez mi)? Neden olmadığını döner, sığıyorsa null.</summary>
+        public string WhyNotOpening(in RoomOpening opening, SocketTypeCatalog catalog = null)
+        {
+            if (!(catalog ?? SocketTypeCatalog.Default).TryGet(opening.Type, out SocketTypeDefinition type)) return "bilinmeyen soket türü";
+            return WhyNot(opening, type);
+        }
+
+        private string WhyNot(in RoomOpening opening, SocketTypeDefinition type)
+        {
+            if (!HasFloor || !HasCeiling) return "oda zeminsiz ya da tavansız";
+            if (type.IsHorizontal != opening.IsHorizontal) return "tür yüzeyle uyuşmuyor";
+            if (opening.Width <= 0 || opening.Height <= 0) return "ölçüler pozitif olmalı";
+            if ((openings?.Length ?? 0) >= CellPortal.MaxExtraOpenings) return "odada çok fazla ek açıklık";
+            return opening.IsHorizontal ? CheckHole(opening) : CheckWallOpening(opening);
+        }
+
+        // Oda değişince (kenar, eşik, ölçü, ince konum) ek açıklıklar baştan denetlenir; sığmayan hata verir.
+        private static PrismRoom Rechecked(in PrismRoom room)
+        {
+            if (room.openings == null) return room;
+
+            var bare = new PrismRoom(room, (RoomOpening[])null);
+            foreach (RoomOpening opening in room.openings)
+            {
+                string problem = opening.IsHorizontal ? bare.CheckHole(opening) : bare.CheckWallOpening(opening);
+                if (problem != null) throw new InvalidOperationException($"Oda değişti, ek açıklık artık sığmıyor ({opening}): {problem}");
+                bare = bare.Appended(opening);
+            }
+
+            return bare;
+        }
+
+        // Yatay denetimler 1/1600 m'de tamsayıdır: konum (1/16 m) × 100, ölçü (cm) × 16.
+        private const int FineScale = 100;
+        private const int CmScale = 16;
+
+        private string CheckWallOpening(in RoomOpening opening)
+        {
+            const int CornerMargin = 8 * FineScale;  // 0.5 m
+            const int Spacing = 4 * FineScale;       // 0.25 m
+            if (opening.Edge < 0 || opening.Edge >= SideCount) return "böyle bir kenar yok";
+            if (opening.Sill < 0 || opening.Sill * FineScale + opening.Height * CmScale > Height * FineScale)
+            {
+                return "açıklık duvarın yüksekliğine sığmıyor";
+            }
+
+            long half = (long)GetEdgeLength(opening.Edge) * FineScale / 2;
+            SpanOf(opening, out long low, out long high);
+            if (low < -half + CornerMargin || high > half - CornerMargin) return "açıklık kenarın köşelerine çok yakın";
+
+            EdgeState primary = GetEdge(opening.Edge);
+            if (primary == EdgeState.Open) return "kenar tamamen açık";
+            if (primary != EdgeState.Solid)
+            {
+                long primaryHalf = (long)Math.Round(OpeningWidth(primary) * 100.0) * CmScale / 2;
+                if (high > -primaryHalf - Spacing && low < primaryHalf + Spacing) return "kenarın asıl açıklığına değiyor";
+            }
+
+            foreach (RoomOpening other in ExtraOpenings)
+            {
+                if (other.Surface != OpeningSurface.Wall || other.Edge != opening.Edge) continue;
+
+                SpanOf(other, out long otherLow, out long otherHigh);
+                if (high > otherLow - Spacing && low < otherHigh + Spacing) return "aynı duvardaki başka bir açıklığa değiyor";
+            }
+
+            return null;
+        }
+
+        private static void SpanOf(in RoomOpening opening, out long low, out long high)
+        {
+            long center = (long)opening.Offset * FineScale, half = (long)opening.Width * CmScale / 2;
+            low = center - half;
+            high = center + half;
+        }
+
+        private string CheckHole(in RoomOpening opening)
+        {
+            const int Margin = 4 * FineScale; // 0.25 m
+            if (Shape != RoomShape.Rectangle || YawDegrees % 90 != 0) return "delik yalnızca eksenlere hizalı dikdörtgen odada olur";
+            if (fineX != 0 || fineZ != 0 || fineHalfWidth != 0) return "delik ince konumlu odada olmaz (merkez tam 1/16 m olmalı)";
+            long u = (long)opening.U * FineScale, v = (long)opening.V * FineScale;
+            long w = (long)opening.Width * CmScale, d = (long)opening.Height * CmScale;
+            if (Math.Abs(u) * 2 + w > ((long)HalfWidth * FineScale - Margin) * 2 ||
+                Math.Abs(v) * 2 + d > ((long)HalfDepth * FineScale - Margin) * 2)
+            {
+                return "delik odanın iç yüzüne çok yakın";
+            }
+
+            foreach (RoomOpening other in ExtraOpenings)
+            {
+                if (other.Surface != opening.Surface) continue;
+
+                long ou = (long)other.U * FineScale, ov = (long)other.V * FineScale;
+                bool apartU = Math.Abs(ou - u) * 2 >= (long)other.Width * CmScale + w + 2 * Margin;
+                bool apartV = Math.Abs(ov - v) * 2 >= (long)other.Height * CmScale + d + 2 * Margin;
+                if (!apartU && !apartV) return "aynı yüzdeki başka bir deliğe değiyor";
+            }
+
+            return null;
         }
 
         /// <summary>Aynı oda, başka bir merkezde.</summary>
@@ -312,7 +457,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         {
             Split(centerX, out int x, out int fractionX);
             Split(centerZ, out int z, out int fractionZ);
-            return new PrismRoom(this, x, z, fractionX, fractionZ);
+            return Rechecked(new PrismRoom(this, x, z, fractionX, fractionZ));
         }
 
         private static void Split(double meters, out int units, out int fine)
@@ -408,7 +553,25 @@ namespace ProjectProceduralPlaytime.Core.Structures
             Height == other.Height && HasFloor == other.HasFloor && HasCeiling == other.HasCeiling &&
             WallCentimeters == other.WallCentimeters && HalfStep == other.HalfStep &&
             fineX == other.fineX && fineZ == other.fineZ && fineHalfWidth == other.fineHalfWidth &&
-            lowEdges == other.lowEdges && highEdges == other.highEdges && SameSills(sills, other.sills);
+            lowEdges == other.lowEdges && highEdges == other.highEdges && SameSills(sills, other.sills) &&
+            SameOpenings(openings, other.openings);
+
+        private static bool SameOpenings(RoomOpening[] a, RoomOpening[] b)
+        {
+            if (ReferenceEquals(a, b)) return true;
+            if (a == null || b == null || a.Length != b.Length) return false;
+            for (int i = 0; i < a.Length; i++)
+            {
+                if (a[i].Surface != b[i].Surface || a[i].Type != b[i].Type || a[i].Edge != b[i].Edge || a[i].Cut != b[i].Cut ||
+                    a[i].Offset != b[i].Offset || a[i].Sill != b[i].Sill || a[i].U != b[i].U || a[i].V != b[i].V ||
+                    a[i].Width != b[i].Width || a[i].Height != b[i].Height || a[i].Lock != b[i].Lock)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
 
         private static bool SameSills(int[] a, int[] b)
         {

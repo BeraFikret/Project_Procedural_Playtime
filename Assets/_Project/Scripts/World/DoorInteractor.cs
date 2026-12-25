@@ -16,6 +16,7 @@ namespace ProjectProceduralPlaytime.World
         private readonly GUIContent openHint = new GUIContent("E: kapıyı aç");
         private readonly GUIContent closeHint = new GUIContent("E: kapıyı kapat");
         private readonly GUIContent refusedHint = new GUIContent("Kapının arasında duruyorsun");
+        private readonly GUIContent lockedHint = new GUIContent("Kilitli");
         private GUIStyle style;
         private float refusedUntil;
 
@@ -79,7 +80,8 @@ namespace ProjectProceduralPlaytime.World
             }
 
             bool isOpen = LookedDoor.State != DoorState.Closed && !LookedDoor.IsClosing;
-            GUIContent hint = Time.unscaledTime < refusedUntil ? refusedHint : isOpen ? closeHint : openHint;
+            GUIContent hint = LookedDoor.IsLocked ? lockedHint
+                : Time.unscaledTime < refusedUntil ? refusedHint : isOpen ? closeHint : openHint;
             GUI.Box(new Rect(Screen.width * 0.5f - 130f, Screen.height * 0.6f, 260f, 32f), hint, style);
         }
     }

@@ -114,11 +114,10 @@ namespace ProjectProceduralPlaytime.World
 
         private static bool IsInRange(StructureCell cell, in CellPortal portal, Vec3 eye, double horizontal, double vertical)
         {
-            cell.Rooms[portal.RoomIndex].GetOpeningHeights(portal.Edge, out double sill, out _);
-            if (Math.Abs(sill - eye.Y) > vertical) return false;
+            DoorPlacement.Get(cell, portal, out Vec3 origin, out _, out _, out _, out _);
+            if (Math.Abs(origin.Y - eye.Y) > vertical) return false;
 
-            Vec3 middle = cell.GetFootprint(portal.RoomIndex).OuterMiddle(portal.Edge);
-            return Math.Abs(middle.X - eye.X) <= horizontal && Math.Abs(middle.Z - eye.Z) <= horizontal;
+            return Math.Abs(origin.X - eye.X) <= horizontal && Math.Abs(origin.Z - eye.Z) <= horizontal;
         }
 
         private void Touch(StructureCell cell, int portalIndex)
