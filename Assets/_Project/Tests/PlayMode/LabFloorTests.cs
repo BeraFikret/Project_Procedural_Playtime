@@ -1,0 +1,118 @@
+using System.Collections;
+using System.Collections.Generic;
+using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.Core.Labs;
+using ProjectProceduralPlaytime.Core.Sites;
+using ProjectProceduralPlaytime.Core.Structures;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ProjectProceduralPlaytime.Tests.PlayMode
+{
+    /// <summary>M6b aşama A: şaft kapısından L koridoruyla bloğa yürüyüş, döngü, merdiven çekirdeğiyle iki kat iniş.</summary>
+    public class LabFloorTests : StructureTestBase
+    {
+        private const float Speed = 5f;
+
+        [UnityTest]
+        [Timeout(600000)]
+        public IEnumerator Lab_LGirisindenBlogaYurur_DonguyuDolasir_IkiKatIner()
+        {
+            CreateStreamer(withBody: true);
+            yield return WaitUntilIdle();
+
+            LabEntrance entrance = RootSite.LabEntrances[0];
+            LabBlock block = entrance.Block;
+            float y = (float)entrance.First.FloorYMeters + Eye;
+            Teleport(Center(entrance.First, y));
+            yield return WaitUntilIdle();
+
+            // L: ilk kol, dönüş, ikinci kol; sonra bloğun giriş kapısı, giriş holü ve köşe kavşağı.
+            TestContext.WriteLine($"L: ilk kol {Describe(entrance.First)}, dönüş {Describe(entrance.Corner)}, ikinci kol {Describe(entrance.Second)}");
+            // Dönüş holünün iki kapısı: ilk kolun ucu (doğu kenarı) ve dönüş kenarı.
+            Assert.IsTrue(RootSite.TryGetCell(entrance.First.Id, out StructureCell first));
+            Assert.IsTrue(RootSite.TryGetCell(entrance.Corner.Id, out StructureCell corner));
+            var stats = new WalkStats();
+            yield return SetDoor(DoorAt(first, 1), true);
+            yield return WalkTo(Center(entrance.Corner, y), Speed, stats);
+            yield return SetDoor(DoorAt(corner, entrance.CornerTurnEdge), true);
+            // Hol koldan geniş: önce kapının önüne (dönüş kenarının ortası), sonra kola.
+            Vector3 cornerCenter = Center(entrance.Corner, y);
+            Vector3 turn = (Center(entrance.Second, y) - cornerCenter).normalized;
+            yield return WalkTo(cornerCenter + turn * ((float)entrance.Corner.HalfWidthMeters - 0.6f), Speed, stats);
+            yield return WalkTo(Center(entrance.Second, y), Speed, stats);
+            Assert.IsTrue(RootSite.TryGetCell(entrance.Second.Id, out StructureCell second));
+            yield return SetDoor(DoorAt(second, 1), true);
+
+            LabFloor floor = block.GetFloor(block.EntryFloor);
+            Vector3 entry = Junction(floor, block.EntryLine, block.EntryColumn, y);
+            StructureCell porch = floor.AtLocal(LabBlock.PorchLocal);
+            TestContext.WriteLine($"{block}: giriş kenarı {block.EntryEdge}; ikinci kol {second.Bounds}, hol {porch.Bounds}, " +
+                $"kavşak {floor.AtLocal(LabBlock.JunctionLocal(block.EntryLine, block.EntryColumn)).Bounds}");
+            yield return WalkTo(Center(porch.Rooms[0], y), Speed, stats);
+            yield return WalkTo(entry, Speed, stats);
+
+            // Döngü: dış çevredeki dört köşe kavşağı, başlangıca dönüş.
+            int lastLine = block.Nx - 1, lastColumn = block.Nz - 1;
+            var corners = new List<Vector3>
+            {
+                Junction(floor, 0, 0, y), Junction(floor, 0, lastColumn, y),
+                Junction(floor, lastLine, lastColumn, y), Junction(floor, lastLine, 0, y),
+            };
+            int start = corners.FindIndex(c => (c - entry).sqrMagnitude < 0.01f);
+            Assert.GreaterOrEqual(start, 0, "giriş bir köşe kavşağında olmalı");
+            for (int i = 1; i <= 4; i++) yield return WalkTo(corners[(start + i) % 4], Speed, stats);
+            Assert.That((body.position - entry).magnitude, Is.LessThan(0.5f), "döngü başa döner");
+            TestContext.WriteLine($"{block}: L + döngü {stats.Distance:F1} m, {stats.Steps} adım, havada {stats.Airborne}");
+            Assert.Zero(stats.Airborne, "düz koridorda havalanmaz");
+
+            // Merdiven: en üst katın önündeki parçadan girip iki kat in.
+            Stairwell well = LabFloorBuilder.CreateStairwell(block, 0);
+            block.GetStairDoor(0, 0, out ulong pieceId, out int pieceEdge);
+            Assert.IsTrue(RootSite.TryGetCell(pieceId, out StructureCell piece));
+            float top = (float)block.FloorY(0) / 16f + Eye;
+            Teleport(Center(piece.Rooms[0], top));
+            yield return WaitUntilIdle();
+            yield return SetDoor(DoorAt(piece, pieceEdge), true);
+
+            var stair = new WalkStats();
+            float laneA = well.LanesNorth ? well.Width / 16f - 1f : 1f;
+            float laneB = well.LanesNorth ? well.Width / 16f - 3f : 3f;
+            float near = 1.25f, far = well.Length / 16f - 1.25f;
+            yield return WalkTo(Local(well, 0.6f, well.Width / 32f, top), Speed, stair); // kapının içi
+            yield return WalkTo(Local(well, near, laneA, top), Speed, stair);
+            for (int floorIndex = 0; floorIndex < 2; floorIndex++)
+            {
+                yield return WalkTo(Local(well, far, laneA, top), Speed, stair);
+                yield return WalkTo(Local(well, far, laneB, top), Speed, stair);
+                yield return WalkTo(Local(well, near, laneB, top), Speed, stair);
+                yield return WalkTo(Local(well, near, laneA, top), Speed, stair);
+            }
+
+            float expected = (float)block.FloorY(2) / 16f + 1f;
+            TestContext.WriteLine($"merdiven: {stair.Distance:F1} m, y {body.position.y:F2} (beklenen ≈ {expected:F2}), havada {stair.Airborne}");
+            Assert.That(body.position.y, Is.EqualTo(expected).Within(0.3f), "iki kat (7 m) indi");
+        }
+
+        private void Teleport(Vector3 position)
+        {
+            targetObject.transform.position = position;
+            body.position = position;
+            body.linearVelocity = Vector3.zero;
+        }
+
+        private static Vector3 Junction(LabFloor floor, int line, int column, float y) =>
+            Center(floor.AtLocal(LabBlock.JunctionLocal(line, column)).Rooms[0], y);
+
+        private static string Describe(PrismRoom room) =>
+            $"({room.CenterXMeters:F2}, {room.CenterZMeters:F2}) ±({room.HalfWidthMeters:F2}, {room.HalfDepth / 16.0:F2}) " +
+            $"kenarlar {room.GetEdge(0)} {room.GetEdge(1)} {room.GetEdge(2)} {room.GetEdge(3)}";
+
+        private static Vector3 Center(PrismRoom room, float y) => new Vector3((float)room.CenterXMeters, y, (float)room.CenterZMeters);
+
+        // Merdivenin yerel çerçevesi: a uzun eksen (giriş duvarından), b kısa eksen (güney duvarından).
+        private static Vector3 Local(Stairwell well, float a, float b, float y) => new Vector3(
+            (float)(well.OriginX + well.AxisX * a - well.AxisZ * b), y, (float)(well.OriginZ + well.AxisZ * a + well.AxisX * b));
+    }
+}

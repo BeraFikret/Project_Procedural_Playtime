@@ -36,5 +36,8 @@ namespace ProjectProceduralPlaytime.Core.Hashing
 
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
+
+        // M6b lab blokları (site başına; bölüm numarası SiteRandom.Draw ile karışır).
+        LabBlocks = 23,
     }
 }

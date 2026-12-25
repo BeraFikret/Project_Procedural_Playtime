@@ -36,6 +36,7 @@ namespace ProjectProceduralPlaytime.World
         private readonly List<CellPart> queue = new List<CellPart>();
         private readonly List<CellPart> unloadList = new List<CellPart>();
         private readonly List<CellPart> covered = new List<CellPart>();
+        private readonly List<StructureCell> farCells = new List<StructureCell>();
         private readonly List<StructureCell> noPrepared = new List<StructureCell>();
         private readonly Queue<ChunkView3D> releaseQueue = new Queue<ChunkView3D>();
 
@@ -87,7 +88,7 @@ namespace ProjectProceduralPlaytime.World
                     alive.Remove(view);
                     view.Destroy();
                 },
-                4096);
+                4096, retainsPeak: true); // Yakın havuz gibi: en çok kullanılana kadar tutar.
         }
 
         /// <summary>Son plana göre uzak halkanın bu hücreyi çizmek isteyip istemediği.</summary>
@@ -113,7 +114,15 @@ namespace ProjectProceduralPlaytime.World
         /// </summary>
         public void Plan(Chunk3Coord center, List<StructureCell> rendered, double now)
         {
-            planner.Plan(center, rendered, noPrepared, now, loaded, queue, unloadList);
+            // Lab iç hücreleri (oda, koridor, kavşak, merdiven) uzak halkada çizilmez: kapalı odalardır, siste
+            // siluet vermezler; yoğun lab bölgesinde uzak havuzu binlerce küçük parçayla doldururlardı.
+            farCells.Clear();
+            for (int i = 0; i < rendered.Count; i++)
+            {
+                if (!IsLabInterior(rendered[i].Kind)) farCells.Add(rendered[i]);
+            }
+
+            planner.Plan(center, farCells, noPrepared, now, loaded, queue, unloadList);
             nextIndex = 0;
             // Sıra korunarak yerinde süzülür (RemoveAt uzun kuyrukta yavaştır).
             int kept = 0;
@@ -135,6 +144,9 @@ namespace ProjectProceduralPlaytime.World
             for (int i = 0; i < covered.Count; i++) Unload(covered[i]);
             UpdateShown();
         }
+
+        private static bool IsLabInterior(CellKind kind) =>
+            kind == CellKind.Lab || kind == CellKind.LabCorridor || kind == CellKind.Junction || kind == CellKind.StairCore;
 
         /// <summary>Her görünümü kuralına göre açar ya da kapatır.</summary>
         public void UpdateShown()

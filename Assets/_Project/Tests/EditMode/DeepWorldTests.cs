@@ -137,6 +137,25 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                             if (cell.Bounds.TouchesRegion(box)) expected.Add(cell);
                         }
 
+                        // M6b: lab katları Cells'te değil; blok, kat, sonra merdiven sırasıyla eklenir.
+                        foreach (Core.Labs.LabBlock block in site.LabBlocks)
+                        {
+                            if (!block.Bounds.TouchesRegion(box)) continue;
+
+                            for (int f = 0; f < block.FloorCount; f++)
+                            {
+                                foreach (StructureCell cell in block.GetFloor(f).Cells)
+                                {
+                                    if (cell.Bounds.TouchesRegion(box)) expected.Add(cell);
+                                }
+                            }
+
+                            for (int k = 0; k < block.StairCount; k++)
+                            {
+                                if (block.GetStair(k).Bounds.TouchesRegion(box)) expected.Add(block.GetStair(k));
+                            }
+                        }
+
                         Assert.That(output, Is.EqualTo(expected), $"{site}: {box}");
                     }
                 }

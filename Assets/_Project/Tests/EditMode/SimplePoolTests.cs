@@ -39,6 +39,21 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
+        public void EnCokKullanimiTutan_Havuz_IkinciTurdaUretmez()
+        {
+            var pool = new SimplePool<object>(() => new object(), null, null, null, 1, retainsPeak: true);
+            var items = new List<object>();
+            for (int i = 0; i < 5; i++) items.Add(pool.Get());
+            foreach (object item in items) pool.Release(item);
+            Assert.AreEqual(5, pool.PeakActive);
+            AssertCounters(pool, created: 5, reused: 0, destroyed: 0, active: 0, inactive: 5);
+
+            items.Clear();
+            for (int i = 0; i < 5; i++) items.Add(pool.Get());
+            AssertCounters(pool, created: 5, reused: 5, destroyed: 0, active: 5, inactive: 0);
+        }
+
+        [Test]
         public void SifirKapasite_HepsiniYokEder()
         {
             SimplePool<object> pool = CreatePool(0);

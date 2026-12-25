@@ -5,6 +5,7 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.Core.Labs;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
@@ -57,25 +58,50 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             int seed = streamer.WorldSeed;
             WorldSettings settings = WorldSettings.Default;
 
+            // PPP_SCREENSHOTS=lab: yalnızca lab görüntüleri.
+            bool labOnly = Environment.GetEnvironmentVariable("PPP_SCREENSHOTS") == "lab";
+
             // Her dolgu tipi: en yakın şaftın en üst sahanlığından ortaya ve biraz aşağı.
-            foreach (InteriorLayout layout in new[] { InteriorLayout.Catwalks, InteriorLayout.StairMaze, InteriorLayout.CentralCore, InteriorLayout.Empty })
+            if (!labOnly)
             {
-                Site site = Nearest(seed, settings, s => SiteShafts.LayoutOf(seed, s.coord, s.shape) == layout);
-                yield return FromTopLanding(player, site, -25f, $"dolgu-{layout}");
+                foreach (InteriorLayout layout in new[] { InteriorLayout.Catwalks, InteriorLayout.StairMaze, InteriorLayout.CentralCore, InteriorLayout.Empty })
+                {
+                    Site site = Nearest(seed, settings, s => SiteShafts.LayoutOf(seed, s.coord, s.shape) == layout);
+                    yield return FromTopLanding(player, site, -25f, $"dolgu-{layout}");
+                }
+
+                // İnsan boyu şaft: en dar orta şaft.
+                Site narrow = Smallest(seed, settings);
+                yield return FromTopLanding(player, narrow, -30f, "insan-boyu-saft");
+
+                // 256 m'lik (dev) şaft: kenardan karşıya ve aşağı; ortasından yukarı ve aşağı.
+                Site giant = Nearest(seed, settings, s => s.shape.Size == ShaftSize.Giant);
+                yield return FromTopLanding(player, giant, 0f, "dev-saft-kenardan-karsiya");
+                yield return FromTopLanding(player, giant, -60f, "dev-saft-kenardan-asagi");
+                Vec3 top = giant.Shaft.GetLandingCenter(0);
+                var middle = new Vector3((float)giant.Shaft.Room.CenterXMeters, (float)top.Y - 300f, (float)giant.Shaft.Room.CenterZMeters);
+                yield return Capture(player, middle, Quaternion.Euler(-85f, 0f, 0f), "dev-saft-ortadan-yukari");
+                yield return Capture(player, middle, Quaternion.Euler(85f, 0f, 0f), "dev-saft-ortadan-asagi");
             }
 
-            // İnsan boyu şaft: en dar orta şaft.
-            Site narrow = Smallest(seed, settings);
-            yield return FromTopLanding(player, narrow, -30f, "insan-boyu-saft");
+            // M6b lab katları: kök sitede sığ, orta ve derin birer kat; köşe kavşağından koridor boyunca.
+            Site root = streamer.Source.GetSite(seed, SiteCoord.Root);
+            var shownTiers = new System.Collections.Generic.HashSet<int>();
+            foreach (LabBlock block in root.LabBlocks)
+            {
+                for (int f = 0; f < block.FloorCount; f++)
+                {
+                    LabFloor floor = block.GetFloor(f);
+                    int tier = LabDepartmentCatalog.TierOf(floor.Department);
+                    if (!shownTiers.Add(tier)) continue;
 
-            // 256 m'lik (dev) şaft: kenardan karşıya ve aşağı; ortasından yukarı ve aşağı.
-            Site giant = Nearest(seed, settings, s => s.shape.Size == ShaftSize.Giant);
-            yield return FromTopLanding(player, giant, 0f, "dev-saft-kenardan-karsiya");
-            yield return FromTopLanding(player, giant, -60f, "dev-saft-kenardan-asagi");
-            Vec3 top = giant.Shaft.GetLandingCenter(0);
-            var middle = new Vector3((float)giant.Shaft.Room.CenterXMeters, (float)top.Y - 300f, (float)giant.Shaft.Room.CenterZMeters);
-            yield return Capture(player, middle, Quaternion.Euler(-85f, 0f, 0f), "dev-saft-ortadan-yukari");
-            yield return Capture(player, middle, Quaternion.Euler(85f, 0f, 0f), "dev-saft-ortadan-asagi");
+                    PrismRoom junction = floor.AtLocal(LabBlock.JunctionLocal(0, 0)).Rooms[0];
+                    var eye = new Vector3((float)junction.CenterXMeters, (float)junction.FloorYMeters + 1.7f, (float)junction.CenterZMeters);
+                    string name = $"lab-{(tier == 0 ? "sig" : tier == 1 ? "orta" : "derin")}-{floor.Department}-{block.Skeleton}";
+                    yield return Capture(player, eye, Quaternion.LookRotation(Vector3.right), name + "-X-koridoru");
+                    yield return Capture(player, eye, Quaternion.LookRotation(Vector3.forward), name + "-Z-koridoru");
+                }
+            }
 
             UnityEngine.Object.Destroy(shot.gameObject);
             TestContext.WriteLine($"Görüntüler: {folder}");

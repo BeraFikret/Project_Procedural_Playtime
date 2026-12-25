@@ -57,7 +57,7 @@ namespace ProjectProceduralPlaytime.World
                     byCollider.Remove(view.LeafCollider);
                     view.Destroy();
                 },
-                MaxPooled);
+                MaxPooled, retainsPeak: true); // Kapı yoğun bölgede (lab katları) havuz en çok kullanılana kadar tutar.
         }
 
         public bool TryGet(Collider collider, out DoorView view) => byCollider.TryGetValue(collider, out view);

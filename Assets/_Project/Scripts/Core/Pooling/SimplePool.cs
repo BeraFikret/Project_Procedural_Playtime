@@ -20,8 +20,17 @@ namespace ProjectProceduralPlaytime.Core.Pooling
         // Kullanımdaki nesneler; çift Release'i ve havuza ait olmayan nesneyi yakalar.
         private readonly HashSet<T> active = new HashSet<T>(new ReferenceComparer());
 
-        /// <summary>Boşta tutulacak en fazla nesne sayısı.</summary>
+        /// <summary>Boşta tutulacak en fazla nesne sayısı (RetainsPeak ise en az bu kadar).</summary>
         public int MaxRetained { get; }
+
+        /// <summary>
+        /// Açıksa sınır, aynı anda kullanılan en çok nesne sayısına kadar büyür: bir kez gereken kadar nesne
+        /// tekrar gerektiğinde yeniden üretilmez.
+        /// </summary>
+        public bool RetainsPeak { get; }
+
+        /// <summary>Aynı anda kullanılan en çok nesne sayısı.</summary>
+        public int PeakActive { get; private set; }
 
         /// <summary>Bugüne kadar üretilen nesne sayısı.</summary>
         public long Created { get; private set; }
@@ -39,8 +48,10 @@ namespace ProjectProceduralPlaytime.Core.Pooling
         public int ActiveCount => active.Count;
 
         /// <param name="create">Yeni nesne üretir (zorunlu); diğer geri çağrılar null olabilir.</param>
+        /// <param name="retainsPeak">Sınır, aynı anda kullanılan en çok nesne sayısına kadar büyüsün mü?</param>
         public SimplePool(
-            Func<T> create, Action<T> onGet, Action<T> onRelease, Action<T> onDestroy, int maxRetained)
+            Func<T> create, Action<T> onGet, Action<T> onRelease, Action<T> onDestroy, int maxRetained,
+            bool retainsPeak = false)
         {
             if (maxRetained < 0)
             {
@@ -52,6 +63,7 @@ namespace ProjectProceduralPlaytime.Core.Pooling
             this.onRelease = onRelease;
             this.onDestroy = onDestroy;
             MaxRetained = maxRetained;
+            RetainsPeak = retainsPeak;
         }
 
         /// <summary>Boşta nesne varsa onu, yoksa yeni bir tane verir.</summary>
@@ -70,6 +82,7 @@ namespace ProjectProceduralPlaytime.Core.Pooling
             }
 
             active.Add(item);
+            if (active.Count > PeakActive) PeakActive = active.Count;
             onGet?.Invoke(item);
             return item;
         }
@@ -86,7 +99,8 @@ namespace ProjectProceduralPlaytime.Core.Pooling
 
             onRelease?.Invoke(item);
 
-            if (inactive.Count < MaxRetained)
+            int limit = RetainsPeak && PeakActive > MaxRetained ? PeakActive : MaxRetained;
+            if (inactive.Count < limit)
             {
                 inactive.Push(item);
             }
