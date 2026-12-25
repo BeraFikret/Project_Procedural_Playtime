@@ -9,8 +9,6 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     public class WorldAtmosphere : MonoBehaviour
     {
-        private const float FogEndRatio = 0.75f;
-        private const float FogStartRatio = 0.3f;
 
         // Nötr gri görünüm: yön farkını yalnızca üç tonlu ortam ışığı verir.
         private static readonly Color FogColor = Gray(0.5f);
@@ -54,12 +52,12 @@ namespace ProjectProceduralPlaytime.World
                 return;
             }
 
-            float fogEnd = FogEndRatio * streamer.LoadRadius * streamer.ChunkWorldSize;
+            float fogEnd = streamer.FogEndMeters;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = FogColor;
             RenderSettings.fogEndDistance = fogEnd;
-            RenderSettings.fogStartDistance = fogEnd * FogStartRatio;
+            RenderSettings.fogStartDistance = streamer.FogStartMeters;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = AmbientSky;
@@ -81,6 +79,9 @@ namespace ProjectProceduralPlaytime.World
             {
                 cameraToSet.clearFlags = CameraClearFlags.SolidColor;
                 cameraToSet.backgroundColor = FogColor;
+
+                // Sisin bittiği yerden önce kesilmesin.
+                cameraToSet.farClipPlane = Mathf.Max(cameraToSet.farClipPlane, fogEnd * 1.25f);
             }
         }
 

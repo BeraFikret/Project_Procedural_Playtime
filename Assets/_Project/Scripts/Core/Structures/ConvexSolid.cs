@@ -71,6 +71,45 @@ namespace ProjectProceduralPlaytime.Core.Structures
             return new ConvexSolid(list.ToArray(), new Aabb(bottom.Min, bottom.Max + up), isWalkable, role, isDetail);
         }
 
+        /// <summary>
+        /// Düz tabanlı kama: taban dörtgeni (başlangıç kesiti startOuter-startInner, bitiş kesiti endOuter-endInner,
+        /// hepsi aynı y'de, kesitler paralel), üst yüz başlangıçta startHeight, bitişte endHeight yukarıda (metre).
+        /// Yüksekliklerden biri 0 olabilir; o uçta yüz yoktur, yan yüzler üçgendir.
+        /// </summary>
+        public static ConvexSolid CreateWedge(
+            Vec3 startOuter, Vec3 startInner, Vec3 endOuter, Vec3 endInner, double startHeight, double endHeight,
+            bool isWalkable, SolidRole role = SolidRole.Both, bool isDetail = false)
+        {
+            if (startHeight < 0.0 || endHeight < 0.0 || !(Math.Max(startHeight, endHeight) > 0.0))
+            {
+                throw new ArgumentOutOfRangeException(nameof(startHeight), "Yükseklikler negatif olamaz, biri pozitif olmalı.");
+            }
+
+            var hs = new Vec3(0.0, startHeight, 0.0);
+            var he = new Vec3(0.0, endHeight, 0.0);
+            Vec3 inside = (startOuter + startInner + endOuter + endInner) * 0.25 + (hs + he) * 0.25;
+            var list = new List<ConvexFace>(6);
+            list.Add(new ConvexFace(startOuter + hs, startInner + hs, endInner + he, endOuter + he, inside));
+            list.Add(new ConvexFace(startOuter, startInner, endInner, endOuter, inside));
+            AddSide(list, startOuter, endOuter, startHeight, endHeight, hs, he, inside);
+            AddSide(list, startInner, endInner, startHeight, endHeight, hs, he, inside);
+            if (startHeight > 0.0) list.Add(new ConvexFace(startOuter, startInner, startInner + hs, startOuter + hs, inside));
+            if (endHeight > 0.0) list.Add(new ConvexFace(endOuter, endInner, endInner + he, endOuter + he, inside));
+
+            Aabb bottom = Aabb.Union(Around(startOuter, startInner), Around(endOuter, endInner));
+            var top = new Vec3(0.0, Math.Max(startHeight, endHeight), 0.0);
+            return new ConvexSolid(list.ToArray(), new Aabb(bottom.Min, bottom.Max + top), isWalkable, role, isDetail);
+        }
+
+        // Kamanın yan yüzü: yamuk, bir uçta yükseklik 0 ise üçgen.
+        private static void AddSide(
+            List<ConvexFace> list, Vec3 start, Vec3 end, double startHeight, double endHeight, Vec3 hs, Vec3 he, Vec3 inside)
+        {
+            if (startHeight <= 0.0) list.Add(new ConvexFace(start, end, end + he, inside));
+            else if (endHeight <= 0.0) list.Add(new ConvexFace(start, end, start + hs, inside));
+            else list.Add(new ConvexFace(start, end, end + he, start + hs, inside));
+        }
+
         private static Aabb Around(Vec3 a, Vec3 b) => Aabb.Union(new Aabb(a, a), new Aabb(b, b));
 
         private static void AddCap(List<ConvexFace> list, Vec3 a, Vec3 b, Vec3 c, Vec3 d, Vec3 inside, bool isTop)

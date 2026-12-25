@@ -1,3 +1,7 @@
+using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.Core.Sites;
 using UnityEngine;
 
 namespace ProjectProceduralPlaytime.World
@@ -8,7 +12,8 @@ namespace ProjectProceduralPlaytime.World
     /// <para>
     /// Açıkken çarpışma, yerçekimi ve düşme güvenliği kapalıdır; hareket bileşeni (CharacterMovement) geçici
     /// olarak devre dışıdır, bakış (PlayerLook) açık kalır. B, portal süzgecini açar/kapar (açılışta kapalıdır:
-    /// yükleme kutusundaki bütün hücreler görünür). Kapanınca hız sıfırlanır, hepsi eski haline döner.
+    /// yükleme kutusundaki bütün hücreler görünür). N, sıradaki dolgu tipinin (köprüler → merdiven labirenti →
+    /// merkez kule → boş) en yakın şaftının tepesine ışınlar. Kapanınca hız sıfırlanır, hepsi eski haline döner.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -16,6 +21,9 @@ namespace ProjectProceduralPlaytime.World
     {
         public const float MinBaseSpeed = 5f;
         public const float MaxBaseSpeed = 300f;
+
+        /// <summary>N'nin aradığı en uzak site halkası.</summary>
+        public const int LayoutSearchRadius = 12;
 
         [Tooltip("Bakış yönü (oyuncunun kamerası).")]
         [SerializeField] private Transform view;
@@ -55,6 +63,61 @@ namespace ProjectProceduralPlaytime.World
             this.view = view;
             this.movement = movement;
             this.structureStreamer = structureStreamer;
+        }
+
+        /// <summary>
+        /// Sıradaki dolgu tipinin en yakın şaftına (en üst sahanlığa) ışınlar; yalnızca noclip açıkken. Arama
+        /// yalnızca şekil ve dolgu hash'ine bakar (site üretmez); yalnızca hedef site üretilir.
+        /// </summary>
+        public bool JumpToNextLayout(out Site reached)
+        {
+            reached = null;
+            if (!IsActive || structureStreamer == null || structureStreamer.TargetSite == null) return false;
+
+            int seed = structureStreamer.WorldSeed;
+            WorldSettings settings = WorldSettings.Default;
+            Site current = structureStreamer.TargetSite;
+            InteriorLayout wanted = NextLayout(current.Interior.Layout);
+            for (int ring = 1; ring <= LayoutSearchRadius; ring++)
+            {
+                for (int dz = -ring; dz <= ring; dz++)
+                {
+                    for (int dx = -ring; dx <= ring; dx++)
+                    {
+                        if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dz)) != ring) continue;
+
+                        var coord = new SiteCoord(current.Coord.X + dx, current.Coord.Z + dz);
+                        ShaftShape shape = SiteShafts.ShapeOf(seed, settings, coord);
+                        if (SiteShafts.LayoutOf(seed, coord, shape) != wanted) continue;
+
+                        reached = structureStreamer.Source.GetSite(seed, coord);
+                        Vec3 top = reached.Shaft.GetLandingCenter(0);
+                        MoveTo(new Vector3((float)top.X, (float)top.Y + 1.1f, (float)top.Z));
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static InteriorLayout NextLayout(InteriorLayout layout)
+        {
+            switch (layout)
+            {
+                case InteriorLayout.Catwalks: return InteriorLayout.StairMaze;
+                case InteriorLayout.StairMaze: return InteriorLayout.CentralCore;
+                case InteriorLayout.CentralCore: return InteriorLayout.Empty;
+                default: return InteriorLayout.Catwalks;
+            }
+        }
+
+        // Kinematik gövdeye hız yazılmaz; akış yeni chunk'ı kendisi fark eder.
+        private void MoveTo(Vector3 position)
+        {
+            transform.position = position;
+            if (body != null) body.position = position;
+            velocity = Vector3.zero;
         }
 
         /// <summary>Temel hızı verir; 5-300 m/sn aralığına kırpılır.</summary>
@@ -116,6 +179,8 @@ namespace ProjectProceduralPlaytime.World
             {
                 structureStreamer.ShowAllCells = !structureStreamer.ShowAllCells;
             }
+
+            if (Input.GetKeyDown(KeyCode.N)) JumpToNextLayout(out _);
 
             float wheel = Input.mouseScrollDelta.y;
             if (wheel != 0f) SetBaseSpeed(baseSpeed * Mathf.Pow(wheelFactor, wheel));

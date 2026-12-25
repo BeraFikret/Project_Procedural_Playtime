@@ -16,6 +16,12 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Chunk'ın yatay kenarının uzunluğu (metre).</summary>
         public abstract float ChunkWorldSize { get; }
 
+        /// <summary>Sisin tamamen kapattığı uzaklık (metre); varsayılanı yükleme yarıçapının dörtte üçü.</summary>
+        public virtual float FogEndMeters => 0.75f * LoadRadius * ChunkWorldSize;
+
+        /// <summary>Sisin başladığı uzaklık (metre).</summary>
+        public virtual float FogStartMeters => FogEndMeters * 0.3f;
+
         /// <summary>Objeyi taşır; Rigidbody'si varsa hızını da sıfırlar.</summary>
         protected static void Move(Transform moved, Vector3 position)
         {

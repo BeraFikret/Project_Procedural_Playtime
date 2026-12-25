@@ -81,8 +81,9 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             return result.ToArray();
         }
 
-        // Plakanın altı tek kutu; merdivenin altı basamak başına bir sütun, tepesi basamak kutusunun altında
-        // (eğik çarpışma yüzeyinin altında kalır, yürürken değilmez).
+        // Plakanın altı tek kutu. Merdivenin altı: basamak başına yalnızca çizilen bir sütun (tepesi basamak
+        // kutusunun altında) ve çarpışma için tek dışbükey kama (tabandan eğik plakanın altına; "Ground"). Oyuncu
+        // sütunların basamaklı tepesine hiç değmez, merdivenin altına yandan giremez.
         private static void AddPlinth(in Frame frame, in InteriorPiece piece, List<ConvexSolid> result)
         {
             if (piece.Rise == 0)
@@ -108,8 +109,21 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                 double height = piece.SurfaceLow + stepHeight * i - under - piece.Base;
                 if (height <= 1e-6) continue;
 
-                result.Add(frame.StairBox(piece, t0, t1, 0.0, 1.0, piece.Base, piece.Base, height, false, SolidRole.Both, false));
+                result.Add(frame.StairBox(piece, t0, t1, 0.0, 1.0, piece.Base, piece.Base, height, false, SolidRole.Visual, false));
             }
+
+            // Kama: üstü eğik çarpışma plakasının altı. Alçak uç tabana değiyorsa kama orada biter (yükseklik 0).
+            double startTop = piece.YStart - InteriorPlanner.SlabThickness - piece.Base;
+            double endTop = piece.YEnd - InteriorPlanner.SlabThickness - piece.Base;
+            if (Math.Max(startTop, endTop) <= 1e-6) return;
+
+            double tStart = 0.0;
+            double tEnd = 1.0;
+            if (startTop < 0.0) tStart = -startTop / (endTop - startTop);
+            if (endTop < 0.0) tEnd = startTop / (startTop - endTop);
+            double h0 = Math.Max(0.0, startTop + (endTop - startTop) * tStart);
+            double h1 = Math.Max(0.0, startTop + (endTop - startTop) * tEnd);
+            result.Add(frame.StairWedge(piece, tStart, tEnd, piece.Base, h0, h1));
         }
 
         private static void AddDeckRails(
@@ -244,6 +258,17 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                 Point(piece, t1, s1, out double dx, out double dz);
                 return ConvexSolid.CreateSlab(At(ax, az, y0), At(bx, bz, y0), At(cx, cz, y1), At(dx, dz, y1),
                     height / StructureUnits.PerMeter, isWalkable, true, true, role, isDetail);
+            }
+
+            // Merdivenin [t0, t1] parçasının altında, base yüksekliğinde tabanlı, yalnızca çarpışan kama.
+            public ConvexSolid StairWedge(in InteriorPiece piece, double t0, double t1, double bottom, double h0, double h1)
+            {
+                Point(piece, t0, 0.0, out double ax, out double az);
+                Point(piece, t0, 1.0, out double bx, out double bz);
+                Point(piece, t1, 0.0, out double cx, out double cz);
+                Point(piece, t1, 1.0, out double dx, out double dz);
+                return ConvexSolid.CreateWedge(At(ax, az, bottom), At(bx, bz, bottom), At(cx, cz, bottom), At(dx, dz, bottom),
+                    h0 / StructureUnits.PerMeter, h1 / StructureUnits.PerMeter, true, SolidRole.Collision, false);
             }
 
             private static void Point(in InteriorPiece piece, double t, double s, out double x, out double z)
