@@ -21,5 +21,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         /// <summary>Lab koridorlarının kesiştiği kavşak.</summary>
         Junction = 7,
+        /// <summary>Trunk'ın ara parçasından yan kapıyla açılan kavşak holü (M6b aşama D).</summary>
+        TrunkHall = 8,
     }
 }

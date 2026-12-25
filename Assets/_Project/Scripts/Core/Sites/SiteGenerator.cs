@@ -60,6 +60,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         // Dikdörtgen koridorun uçları: batı (geldiği yer) ve doğu (gittiği yer).
         private const int West = 3;
+        private const int South = 0;
+        private const int North = 2;
+
+        // Kavşak holü merkezinin trunk ekseninden uzaklığı (ayırma için, büyük yuvarlanmış): koridor + iki duvar + hol.
+        private const int HallAcrossOffset = CorridorHalfWidth + 2 * ChamberShapes.WallUnits + SiteTrunks.HallHalfAcross;
         private const int East = 1;
 
         private const int FloorSlab = 8;   // 0.5 m
@@ -116,8 +121,12 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
                 SiteTree.Canonical(coord, direction, out SiteCoord owner, out bool eastWest);
                 int y = SiteTrunks.TrunkY(worldSeed, settings, owner, eastWest);
+                SiteTrunks.GetJoints(worldSeed, settings, owner, eastWest, out int firstJoint, out int lastJoint);
+                int segments = SiteTrunks.SegmentCount(firstJoint, lastJoint);
+                bool owned = owner == coord;
                 links.Add(new SiteLink(direction, SiteTree.IsTreeEdge(worldSeed, coord, direction), y,
-                    SiteTrunks.TrunkId(worldSeed, owner, eastWest), owner == coord));
+                    SiteTrunks.TrunkId(worldSeed, owner, eastWest), owned,
+                    SiteTrunks.SegmentId(worldSeed, owner, eastWest, owned ? 0 : segments - 1)));
                 portals.Add(new RampPortal(shape.DoorEdge(2 * d), y));
 
                 int angle = SiteMath.AngleOf(direction);
@@ -125,6 +134,21 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 reserved.Add(ReservedShape.Box(
                     IntTrig.Scale(middle, IntTrig.Cos(angle)), IntTrig.Scale(middle, IntTrig.Sin(angle)), middle,
                     CorridorReserveAcross, angle, y - FloorSlab, y + CorridorHeight + CeilingSlab));
+
+                // Kavşak holleri (seed, kenar)'dan: iki uçtaki site de aynılarını ayırır, kollar ve bloklar giremez.
+                for (int k = firstJoint; k < lastJoint; k++)
+                {
+                    if (!SiteTrunks.HasHall(worldSeed, owner, eastWest, k, out int side)) continue;
+
+                    long along = (long)k * SiteTrunks.JointSpacing + SiteTrunks.JointSpacing / 2;
+                    if (!owned) along = 2 * half - along;
+                    long across = (owned ? side : -side) * (long)HallAcrossOffset;
+                    int cos = IntTrig.Cos(angle), sin = IntTrig.Sin(angle);
+                    reserved.Add(ReservedShape.Box(
+                        IntTrig.Scale(along, cos) - IntTrig.Scale(across, sin), IntTrig.Scale(along, sin) + IntTrig.Scale(across, cos),
+                        SiteTrunks.HallHalfAlong + ChamberShapes.WallUnits, SiteTrunks.HallHalfAcross + ChamberShapes.WallUnits,
+                        angle, y - FloorSlab, y + CorridorHeight + CeilingSlab));
+                }
             }
 
             int spawnPortal = -1;
@@ -182,7 +206,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             {
                 SiteLink link = links[i];
                 int end = link.IsOwned ? West : East;
-                shaftLinks.Add(new PortalLink(link.TrunkId, end, shape.Id, shaft.PortalSlots[i], DefaultState(link.TrunkId, end)));
+                shaftLinks.Add(new PortalLink(link.EndCellId, end, shape.Id, shaft.PortalSlots[i], DefaultState(link.EndCellId, end)));
             }
 
             if (coord.IsRoot) shaftLinks.Add(TestComplex.RootShaftLink);
@@ -221,9 +245,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             {
                 if (!links[i].IsOwned) continue;
 
-                StructureCell trunk = CreateTrunk(worldSeed, settings, coord, shape, centerX, centerZ, links[i], shaft.PortalSlots[i]);
-                trunks.Add(trunk);
-                cells.Add(trunk);
+                AddTrunkCells(worldSeed, settings, coord, shape, centerX, centerZ, links[i], shaft.PortalSlots[i], trunks, cells);
             }
 
             for (int i = 0; i < chambers.Count; i++) AddChamberCells(chambers[i], chamberLinks[i], cells);
@@ -581,9 +603,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
             return true;
         }
 
-        private static StructureCell CreateTrunk(
+        // Trunk parçaları (Open birleşimli ayrı hücreler; görünürlük parça parça) ve kavşak holleri.
+        private static void AddTrunkCells(
             int worldSeed, WorldSettings settings, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ,
-            in SiteLink link, int slot)
+            in SiteLink link, int slot, List<StructureCell> trunks, List<StructureCell> cells)
         {
             SiteDirection direction = link.Direction;
             SiteCoord other = coord.Step(direction);
@@ -596,23 +619,80 @@ namespace ProjectProceduralPlaytime.Core.Sites
             footprint.Compute(otherShape.BareRoom(SiteMath.CenterX(settings, other), SiteMath.CenterZ(settings, other)));
             Vec3 b = footprint.OuterMiddle(otherEdge);
 
-            // a ve b dış yüzlerdir; iç yarı uzunluk trunk'ın kendi duvarı kadar kısadır.
-            double halfLength = (direction == SiteDirection.East ? b.X - a.X : b.Z - a.Z) * 0.5 - PrismRoom.WallThicknessMeters;
-            PrismRoom trunk = PrismRoom.CreateRectangle(
-                    link.TrunkId, 0, 0, CorridorHalfWidth, CorridorHalfWidth, SiteMath.AngleOf(direction), link.Y,
-                    CorridorHeight)
-                .WithExactHalfWidth(halfLength)
-                .WithEdge(West, EdgeState.Door)
-                .WithEdge(East, EdgeState.Door)
-                .MovedToExact((a.X + b.X) * 0.5, (a.Z + b.Z) * 0.5);
+            // Parça sınırları eksen boyunca: a (şaft yüzü), sahibin merkezinden k × 64 m'deki birleşimler, b.
+            bool east = direction == SiteDirection.East;
+            SiteTrunks.GetJoints(worldSeed, settings, coord, east, out int firstJoint, out int lastJoint);
+            int count = SiteTrunks.SegmentCount(firstJoint, lastJoint);
+            double axisCenter = east ? centerX : centerZ;
+            var bounds = new double[count + 1];
+            bounds[0] = east ? a.X : a.Z;
+            bounds[count] = east ? b.X : b.Z;
+            for (int j = 1; j < count; j++)
+            {
+                bounds[j] = axisCenter + StructureUnits.ToMeters((firstJoint + j - 1) * SiteTrunks.JointSpacing);
+            }
+
+            var ids = new ulong[count];
+            for (int j = 0; j < count; j++) ids[j] = SiteTrunks.SegmentId(worldSeed, coord, east, j);
 
             int otherSlot = SlotOnShaft(worldSeed, settings, other, otherEdge, link.Y);
-            PortalLink[] trunkLinks =
+            var trunkLinks = new List<PortalLink>
             {
-                new PortalLink(link.TrunkId, West, shape.Id, slot, DefaultState(link.TrunkId, West)),
-                new PortalLink(link.TrunkId, East, otherShape.Id, otherSlot, DefaultState(link.TrunkId, East)),
+                new PortalLink(ids[0], West, shape.Id, slot, DefaultState(ids[0], West)),
+                new PortalLink(ids[count - 1], East, otherShape.Id, otherSlot, DefaultState(ids[count - 1], East)),
             };
-            return new StructureCell(link.TrunkId, CellKind.Trunk, trunk, null, trunkLinks);
+            for (int j = 0; j + 1 < count; j++) trunkLinks.Add(new PortalLink(ids[j], East, ids[j + 1], West, DefaultState(ids[j], East)));
+
+            // a ve b dış yüzlerdir; her parçanın iç yarı uzunluğu kendi duvarı kadar kısadır.
+            double line = east ? (a.Z + b.Z) * 0.5 : (a.X + b.X) * 0.5;
+            int angle = SiteMath.AngleOf(direction);
+            var segments = new PrismRoom[count];
+            var hallRooms = new List<PrismRoom>();
+            var hallJoints = new List<int>();
+            for (int j = 0; j < count; j++)
+            {
+                double middle = (bounds[j] + bounds[j + 1]) * 0.5;
+                PrismRoom segment = PrismRoom.CreateRectangle(ids[j], 0, 0, CorridorHalfWidth, CorridorHalfWidth, angle, link.Y,
+                        CorridorHeight)
+                    .WithExactHalfWidth((bounds[j + 1] - bounds[j]) * 0.5 - PrismRoom.WallThicknessMeters)
+                    .WithEdge(West, j == 0 ? EdgeState.Door : EdgeState.Open)
+                    .WithEdge(East, j == count - 1 ? EdgeState.Door : EdgeState.Open)
+                    .MovedToExact(east ? middle : line, east ? line : middle);
+
+                // Ara parça (iki ucu da birleşim): kavşak holü yan kapıyla.
+                int joint = firstJoint + j - 1;
+                if (j > 0 && j < count - 1 && SiteTrunks.HasHall(worldSeed, coord, east, joint, out int side))
+                {
+                    int sideEdge = side > 0 ? North : South;
+                    segment = segment.WithEdge(sideEdge, EdgeState.Door);
+                    footprint.Compute(segment);
+                    Vec3 door = footprint.OuterMiddle(sideEdge);
+                    Vec3 normal = footprint.Normals[sideEdge];
+                    double offset = PrismRoom.WallThicknessMeters + StructureUnits.ToMeters(SiteTrunks.HallHalfAcross);
+                    ulong hallId = SiteTrunks.HallId(worldSeed, coord, east, joint);
+                    hallRooms.Add(PrismRoom.CreateRectangle(hallId, 0, 0, SiteTrunks.HallHalfAlong, SiteTrunks.HallHalfAcross,
+                            angle, link.Y, CorridorHeight)
+                        .WithEdge(side > 0 ? South : North, EdgeState.Door)
+                        .MovedToExact(door.X + normal.X * offset, door.Z + normal.Z * offset));
+                    hallJoints.Add(j);
+                    trunkLinks.Add(new PortalLink(ids[j], sideEdge, hallId, side > 0 ? South : North, DefaultState(ids[j], sideEdge)));
+                }
+
+                segments[j] = segment;
+            }
+
+            PortalLink[] linkArray = trunkLinks.ToArray();
+            for (int j = 0; j < count; j++)
+            {
+                var cell = new StructureCell(ids[j], CellKind.Trunk, segments[j], null, linkArray);
+                trunks.Add(cell);
+                cells.Add(cell);
+            }
+
+            for (int i = 0; i < hallRooms.Count; i++)
+            {
+                cells.Add(new StructureCell(hallRooms[i].Id, CellKind.TrunkHall, hallRooms[i], null, linkArray));
+            }
         }
 
         private static void AddChamberCells(ChamberChain chain, PortalLink toShaft, List<StructureCell> cells)

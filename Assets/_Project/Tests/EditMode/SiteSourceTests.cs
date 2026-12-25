@@ -179,27 +179,51 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void LongestTrunk_ClipsIntoChunksWithoutLosingArea()
         {
+            // Trunk parçalıdır (64 m'lik birleşimler): en uzun trunk'ın bütün parçaları birlikte kırpılır.
             var source = new SiteStructureSource();
-            StructureCell longest = null;
+            List<StructureCell> longestRun = null;
+            double longestLength = 0.0;
             foreach (SiteCoord coord in SiteTestKit.Square(3))
             {
-                foreach (StructureCell trunk in source.GetSite(SiteTestKit.Seed, coord).Trunks)
+                Site site = source.GetSite(SiteTestKit.Seed, coord);
+                foreach (SiteLink link in site.Links)
                 {
-                    if (longest == null || trunk.Rooms[0].HalfWidthMeters > longest.Rooms[0].HalfWidthMeters) longest = trunk;
+                    if (!link.IsOwned) continue;
+
+                    bool east = link.Direction == SiteDirection.East;
+                    SiteTrunks.GetJoints(SiteTestKit.Seed, Settings, coord, east, out int first, out int last);
+                    var run = new List<StructureCell>();
+                    double length = 0.0;
+                    for (int j = 0; j < SiteTrunks.SegmentCount(first, last); j++)
+                    {
+                        Assert.That(site.TryGetCell(SiteTrunks.SegmentId(SiteTestKit.Seed, coord, east, j), out StructureCell segment));
+                        run.Add(segment);
+                        length += 2 * segment.Rooms[0].HalfWidthMeters;
+                    }
+
+                    if (length <= longestLength) continue;
+
+                    longestLength = length;
+                    longestRun = run;
                 }
             }
 
-            double whole = RoomMath.BuildCell(longest).Area;
-            double pieces = 0.0;
-            int filled = 0;
-            foreach (Chunk3Coord coord in RoomMath.ChunksAround(longest.Bounds))
+            double whole = 0.0, pieces = 0.0;
+            var filledChunks = new HashSet<Chunk3Coord>();
+            foreach (StructureCell segment in longestRun)
             {
-                TriangleSoup part = RoomMath.BuildCell(longest, Chunk3Math.BoundsOf(Settings, coord));
-                pieces += part.Area;
-                if (part.Triangles.Count > 0) filled++;
+                whole += RoomMath.BuildCell(segment).Area;
+                foreach (Chunk3Coord coord in RoomMath.ChunksAround(segment.Bounds))
+                {
+                    TriangleSoup part = RoomMath.BuildCell(segment, Chunk3Math.BoundsOf(Settings, coord));
+                    pieces += part.Area;
+                    if (part.Triangles.Count > 0) filledChunks.Add(coord);
+                }
             }
 
-            TestContext.WriteLine($"En uzun trunk {2 * longest.Rooms[0].HalfWidthMeters:F1} m: {filled} dolu parça, alan {whole:F1} m²");
+            int filled = filledChunks.Count;
+
+            TestContext.WriteLine($"En uzun trunk {longestLength:F1} m, {longestRun.Count} parça: {filled} dolu chunk, alan {whole:F1} m²");
             Assert.That(pieces, Is.EqualTo(whole).Within(1e-6 * whole));
             Assert.That(filled, Is.InRange(6, 20), "uzun koridor chunk'lara bölünür, bir hücre kalır");
         }

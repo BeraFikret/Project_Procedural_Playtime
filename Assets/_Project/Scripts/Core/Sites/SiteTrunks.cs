@@ -1,7 +1,8 @@
-using System;
+﻿using System;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Hashing;
+using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Sites
 {
@@ -25,9 +26,27 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Kökün batı trunk'ı spawn kompleksinin altından geçer (y ≤ -14 m).</summary>
         public const int RootWestMinSteps = 4;
 
+        /// <summary>Parça birleşimleri sahip sitenin merkezinden bu aralıklarla (64 m) dizilir.</summary>
+        public const int JointSpacing = 64 * StructureUnitsPerMeter;
+
+        /// <summary>Uç parça (şaft yüzünden ilk birleşime) en az bu kadar (16 m) uzundur.</summary>
+        public const int MinEndLength = 16 * StructureUnitsPerMeter;
+
+        /// <summary>Kavşak holü: 8 m (eksen boyunca) × 6 m, trunk yüksekliğinde; ara parçanın ortasında yan kapı.</summary>
+        public const int HallHalfAlong = 64;
+        public const int HallHalfAcross = 48;
+
+        /// <summary>Ara parça başına hol olasılığı (yüzde).</summary>
+        public const int HallPercent = 30;
+
+        private const int StructureUnitsPerMeter = 16;
         private const int ClassCount = 8;
         private const int DrawSteps = 1; // 1, 2, 3
         private const int DrawId = 4;
+        private const int DrawSegmentId = 100; // + parça
+        private const int DrawHall = 200;      // + birleşim
+        private const int DrawHallSide = 300;  // + birleşim
+        private const int DrawHallId = 400;    // + birleşim
 
         /// <summary>Kenarın yükseklik sınıfı (k mod 8).</summary>
         public static int ClassOf(SiteCoord owner, bool eastWest) => eastWest
@@ -64,6 +83,48 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Trunk hücresinin kimliği.</summary>
         public static ulong TrunkId(int worldSeed, SiteCoord owner, bool eastWest) =>
             SiteRandom.Draw(HashOf(worldSeed, owner, eastWest), DrawId) | (1UL << 63);
+
+        /// <summary>
+        /// Parça birleşimleri: sahibin merkezinden k × 64 m (k = firstJoint..lastJoint). İki şaftın tamsayı
+        /// dış yarıçapına göre seçilir (trigonometri yok); birleşim yoksa first &gt; last ve trunk tek parçadır.
+        /// </summary>
+        public static void GetJoints(
+            int worldSeed, WorldSettings settings, SiteCoord owner, bool eastWest, out int firstJoint, out int lastJoint)
+        {
+            SiteCoord other = owner.Step(eastWest ? SiteDirection.East : SiteDirection.North);
+            int size = (int)(2 * SiteMath.HalfSizeUnits(settings));
+            int reachA = OuterReach(SiteShafts.ShapeOf(worldSeed, settings, owner)) + MinEndLength;
+            int reachB = size - OuterReach(SiteShafts.ShapeOf(worldSeed, settings, other)) - MinEndLength;
+            firstJoint = CeilDiv(reachA, JointSpacing);
+            lastJoint = WorldMath.FloorDiv(reachB, JointSpacing);
+        }
+
+        /// <summary>Parça sayısı: birleşim sayısı + 1.</summary>
+        public static int SegmentCount(int firstJoint, int lastJoint) => Math.Max(0, lastJoint - firstJoint + 1) + 1;
+
+        /// <summary>Parça kimliği; ilk parça (sahibin şaftındaki) trunk kimliğini taşır.</summary>
+        public static ulong SegmentId(int worldSeed, SiteCoord owner, bool eastWest, int segment) => segment == 0
+            ? TrunkId(worldSeed, owner, eastWest)
+            : SiteRandom.Draw(HashOf(worldSeed, owner, eastWest), DrawSegmentId + segment) | (1UL << 63);
+
+        /// <summary>
+        /// k ile k + 1 birleşimleri arasındaki parçanın kavşak holü var mı; side +1: trunk'ın sol yanı (yerel +z,
+        /// kenar 2), -1: sağ yanı (kenar 0). Yalnızca iki ucu da birleşim olan parçalarda sorulur.
+        /// </summary>
+        public static bool HasHall(int worldSeed, SiteCoord owner, bool eastWest, int joint, out int side)
+        {
+            ulong hash = HashOf(worldSeed, owner, eastWest);
+            side = SiteRandom.Pick(hash, DrawHallSide + joint, 2) == 0 ? -1 : 1;
+            return SiteRandom.Pick(hash, DrawHall + joint, 100) < HallPercent;
+        }
+
+        /// <summary>Kavşak holünün kimliği.</summary>
+        public static ulong HallId(int worldSeed, SiteCoord owner, bool eastWest, int joint) =>
+            SiteRandom.Draw(HashOf(worldSeed, owner, eastWest), DrawHallId + joint) | (1UL << 63);
+
+        // Şaftın merkezden en uzak dış noktası (duvar dahil), tamsayı ve büyük yuvarlanmış.
+        private static int OuterReach(in ShaftShape shape) =>
+            (shape.Form == ShaftForm.Polygon ? shape.Radius : Math.Max(shape.HalfWidth, shape.HalfDepth)) + ShaftShape.WallUnits;
 
         private static ulong HashOf(int worldSeed, SiteCoord owner, bool eastWest) =>
             WorldHash.Hash(worldSeed, owner.X, owner.Z, eastWest ? HashChannel.TrunkEast : HashChannel.TrunkNorth);

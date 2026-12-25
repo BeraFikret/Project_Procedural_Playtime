@@ -273,6 +273,7 @@ namespace ProjectProceduralPlaytime.World
                 case CellKind.Corridor: return "koridor";
                 case CellKind.Shaft: return "şaft";
                 case CellKind.Trunk: return "trunk";
+                case CellKind.TrunkHall: return "kavşak holü";
                 case CellKind.Lab: return "lab odası";
                 case CellKind.LabCorridor: return "lab koridoru";
                 case CellKind.StairCore: return "merdiven çekirdeği";

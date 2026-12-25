@@ -16,8 +16,12 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Trunk hücresi bu sitenin mi (doğu ve kuzey trunk'ları sahibin kendisidir)?</summary>
         public bool IsOwned { get; }
 
-        public SiteLink(SiteDirection direction, bool isTree, int y, ulong trunkId, bool isOwned)
+        /// <summary>Trunk'ın bu sitenin şaftına bağlanan parçası (sahipte ilk parça = TrunkId, komşuda son parça).</summary>
+        public ulong EndCellId { get; }
+
+        public SiteLink(SiteDirection direction, bool isTree, int y, ulong trunkId, bool isOwned, ulong endCellId = 0)
         {
+            EndCellId = endCellId == 0 ? trunkId : endCellId;
             Direction = direction;
             IsTree = isTree;
             Y = y;

@@ -32,6 +32,20 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             neighbor = streamer.Source.GetSite(Seed, SiteCoord.Root.Step(link.Direction));
         }
 
+        // Kökün doğu trunk'ının parçaları, batıdan doğuya.
+        private List<StructureCell> TrunkSegments()
+        {
+            SiteTrunks.GetJoints(Seed, Settings, SiteCoord.Root, true, out int first, out int last);
+            var segments = new List<StructureCell>();
+            for (int j = 0; j < SiteTrunks.SegmentCount(first, last); j++)
+            {
+                Assert.IsTrue(RootSite.TryGetCell(SiteTrunks.SegmentId(Seed, SiteCoord.Root, true, j), out StructureCell segment));
+                segments.Add(segment);
+            }
+
+            return segments;
+        }
+
         private static Vector3 OuterMiddle(StructureCell cell, int edge) => ToVector(cell.GetFootprint(0).OuterMiddle(edge));
 
         [UnityTest]
@@ -55,7 +69,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return SetDoor(DoorAtSlot(root.ShaftCell, slot), true);
 
             // Trunk boyunca hızlı koş; parçalar önünden kurulur, hiç boşluğa basılmaz.
-            Vector3 west = OuterMiddle(trunk, TrunkWest), east = OuterMiddle(trunk, TrunkEast);
+            List<StructureCell> segments = TrunkSegments();
+            StructureCell lastSegment = segments[segments.Count - 1];
+            Vector3 west = OuterMiddle(trunk, TrunkWest), east = OuterMiddle(lastSegment, TrunkEast);
             var corridor = new WalkStats();
             yield return WalkTo(west + Vector3.right * 2f, 7.5f, corridor);
             Assert.AreEqual(trunk.Id, streamer.TargetCell.Id);
@@ -68,9 +84,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             yield return WalkTo(east - Vector3.right * 2f, 7.5f, corridor);
-            Assert.AreEqual(trunk.Id, streamer.TargetCell.Id);
+            Assert.AreEqual(lastSegment.Id, streamer.TargetCell.Id);
             Assert.AreEqual(link.Y / 16f + 1f, body.position.y, 0.05f, "trunk düz");
-            yield return SetDoor(DoorAt(trunk, TrunkEast), true);
+            yield return SetDoor(DoorAt(lastSegment, TrunkEast), true);
 
             // Komşu şaftın aynı yükseklikteki platformuna gir, bir kat in ve geri çık.
             int neighborEdge = neighbor.Shape.DoorEdge(4);
@@ -93,7 +109,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             TestContext.WriteLine(
-                $"Kök rampa {ramp.Distance:F0} m, trunk {corridor.Distance:F0} m ({2 * trunk.Rooms[0].HalfWidthMeters:F1} m iç uzunluk, " +
+                $"Kök rampa {ramp.Distance:F0} m, trunk {corridor.Distance:F0} m ({segments.Count} parça, {east.x - west.x:F1} m, " +
                 $"y {link.Y / 16f:F1}), komşu {neighbor} rampa {spiral.Distance:F0} m; trunk'ta en çok {maxObjects} GameObject, " +
                 $"{maxParts} dolu parça; havada {ramp.Airborne + spiral.Airborne} adım");
             Assert.AreEqual(0, spiral.Airborne, "5 m/sn'de rampadan sıçramamalı");
@@ -202,8 +218,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             CreateStreamer(false, 0f);
             RootTrunk(out SiteLink link, out StructureCell trunk, out _);
-            Vector3 west = OuterMiddle(trunk, TrunkWest), east = OuterMiddle(trunk, TrunkEast);
-            var cells = new[] { trunk };
+            List<StructureCell> segments = TrunkSegments();
+            Vector3 west = OuterMiddle(trunk, TrunkWest), east = OuterMiddle(segments[segments.Count - 1], TrunkEast);
+            StructureCell[] cells = segments.ToArray();
             long created = 0;
             int firstMaxObjects = 0, maxObjects = 0, maxTrunkParts = 0, maxMeshes = 0, maxColliders = 0;
             for (int pass = 0; pass < 4; pass++)
@@ -230,7 +247,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             TestContext.WriteLine(
-                $"Trunk {2 * trunk.Rooms[0].HalfWidthMeters:F1} m (y {link.Y / 16f:F1}): en çok {maxObjects} GameObject, " +
+                $"Trunk {east.x - west.x:F1} m, {segments.Count} parça (y {link.Y / 16f:F1}): en çok {maxObjects} GameObject, " +
                 $"{maxTrunkParts} trunk parçası, {maxMeshes} mesh, {maxColliders} collider; yaratılan parça {streamer.ViewsCreated}, " +
                 $"yeniden kullanılan {streamer.ViewsReused}");
             Assert.AreEqual(created, streamer.ViewsCreated, "Isınan havuz yeni görünüm yaratmamalı.");

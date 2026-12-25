@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
@@ -20,13 +21,53 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             var source = new SiteStructureSource();
             double shortest = double.MaxValue, longest = 0.0;
-            int trunks = 0;
+            int trunks = 0, segments = 0, halls = 0, middles = 0;
             foreach (SiteCoord coord in SiteTestKit.Square(Range))
             {
                 Site site = source.GetSite(seed, coord);
-                foreach (StructureCell trunk in site.Trunks)
+                var seen = new HashSet<ulong>();
+                foreach (SiteLink link in site.Links)
                 {
+                    if (!link.IsOwned) continue;
+
                     trunks++;
+                    bool eastLink = link.Direction == SiteDirection.East;
+                    SiteTrunks.GetJoints(seed, Settings, coord, eastLink, out int firstJoint, out int lastJoint);
+                    int count = SiteTrunks.SegmentCount(firstJoint, lastJoint);
+                    Assert.That(count, Is.GreaterThanOrEqualTo(2), "640 m'lik sitede her trunk parçalı");
+                    double total = 0.0;
+                    for (int j = 0; j < count; j++)
+                    {
+                        Assert.That(site.TryGetCell(SiteTrunks.SegmentId(seed, coord, eastLink, j), out StructureCell segment), $"{coord} parça {j}");
+                        Assert.That(seen.Add(segment.Id), "parça kimlikleri tek");
+                        segments++;
+                        if (j > 0 && j < count - 1) middles++;
+                        total += AssertSegment(source, seed, coord, site, link, segment, j, count, ref halls);
+                    }
+
+                    Assert.That(site.Trunks.Count(t => seen.Contains(t.Id)), Is.EqualTo(seen.Count));
+                    shortest = Math.Min(shortest, total);
+                    longest = Math.Max(longest, total);
+                }
+            }
+
+            TestContext.WriteLine($"seed {seed}: {trunks} trunk, {segments} parça, {halls} kavşak holü ({middles} ara parça), " +
+                $"iç uzunluk {shortest:F1}-{longest:F1} m");
+            Assert.That(trunks, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)));
+            Assert.That(shortest, Is.GreaterThan(380.0));
+            // En küçük şaft 32 m (orta Ø32): iki şaftın arası en çok site boyu - 2 × 16 m.
+            Assert.That(longest, Is.LessThan(WorldSettings.Default.SiteCellSizeMeters - 32.0));
+            Assert.That(halls, Is.InRange(middles * SiteTrunks.HallPercent / 200, middles * SiteTrunks.HallPercent * 2 / 100), "hol oranı");
+        }
+
+        // Bir trunk parçası: eksen, ölçü, yükseklik, uçları (şaft ya da komşu parça) ve yan kapıdaki hol. İç uzunluk döner
+        // (parça birleşimlerindeki iki duvar dahil).
+        private static double AssertSegment(
+            SiteStructureSource source, int seed, SiteCoord coord, Site site, SiteLink link, StructureCell trunk, int j, int count,
+            ref int halls)
+        {
+            {
+                {
                     PrismRoom room = trunk.Rooms[0];
                     Assert.That(trunk.Kind, Is.EqualTo(CellKind.Trunk));
                     Assert.That(room.YawDegrees == 0 || room.YawDegrees == 90, "doğu ya da kuzey ekseninde");
@@ -48,27 +89,39 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         Assert.That(room.FloorY, Is.InRange(end.Shape.MinPortalY, end.Shape.MaxPortalY), "iki şaftın derinliği içinde");
                     }
 
-                    Assert.That(trunk.Portals.Count, Is.EqualTo(2));
-                    for (int p = 0; p < 2; p++)
+                    Assert.That(room.FloorY, Is.EqualTo(link.Y));
+                    Assert.That(trunk.Portals.Count, Is.InRange(2, 3));
+                    for (int p = 0; p < trunk.Portals.Count; p++)
                     {
                         CellPortal portal = trunk.Portals[p];
-                        CellPortal partner = SiteTestKit.Partner(source, seed, trunk, p, out StructureCell shaft);
-                        Assert.That(shaft.Kind, Is.EqualTo(CellKind.Shaft));
-                        Assert.That(shaft, Is.SameAs(portal.Edge == 3 ? site.ShaftCell : otherSite.ShaftCell), "batı ucu sahibin şaftı");
-                        SiteTestKit.AssertAligned(trunk, portal, shaft, partner);
+                        CellPortal partner = SiteTestKit.Partner(source, seed, trunk, p, out StructureCell linked);
+                        SiteTestKit.AssertAligned(trunk, portal, linked, partner);
+                        if (portal.Edge == 3 || portal.Edge == 1)
+                        {
+                            bool end = portal.Edge == 3 ? j == 0 : j == count - 1;
+                            Assert.That(portal.Kind, Is.EqualTo(end ? EdgeState.Door : EdgeState.Open));
+                            if (end) Assert.That(linked, Is.SameAs(portal.Edge == 3 ? site.ShaftCell : otherSite.ShaftCell), "batı ucu sahibin şaftı");
+                            else Assert.That(linked.Kind, Is.EqualTo(CellKind.Trunk));
+                            continue;
+                        }
+
+                        // Yan kapı: yalnızca ara parçada, tek kapılı kavşak holüne.
+                        halls++;
+                        Assert.That(j > 0 && j < count - 1, "hol yalnızca ara parçada");
+                        Assert.That(portal.Kind, Is.EqualTo(EdgeState.Door));
+                        Assert.That(linked.Kind, Is.EqualTo(CellKind.TrunkHall));
+                        Assert.That(linked.Portals.Count, Is.EqualTo(1));
+                        Assert.That(site.TryGetCell(linked.Id, out _), "hol trunk'ın sahibinde");
+                        Assert.That(linked.Rooms[0].FloorY, Is.EqualTo(room.FloorY));
                     }
 
-                    double length = 2.0 * room.HalfWidthMeters;
-                    shortest = Math.Min(shortest, length);
-                    longest = Math.Max(longest, length);
+                    // Ara parçalar tam 64 m (dış yüzden dış yüze); uçlar en az 16 m.
+                    double outer = 2.0 * (room.HalfWidthMeters + PrismRoom.WallThicknessMeters);
+                    if (j > 0 && j < count - 1) Assert.That(outer, Is.EqualTo(64.0).Within(1e-6));
+                    else Assert.That(outer, Is.GreaterThanOrEqualTo(16.0));
+                    return 2.0 * room.HalfWidthMeters + (j > 0 ? 2.0 * PrismRoom.WallThicknessMeters : 0.0);
                 }
             }
-
-            TestContext.WriteLine($"seed {seed}: {trunks} trunk, iç uzunluk {shortest:F1}-{longest:F1} m");
-            Assert.That(trunks, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)));
-            Assert.That(shortest, Is.GreaterThan(380.0));
-            // En küçük şaft 32 m (orta Ø32): iki şaftın arası en çok site boyu - 2 × 16 m.
-            Assert.That(longest, Is.LessThan(WorldSettings.Default.SiteCellSizeMeters - 32.0));
         }
 
         [Test]
@@ -160,10 +213,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
                 foreach (StructureCell a in site.Cells)
                 {
-                    if (a.Kind != CellKind.Room && a.Kind != CellKind.Corridor) continue;
+                    if (a.Kind != CellKind.Room && a.Kind != CellKind.Corridor && a.Kind != CellKind.TrunkHall) continue;
                     if (coord.IsRoot && IsFixed(a)) continue;
 
-                    foreach (Vec3 corner in SiteTestKit.OuterPolygon(a))
+                    // Kavşak holü trunk'ın sahibindedir ama komşu sitenin yarısında olabilir.
+                    foreach (Vec3 corner in a.Kind == CellKind.TrunkHall ? new Vec3[0] : SiteTestKit.OuterPolygon(a))
                     {
                         Assert.That(Math.Abs(corner.X - cx), Is.LessThanOrEqualTo(half - 1.9), $"{a}: site hücresinin içinde");
                         Assert.That(Math.Abs(corner.Z - cz), Is.LessThanOrEqualTo(half - 1.9));
@@ -236,9 +290,10 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         Assert.That(cell.Bounds.Min.Y, Is.GreaterThanOrEqualTo(-Settings.MaxWorldDepthMeters - 0.5));
                         deepest = Math.Min(deepest, cell.Bounds.Min.Y);
 
-                        // Yalnızca trunk komşu siteye (doğu ya da kuzey) taşar.
-                        double maxX = cx + half + (cell.Kind == CellKind.Trunk && cell.Rooms[0].YawDegrees == 0 ? 2 * half : 0.0);
-                        double maxZ = cz + half + (cell.Kind == CellKind.Trunk && cell.Rooms[0].YawDegrees == 90 ? 2 * half : 0.0);
+                        // Yalnızca trunk ve kavşak holleri komşu siteye (doğu ya da kuzey) taşar.
+                        bool trunkLike = cell.Kind == CellKind.Trunk || cell.Kind == CellKind.TrunkHall;
+                        double maxX = cx + half + (trunkLike && cell.Rooms[0].YawDegrees == 0 ? 2 * half : 0.0);
+                        double maxZ = cz + half + (trunkLike && cell.Rooms[0].YawDegrees == 90 ? 2 * half : 0.0);
                         Assert.That(cell.Bounds.Min.X, Is.GreaterThanOrEqualTo(cx - half));
                         Assert.That(cell.Bounds.Min.Z, Is.GreaterThanOrEqualTo(cz - half));
                         Assert.That(cell.Bounds.Max.X, Is.LessThanOrEqualTo(maxX));
