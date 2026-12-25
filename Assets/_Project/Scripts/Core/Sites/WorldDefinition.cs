@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using ProjectProceduralPlaytime.Core.Sites.Layers;
 
 namespace ProjectProceduralPlaytime.Core.Sites
@@ -11,6 +12,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
     public sealed class WorldDefinition
     {
         private readonly ISiteLayer[] layers;
+        private readonly ReadOnlyCollection<ISiteLayer> view;
 
         /// <summary>Bugünkü dünya: şaft, trunk'lar, spawn kompleksi, oda kolları, lab blokları.</summary>
         public static WorldDefinition Default { get; } = new WorldDefinition(new ISiteLayer[]
@@ -18,7 +20,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             new ShaftLayer(), new TrunkLayer(), new SpawnLayer(), new ChamberLayer(), new LabLayer(),
         });
 
-        public IReadOnlyList<ISiteLayer> Layers => layers;
+        public IReadOnlyList<ISiteLayer> Layers => view;
 
         public WorldDefinition(IEnumerable<ISiteLayer> layers)
         {
@@ -26,15 +28,21 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
             var list = new List<ISiteLayer>(layers);
             var ids = new HashSet<string>();
+            var channels = new HashSet<int>();
             foreach (ISiteLayer layer in list)
             {
                 if (layer == null) throw new ArgumentException("Katman listesinde boş eleman var.", nameof(layers));
                 if (!ids.Add(layer.Id)) throw new ArgumentException($"Katman kimliği tekrar ediyor: {layer.Id}", nameof(layers));
+                if (!channels.Add(layer.Channel))
+                {
+                    throw new ArgumentException($"{layer.Id}: hash kanalı ({layer.Channel}) başka bir katmanla aynı.", nameof(layers));
+                }
             }
 
             // Kararlı sıra (List.Sort kararlı değil): Order, sonra Id.
             list.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Id, b.Id));
             this.layers = list.ToArray();
+            view = Array.AsReadOnly(this.layers);
         }
 
         /// <summary>Bu tanım ve ek katmanlar.</summary>

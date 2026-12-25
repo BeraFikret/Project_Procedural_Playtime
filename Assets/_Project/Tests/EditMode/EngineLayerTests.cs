@@ -87,6 +87,37 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(labCells, Is.GreaterThan(0));
         }
 
+        // Şafttan önce sıralanan ve yer ayıran katman: kollar ve lab girişleri yine şafta bağlanabilmeli.
+        private sealed class EarlyReserveLayer : SiteLayer
+        {
+            public override string Id => "aaa-early";
+
+            public override int Order => -2000;
+
+            protected override void Plan(SiteContext context)
+            {
+                // Sitenin köşesinde, hiçbir şeye değmeyen küçük bir kutu.
+                long corner = context.Half - 64;
+                context.Reserved.Add(ReservedShape.Box(corner, corner, 16, 16, 0, 0, 16));
+            }
+        }
+
+        [Test]
+        public void ALayerBeforeTheShaft_DoesNotChangeTheSite()
+        {
+            var plain = new SiteStructureSource();
+            var early = new SiteStructureSource(definition: WorldDefinition.Default.With(new EarlyReserveLayer()));
+            foreach (SiteCoord coord in SiteTestKit.Square(1))
+            {
+                Site a = plain.GetSite(SiteTestKit.Seed, coord), b = early.GetSite(SiteTestKit.Seed, coord);
+                Assert.That(b.Cells.Count, Is.EqualTo(a.Cells.Count));
+                for (int i = 0; i < a.Cells.Count; i++) AssertSameCell(a.Cells[i], b.Cells[i]);
+            }
+
+            Assert.That(() => SiteGenerator.Generate(SiteTestKit.Seed, Settings, SiteCoord.Root, WorldDefinition.Default.Without("shaft")),
+                Throws.InvalidOperationException);
+        }
+
         [Test]
         public void LayerChannels_KeepTheOldNumbers_AndDeriveNewOnesFromTheId()
         {

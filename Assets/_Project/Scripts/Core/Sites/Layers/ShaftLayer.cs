@@ -12,14 +12,17 @@ namespace ProjectProceduralPlaytime.Core.Sites.Layers
     {
         public override string Id => "shaft";
 
-        public override int Order => 0;
+        /// <summary>En önce: Reserved[0] şafttır, Connect'te şaft kurulur, Build'de ilk hücredir.</summary>
+        public override int Order => -1000;
 
         public override int Channel => (int)Hashing.HashChannel.ShaftInterior;
 
         protected override void Plan(SiteContext context)
         {
             ShaftShape shape = context.Shape;
-            context.Reserved.Add(shape.Reservation(shape.FloorY - FloorSlab, shape.TopY + CeilingSlab));
+            // Başa: kollar ve lab girişleri yalnızca Reserved[0]'a (şafta) değebilir; daha önce çalışan bir katman
+            // yer ayırmış olsa da öyle kalır.
+            context.Reserved.Insert(0, shape.Reservation(shape.FloorY - FloorSlab, shape.TopY + CeilingSlab));
         }
 
         protected override void Connect(SiteContext context)

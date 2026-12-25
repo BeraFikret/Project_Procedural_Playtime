@@ -15,6 +15,8 @@ namespace ProjectProceduralPlaytime.Core.Sites
     public sealed class SiteContext
     {
         private List<RampSegment> rampPlan;
+        private Shaft shaft;
+        private StructureCell shaftCell;
 
         public int WorldSeed { get; }
         public WorldSettings Settings { get; }
@@ -42,7 +44,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Şaftın kapıları (eklenme sırası şaftın kapı numaralarının sırasıdır).</summary>
         public List<RampPortal> Portals { get; } = new List<RampPortal>();
 
-        /// <summary>Ayrılmış tamsayı şekiller (site merkezine göre); ilki şaftın kendisidir.</summary>
+        /// <summary>Ayrılmış tamsayı şekiller (site merkezine göre); ilki her zaman şaftın kendisidir.</summary>
         public List<ReservedShape> Reserved { get; } = new List<ReservedShape>();
 
         /// <summary>
@@ -55,6 +57,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
             {
                 if (rampPlan != null) return rampPlan;
 
+                if (Portals.Count == 0)
+                {
+                    throw new InvalidOperationException($"{Coord}: rampa planı için şaftta henüz kapı yok (trunk katmanından sonra sorulmalı).");
+                }
+
                 rampPlan = new List<RampSegment>();
                 if (!RampPlanner.TryPlan(SiteRules.SpecFor(Shape, Portals), Portals, rampPlan, out string error))
                 {
@@ -66,7 +73,14 @@ namespace ProjectProceduralPlaytime.Core.Sites
         }
 
         /// <summary>Connect aşamasından itibaren: kurulmuş şaft (kapı numaraları PortalSlots'ta, Portals sırasıyla).</summary>
-        public Shaft Shaft { get; set; }
+        public Shaft Shaft
+        {
+            get => shaft ?? throw new InvalidOperationException($"{Coord}: şaft henüz kurulmadı; ShaftLayer'ın Connect aşamasından sonra okunur.");
+            set => shaft = value;
+        }
+
+        /// <summary>Şaft kuruldu mu (Shaft okunabilir mi)?</summary>
+        public bool HasShaft => shaft != null;
 
         public ShaftInterior Interior { get; set; }
 
@@ -74,7 +88,14 @@ namespace ProjectProceduralPlaytime.Core.Sites
         public List<PortalLink> ShaftLinks { get; } = new List<PortalLink>();
 
         /// <summary>Build aşamasından itibaren: şaftın hücresi.</summary>
-        public StructureCell ShaftCell { get; set; }
+        public StructureCell ShaftCell
+        {
+            get => shaftCell ?? throw new InvalidOperationException($"{Coord}: şaft hücresi henüz yok; ShaftLayer'ın Build aşamasından sonra okunur.");
+            set => shaftCell = value;
+        }
+
+        /// <summary>Şaft hücresi kuruldu mu?</summary>
+        public bool HasShaftCell => shaftCell != null;
 
         /// <summary>Sitenin bütün hücreleri, sorgu sırasıyla.</summary>
         public List<StructureCell> Cells { get; } = new List<StructureCell>();

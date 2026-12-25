@@ -536,5 +536,10 @@ Amaç: üretici veriyle beslenen, katman ve modül tabanlı bir motor. Yeni içe
 - **Kabul:**
   - Refactor'dan önce 3 seed'de [-3, 3]² sitenin tam çıktısının (hücreler, odalar, portallar, katılar, rampa, iç dolgu bantları, bütün lab katları ve mobilya) 64 bitlik özeti kaydedildi (`EngineGoldenTests`). Refactor'dan sonra birebir aynı.
   - Test derlemesindeki `BeaconLayer`, Core'a dokunmadan her siteye bir hücre ekliyor. Eklemek ya da `labs` katmanını çıkarmak diğer katmanların hücrelerini değiştirmiyor (`EngineLayerTests`).
+- **Sıra güvencesi:** `ShaftLayer` Order -1000'dir ve yerini `Reserved`'ın başına koyar, yani `Reserved[0]` her zaman şafttır. `Shaft` ya da `ShaftCell` erken okunursa, ya da `RampPlan` kapı yokken sorulursa, Türkçe açıklamalı hata çıkar. Kanallar ve Id'ler tek olmalıdır (`WorldDefinition` denetler).
+- **Bilinen sınır (tasarım):**
+  - `SiteContext`'te belirli katmanlara ait tipli alanlar var (`Chambers`, `Stairwells`, `Trunks`, `LabEntrances`, `LabStats`, `TrunkPortalStart`, `SpawnPortal`), çünkü `Site` bunları tanılama ve testler için taşır. Yeni bir katman yalnızca `Cells`, `Portals`, `Reserved` ve `ShaftLinks`'e yazar.
+  - `TrunkLayer` ve `ShaftLayer` rastgele sayılarını kendi eski fonksiyonlarından alır (`SiteTrunks`, `SiteShafts`, `ShaftInterior`); bildirdikleri kanal, numaranın ayrılması içindir.
+  - Şafta kapı ekleyen her yeni katman rampayı ve iç dolguyu değiştirir. Oda kollarından (30) önce yer ayıran her katman kolların ve blokların yerini değiştirir. Dünyanın değişmesi beklenen bir sonuçtur, gizli bir yan etki değildir.
 - **Bilinen sınır:** trunk kapılarının şaft kapı sırasındaki yeri `TrunkPortalStart`'ta tutulur. Order'ı 10'dan küçük ve kapı ekleyen yeni bir katman, eski dünyanın rampa planını değiştirir; bu, dünyanın değişmesi demektir.
 
