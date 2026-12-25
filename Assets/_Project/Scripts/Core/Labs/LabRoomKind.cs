@@ -1,6 +1,6 @@
 namespace ProjectProceduralPlaytime.Core.Labs
 {
-    /// <summary>Lab odasının tipi (yalnızca ad; mobilya aşama B). Değerler değişmez.</summary>
+    /// <summary>Lab odasının tipi (mobilyası FurnitureCatalog şablonundan). Değerler değişmez.</summary>
     public enum LabRoomKind
     {
         Dormitory = 0,

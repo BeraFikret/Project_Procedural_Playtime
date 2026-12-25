@@ -284,6 +284,25 @@ namespace ProjectProceduralPlaytime.Core.Structures
             return new PrismRoom(room, room.lowEdges, room.highEdges, updated);
         }
 
+        /// <summary>
+        /// Eşiği zeminden yukarıda olan pencere (ör. iki katlı odada üst kattaki galeriye bakan). Pencere alt
+        /// kenarı zemin + sill + pencere eşiğidir.
+        /// </summary>
+        public PrismRoom WithRaisedWindow(int edge, int sill)
+        {
+            ThrowIfNotEdge(edge);
+            if (sill < 0 || StructureUnits.ToMeters(sill) + WindowSillMeters + WindowHeightMeters >= HeightMeters)
+            {
+                throw new ArgumentOutOfRangeException(nameof(sill), sill, "Pencere duvarın içinde kalmalı.");
+            }
+
+            PrismRoom room = WithEdge(edge, EdgeState.Window);
+            var updated = new int[SideCount];
+            if (sills != null) Array.Copy(sills, updated, SideCount);
+            updated[edge] = sill;
+            return new PrismRoom(room, room.lowEdges, room.highEdges, updated);
+        }
+
         /// <summary>Aynı oda, başka bir merkezde.</summary>
         public PrismRoom MovedTo(int centerX, int centerZ) =>
             new PrismRoom(this, centerX, centerZ, 0, 0);
@@ -314,7 +333,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public void GetOpeningHeights(int edge, out double sill, out double lintel)
         {
             bool isWindow = GetEdge(edge) == EdgeState.Window;
-            sill = FloorYMeters + (isWindow ? WindowSillMeters : sills != null ? StructureUnits.ToMeters(sills[edge]) : 0.0);
+            double raised = sills != null ? StructureUnits.ToMeters(sills[edge]) : 0.0;
+            sill = FloorYMeters + raised + (isWindow ? WindowSillMeters : 0.0);
             lintel = sill + (isWindow ? WindowHeightMeters : DoorHeightMeters);
         }
 

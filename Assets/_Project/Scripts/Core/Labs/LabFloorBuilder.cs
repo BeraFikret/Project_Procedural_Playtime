@@ -36,7 +36,8 @@ namespace ProjectProceduralPlaytime.Core.Labs
             bool stairColumn = false;
             for (int k = 0; k < block.StairCount; k++) stairColumn |= block.StairColumn(k) == column;
 
-            ulong hash = SiteRandom.Draw(block.Hash, DrawSlots + floor * 8 + column);
+            // Çiftin alt katı üst katın yuvalarını kullanır: galeri ile iki katlı oda aynı genişlikte.
+            ulong hash = SiteRandom.Draw(block.Hash, DrawSlots + block.SlotFloor(floor) * 8 + column);
             int index = 0;
             while (remaining > 0)
             {
@@ -62,6 +63,10 @@ namespace ProjectProceduralPlaytime.Core.Labs
             var rooms = new PrismRoom[LabBlock.PerFloor];
             var cellKinds = new CellKind[LabBlock.PerFloor];
             var present = new bool[LabBlock.PerFloor];
+            var solids = new List<ConvexSolid>[LabBlock.PerFloor];
+            var furniture = new List<FurnitureSlot>();
+            bool upperOfPair = block.IsTallPair(floor);
+            bool lowerOfPair = block.IsTallLower(floor);
             int columns = block.Columns;
             var slotStarts = new List<int>[columns];
             var slotEnds = new List<int>[columns];
@@ -146,15 +151,42 @@ namespace ProjectProceduralPlaytime.Core.Labs
                         if (IsStairSlot(block, row, c, s)) continue;
 
                         int local = LabBlock.RoomLocal(row, c, s);
-                        PrismRoom room = block.CreateRoom(block.CellId(floor, local), slotStarts[c][s], slotEnds[c][s], z0, z1, floorY)
+                        int pieceLocal = LabBlock.PieceLocal(line, c, s);
+                        if (upperOfPair && block.IsTallRoom(floor + 1, row, c, s))
+                        {
+                            // Alttaki iki katlı odanın üst yarısı: oda yok, koridorun o kapısı duvar.
+                            rooms[pieceLocal] = rooms[pieceLocal].WithEdge(pieceEdge, EdgeState.Solid);
+                            continue;
+                        }
+
+                        bool tall = lowerOfPair && block.IsTallRoom(floor, row, c, s);
+                        int partner = block.PartnerRow(row);
+                        bool gallery = upperOfPair && partner >= 0 && block.HasGallery(floor + 1, partner, c, s);
+                        int back = LabBlock.BackEdge(row);
+                        PrismRoom room = block.CreateRoom(block.CellId(floor, local), slotStarts[c][s], slotEnds[c][s], z0, z1, floorY,
+                                tall ? LabBlock.TallRoomHeight : LabBlock.RoomHeight)
                             .WithEdge(doorEdge, EdgeState.Door);
+                        if (tall && block.HasGallery(floor, row, c, s))
+                        {
+                            // Arka duvarda üst kattaki galeriye bakan pencere.
+                            room = room.WithRaisedWindow(back, LabBlock.FloorPitch);
+                            Add(links, local, GalleryLink(block, floor - 1, row, c, s));
+                        }
+                        else if (gallery)
+                        {
+                            room = room.WithEdge(back, EdgeState.Window);
+                            Add(links, local, GalleryLink(block, floor, partner, c, s));
+                        }
+
                         Put(rooms, cellKinds, present, local, room, CellKind.Lab);
-                        Link(block, floor, links, LabBlock.PieceLocal(line, c, s), pieceEdge, local, doorEdge);
+                        Link(block, floor, links, pieceLocal, pieceEdge, local, doorEdge);
 
                         ulong h = SiteRandom.Draw(block.Hash, DrawKind + floor * 4096 + local);
                         LabRoomKind kind = kindList[SiteRandom.Pick(h, kindList.Length)];
                         int area = (slotEnds[c][s] - slotStarts[c][s]) * (z1 - z0);
-                        kinds[local] = area >= LabDepartmentCatalog.MinArea(kind) ? kind : kindList[0];
+                        kinds[local] = tall ? LabDepartmentCatalog.TallRoomOf(department)
+                            : gallery ? LabRoomKind.MonitoringRoom
+                            : area >= LabDepartmentCatalog.MinArea(kind) ? kind : kindList[0];
                     }
 
                     // Süit: aynı sıradaki iki komşu oda ortak yan kenardan kapıyla.
@@ -181,15 +213,27 @@ namespace ProjectProceduralPlaytime.Core.Labs
                 Add(links, (int)(pieceId & 0x1FFUL), StairLink(block, k, floor));
             }
 
+            // Mobilya: süit kapıları belli olduktan sonra (yan duvar dolu mu?).
+            var pieces = new List<ConvexSolid>();
+            for (int local = LabBlock.RoomLocal(0, 0, 0); local < LabBlock.PerFloor; local++)
+            {
+                if (!present[local] || cellKinds[local] != CellKind.Lab) continue;
+
+                pieces.Clear();
+                LabFurniturePlanner.Plan(block.CellId(floor, local), rooms[local], kinds[local], furniture, pieces);
+                if (pieces.Count > 0) solids[local] = new List<ConvexSolid>(pieces);
+            }
+
             for (int local = 0; local < LabBlock.PerFloor; local++)
             {
                 if (!present[local]) continue;
 
                 PortalLink[] cellLinks = links[local] == null ? null : links[local].ToArray();
-                byLocal[local] = new StructureCell(block.CellId(floor, local), cellKinds[local], rooms[local], null, cellLinks);
+                ConvexSolid[] cellSolids = solids[local] == null ? null : solids[local].ToArray();
+                byLocal[local] = new StructureCell(block.CellId(floor, local), cellKinds[local], rooms[local], cellSolids, cellLinks);
             }
 
-            return new LabFloor(floor, department, byLocal, kinds);
+            return new LabFloor(floor, department, byLocal, kinds, furniture.ToArray());
         }
 
         /// <summary>Merdiven çekirdeği hücresi: her katta bir kapı (sahanlık 2 × kat).</summary>
@@ -230,6 +274,17 @@ namespace ProjectProceduralPlaytime.Core.Labs
             int x0 = block.XStart(2 * column + 1);
             return block.CreateRoom(block.StairId(stair), x0, x0 + LabBlock.StairSlotMeters,
                 block.ZStart(1 + 2 * line), block.ZStart(1 + 2 * line) + block.ZSize(1 + 2 * line), block.TopFloorY);
+        }
+
+        // Galeri (üst kat, adanın öbür yarısı) ile iki katlı oda (alt kat); ikisi de arka kenarlarından.
+        private static PortalLink GalleryLink(LabBlock block, int upperFloor, int tallRow, int column, int slot)
+        {
+            int galleryRow = block.PartnerRow(tallRow);
+            ulong galleryId = block.CellId(upperFloor, LabBlock.RoomLocal(galleryRow, column, slot));
+            ulong tallId = block.CellId(upperFloor + 1, LabBlock.RoomLocal(tallRow, column, slot));
+            int galleryEdge = LabBlock.BackEdge(galleryRow);
+            return new PortalLink(galleryId, galleryEdge, tallId, LabBlock.BackEdge(tallRow),
+                DoorId.DefaultState(DoorId.Create(galleryId, galleryEdge)));
         }
 
         private static PortalLink StairLink(LabBlock block, int stair, int floor)
