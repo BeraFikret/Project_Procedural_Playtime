@@ -18,8 +18,11 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     public sealed class DoorView
     {
-        /// <summary>Kök, iki çerçeve ve iki kanat.</summary>
-        public const int GameObjectsPerView = 5;
+        /// <summary>Kök (iki çerçeve ve trigger onda) ve iki kanat.</summary>
+        public const int GameObjectsPerView = 3;
+
+        // Kapalı kanatların collider'ı ortada üst üste biner: tam ortadan atılan ışın aradan sızmaz.
+        private const float SeamOverlap = 0.01f;
 
         public const float SlideSeconds = 0.4f;
 
@@ -31,8 +34,8 @@ namespace ProjectProceduralPlaytime.World
 
         private readonly GameObject root;
         private readonly BoxCollider trigger;
-        private readonly CoverPart ownerFrame;
-        private readonly CoverPart partnerFrame;
+        private readonly CoverPart frames;
+        private readonly List<CoverBox> frameBoxes = new List<CoverBox>();
         private readonly CoverPart[] leaves = new CoverPart[2];
         private readonly CoverMeshCache meshes;
         private readonly DoorModelSet models;
@@ -75,8 +78,7 @@ namespace ProjectProceduralPlaytime.World
         internal IEnumerable<Collider> AllColliders()
         {
             yield return trigger;
-            foreach (Collider c in ownerFrame.Colliders()) yield return c;
-            foreach (Collider c in partnerFrame.Colliders()) yield return c;
+            foreach (Collider c in frames.Colliders()) yield return c;
             foreach (CoverPart leaf in leaves) foreach (Collider c in leaf.Colliders()) yield return c;
         }
 
@@ -86,7 +88,7 @@ namespace ProjectProceduralPlaytime.World
             get
             {
                 int count = trigger.enabled ? 1 : 0;
-                count += ownerFrame.ActiveColliderCount + partnerFrame.ActiveColliderCount;
+                count += frames.ActiveColliderCount;
                 for (int i = 0; i < leafCount; i++) count += leaves[i].ActiveColliderCount;
                 return count;
             }
@@ -111,8 +113,7 @@ namespace ProjectProceduralPlaytime.World
             trigger = root.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
 
-            ownerFrame = new CoverPart("Frame", root.transform, material, 4);
-            partnerFrame = new CoverPart("FramePartner", root.transform, material, 4);
+            frames = new CoverPart(root, material, 8);
             leaves[0] = new CoverPart("Leaf_L", root.transform, material, 1);
             leaves[1] = new CoverPart("Leaf_R", root.transform, material, 1);
         }
@@ -141,10 +142,12 @@ namespace ProjectProceduralPlaytime.World
             trigger.size = new Vector3(width, height, 2f * (depth + TriggerMargin));
 
             bool isDoor = style == CoverStyle.SlidingPair;
-            CoverStandard.FrameBoxes(style, w, h, DoorPlacement.Depth(owner, portal), false, Boxes);
-            ownerFrame.Show(Boxes, meshes, isDoor ? models?.DoorFrame : models?.VentFrame, w, h, isDoor);
+            // Sahibin ve öbür odanın çerçevesi tek mesh'te, kökün üstünde.
+            CoverStandard.FrameBoxes(style, w, h, DoorPlacement.Depth(owner, portal), false, frameBoxes);
             CoverStandard.FrameBoxes(style, w, h, partnerDepth, true, Boxes);
-            partnerFrame.Show(Boxes, meshes, isDoor ? models?.DoorFrame : models?.VentFrame, w, h, isDoor, mirrored: true);
+            bool hasPartner = Boxes.Count > 0;
+            frameBoxes.AddRange(Boxes);
+            frames.Show(frameBoxes, meshes, isDoor ? models?.DoorFrame : models?.VentFrame, w, h, isDoor, hasPartner);
 
             CoverStandard.LeafBoxes(style, w, h, Boxes);
             leafCount = Boxes.Count;
@@ -158,6 +161,7 @@ namespace ProjectProceduralPlaytime.World
 
                 GameObject model = isDoor ? (i == 0 ? models?.DoorLeafLeft : models?.DoorLeafRight) : models?.VentCover;
                 leaves[i].ShowSingle(Boxes[i], meshes, model, w, h, isDoor);
+                if (leafCount > 1) leaves[i].ExtendCollider(0, SeamOverlap * 0.5f);
             }
 
             openness = targetOpenness = State == DoorState.Closed ? 0f : 1f;

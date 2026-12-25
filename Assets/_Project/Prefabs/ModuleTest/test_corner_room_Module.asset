@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 543064b6a6297da42816e0c8ac430a65, type: 3}
+  m_Name: test_corner_room_Module
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.ModuleAsset
+  moduleId: test_corner_room
+  prefab: {fileID: 2795220336832808601, guid: 534222b22638b034da33cb1f16a7a07a, type: 3}
+  boxMin:
+  - {x: -48, y: -8, z: -48}
+  boxMax:
+  - {x: 48, y: 52, z: 48}
+  sockets:
+  - name: Door_S
+    type: door
+    position: {x: 0, y: 0, z: -48}
+    facing: 3
+    widthCm: 180
+    heightCm: 240
+    tags: []
+  - name: Vent_E
+    type: vent
+    position: {x: 48, y: 16, z: 16}
+    facing: 0
+    widthCm: 100
+    heightCm: 100
+    tags: []
+  tags:
+  - module-test
+  depthCurve: []
+  maxPerSite: 1
+  aiNodes:
+  - name: Door
+    kind: patrol
+    position: {x: 0, y: 0, z: -28}
+  - name: Hide
+    kind: hide
+    position: {x: 24, y: 0, z: 24}
+  aiLinks:
+  - {x: 0, y: 1}
+  furniture:
+  - name: Desk_Office
+    min: {x: -39, y: 0, z: 22}
+    max: {x: -17, y: 12, z: 34}

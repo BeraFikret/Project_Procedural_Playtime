@@ -1,0 +1,49 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 543064b6a6297da42816e0c8ac430a65, type: 3}
+  m_Name: test_corridor_straight_Module
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.ModuleAsset
+  moduleId: test_corridor_straight
+  prefab: {fileID: 7319068485986170289, guid: 5224582937273244cb58a107ab6ca42e, type: 3}
+  boxMin:
+  - {x: -32, y: -8, z: -64}
+  boxMax:
+  - {x: 32, y: 52, z: 64}
+  sockets:
+  - name: Door_S
+    type: door
+    position: {x: 0, y: 0, z: -64}
+    facing: 3
+    widthCm: 180
+    heightCm: 240
+    tags: []
+  - name: Door_N
+    type: door
+    position: {x: 0, y: 0, z: 64}
+    facing: 1
+    widthCm: 180
+    heightCm: 240
+    tags: []
+  tags:
+  - module-test
+  depthCurve: []
+  maxPerSite: 2
+  aiNodes:
+  - name: Patrol_S
+    kind: patrol
+    position: {x: 0, y: 0, z: -40}
+  - name: Patrol_N
+    kind: patrol
+    position: {x: 0, y: 0, z: 40}
+  aiLinks:
+  - {x: 0, y: 1}
+  furniture: []
