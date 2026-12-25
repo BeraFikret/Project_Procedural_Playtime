@@ -30,11 +30,10 @@ namespace ProjectProceduralPlaytime.Core.Labs
         private const int FloorRange = 10;
 
         public static void Plan(
-            int worldSeed, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ, long half, int worldBottom,
+            ulong hash, SiteCoord coord, in ShaftShape shape, double centerX, double centerZ, long half, int worldBottom,
             int minSteps, int maxSteps, List<RampPortal> portals, List<ReservedShape> reserved, List<RampSegment> plan,
             Func<List<RampPortal>, ShaftSpec> specFor, List<LabEntrance> entrances, LabPlanStats stats)
         {
-            ulong hash = WorldHash.Hash(worldSeed, coord.X, coord.Z, HashChannel.LabBlocks);
             var usedSlots = new HashSet<int>();
             foreach (RampPortal portal in portals) usedSlots.Add(CellPortal.SlotOf(shape.SectionOf(portal.Y), portal.Edge));
 
@@ -102,7 +101,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             int topFloorY = y + entryFloor * LabBlock.FloorPitch;
             int bottomFloorY = topFloorY - (floors - 1) * LabBlock.FloorPitch;
             int top = topFloorY + Interiors.Stairwell.TopClearance + CeilingSlab;
-            if (top > SiteGenerator.SurfaceY - CeilingSlab || bottomFloorY - FloorSlab < worldBottom)
+            if (top > SiteRules.SurfaceY - CeilingSlab || bottomFloorY - FloorSlab < worldBottom)
             {
                 stats.HeightFailures++;
                 return 1;
@@ -145,7 +144,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             // Dönüş, kollardan her yanda 1 m geniş küçük bir hol: iki kol birbirine değmez (1 m arayla), kapıyla bağlanır.
             PrismRoom first = RoomAttach.Attach(bare, edge, 3, Corridor(firstId, 90 * d, y, leg1, legHalf, EdgeState.Door, EdgeState.Door));
             PrismRoom cornerTemplate = PrismRoom.CreateRectangle(cornerId, 0, 0, legHalf + HallExtra, legHalf + HallExtra, 0, y,
-                    SiteGenerator.CorridorHeight)
+                    SiteRules.CorridorHeight)
                 .WithEdge(backEdge, EdgeState.Door).WithEdge(turnEdge, EdgeState.Door);
             PrismRoom corner = RoomAttach.Attach(first, 1, backEdge, cornerTemplate);
             PrismRoom second = RoomAttach.Attach(corner, turnEdge, 3, Corridor(secondId, 90 * p, y, leg2, legHalf, EdgeState.Door, EdgeState.Door));
@@ -206,7 +205,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
             // Çarpışma: yalnızca tamsayılarla (site merkezine göre, 1/16 m), şaft duvarından dışarı zincir.
             // Gerçek konumlar bundan yuvarlama kadar (< ShapeMargin) sapar; kararlar float'a bağlı değildir.
-            int bottom = y - FloorSlab, ceiling = y + SiteGenerator.CorridorHeight + CeilingSlab;
+            int bottom = y - FloorSlab, ceiling = y + SiteRules.CorridorHeight + CeilingSlab;
             long legOuterHalf = legHalf + Wall30;
             long a0 = shape.OuterApothemToward(2 * d);
             long firstLength = leg1 + 2 * Wall30;
@@ -237,7 +236,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             long maxZ = Math.Max(oz - Wall50 + sizeZ, oz + pz1 * StructureUnits.PerMeter + Wall50);
             ReservedShape blockShape = ReservedShape.Box(Floor2(minX + maxX), Floor2(minZ + maxZ),
                 (maxX - minX + 1) / 2 + ShapeMargin, (maxZ - minZ + 1) / 2 + ShapeMargin, 0, bottomFloorY - FloorSlab, blockTop);
-            long inside = half - SiteGenerator.RegionMargin;
+            long inside = half - SiteRules.RegionMargin;
             if (!firstShape.IsInsideSquare(inside) || !cornerShape.IsInsideSquare(inside)
                 || !secondShape.IsInsideSquare(inside) || !blockShape.IsInsideSquare(inside))
             {
@@ -248,15 +247,15 @@ namespace ProjectProceduralPlaytime.Core.Labs
             for (int i = 0; i < reserved.Count; i++)
             {
                 ReservedShape other = reserved[i];
-                if ((i != 0 && firstShape.Overlaps(other, SiteGenerator.Gap)) || cornerShape.Overlaps(other, SiteGenerator.Gap)
-                    || secondShape.Overlaps(other, SiteGenerator.Gap) || blockShape.Overlaps(other, SiteGenerator.Gap))
+                if ((i != 0 && firstShape.Overlaps(other, SiteRules.Gap)) || cornerShape.Overlaps(other, SiteRules.Gap)
+                    || secondShape.Overlaps(other, SiteRules.Gap) || blockShape.Overlaps(other, SiteRules.Gap))
                 {
                     stats.CollisionFailures++;
                     return 1;
                 }
             }
 
-            if (blockShape.Overlaps(firstShape, SiteGenerator.Gap) || blockShape.Overlaps(cornerShape, SiteGenerator.Gap))
+            if (blockShape.Overlaps(firstShape, SiteRules.Gap) || blockShape.Overlaps(cornerShape, SiteRules.Gap))
             {
                 stats.CollisionFailures++;
                 return 1;
@@ -341,7 +340,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
 
         private static PrismRoom Corridor(
             ulong id, int angle, int y, int length, int halfWidth, EdgeState west, EdgeState east) =>
-            PrismRoom.CreateRectangle(id, 0, 0, length / 2, halfWidth, IntTrig.Normalize(angle), y, SiteGenerator.CorridorHeight)
+            PrismRoom.CreateRectangle(id, 0, 0, length / 2, halfWidth, IntTrig.Normalize(angle), y, SiteRules.CorridorHeight)
                 .WithEdge(3, west)
                 .WithEdge(1, east);
 
@@ -367,7 +366,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
         {
             foreach (RampPortal portal in portals)
             {
-                if (Math.Abs(portal.Y - y) < SiteGenerator.MinPortalSpacing) return true;
+                if (Math.Abs(portal.Y - y) < SiteRules.MinPortalSpacing) return true;
             }
 
             return false;

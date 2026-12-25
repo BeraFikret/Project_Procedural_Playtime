@@ -17,10 +17,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
         public long Hits => cache.Hits;
         public long Misses => cache.Misses;
 
-        public SiteCache(WorldSettings settings, int capacity)
+        public SiteCache(WorldSettings settings, int capacity, WorldDefinition definition = null)
         {
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
-            cache = new LruCache<SiteKey, Site>(capacity, key => SiteGenerator.Generate(key.Seed, this.settings, key.Coord));
+            cache = new LruCache<SiteKey, Site>(capacity, key => SiteGenerator.Generate(key.Seed, this.settings, key.Coord, definition));
         }
 
         public Site Get(int worldSeed, SiteCoord coord) => cache.Get(new SiteKey(worldSeed, coord));

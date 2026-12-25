@@ -51,7 +51,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var ramp = new WalkStats();
             foreach (Vector3 point in RampPath(root.Shaft, 0, rootLanding)) yield return WalkTo(point, 7.5f, ramp);
             Assert.AreEqual(link.Y / 16f + 1f, body.position.y, 0.1f);
-            int slot = SiteGenerator.SlotOnShaft(Seed, Settings, SiteCoord.Root, rootEdge, link.Y);
+            int slot = SiteRules.SlotOnShaft(Seed, Settings, SiteCoord.Root, rootEdge, link.Y);
             yield return SetDoor(DoorAtSlot(root.ShaftCell, slot), true);
 
             // Trunk boyunca hızlı koş; parçalar önünden kurulur, hiç boşluğa basılmaz.

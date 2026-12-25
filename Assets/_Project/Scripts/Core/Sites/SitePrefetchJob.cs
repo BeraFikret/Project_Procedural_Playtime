@@ -16,12 +16,12 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         public bool HasStarted => Volatile.Read(ref started) != 0;
 
-        public SitePrefetchJob(int worldSeed, WorldSettings settings, SiteCoord coord)
+        public SitePrefetchJob(int worldSeed, WorldSettings settings, SiteCoord coord, WorldDefinition definition)
         {
             Task = System.Threading.Tasks.Task.Run(() =>
             {
                 Volatile.Write(ref started, 1);
-                return SiteGenerator.Generate(worldSeed, settings, coord);
+                return SiteGenerator.Generate(worldSeed, settings, coord, definition);
             });
         }
     }

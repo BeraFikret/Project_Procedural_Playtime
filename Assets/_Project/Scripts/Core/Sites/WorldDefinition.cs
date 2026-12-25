@@ -1,0 +1,52 @@
+using System;
+using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Sites.Layers;
+
+namespace ProjectProceduralPlaytime.Core.Sites
+{
+    /// <summary>
+    /// Dünyanın katman listesi. SiteGenerator yalnızca bunu çalıştırır; hiçbir katmanı adıyla bilmez. Katmanlar
+    /// Order'a (eşitlikte Id'ye) göre sıralanır; Id'ler tektir. Değişmez.
+    /// </summary>
+    public sealed class WorldDefinition
+    {
+        private readonly ISiteLayer[] layers;
+
+        /// <summary>Bugünkü dünya: şaft, trunk'lar, spawn kompleksi, oda kolları, lab blokları.</summary>
+        public static WorldDefinition Default { get; } = new WorldDefinition(new ISiteLayer[]
+        {
+            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(), new ChamberLayer(), new LabLayer(),
+        });
+
+        public IReadOnlyList<ISiteLayer> Layers => layers;
+
+        public WorldDefinition(IEnumerable<ISiteLayer> layers)
+        {
+            if (layers == null) throw new ArgumentNullException(nameof(layers));
+
+            var list = new List<ISiteLayer>(layers);
+            var ids = new HashSet<string>();
+            foreach (ISiteLayer layer in list)
+            {
+                if (layer == null) throw new ArgumentException("Katman listesinde boş eleman var.", nameof(layers));
+                if (!ids.Add(layer.Id)) throw new ArgumentException($"Katman kimliği tekrar ediyor: {layer.Id}", nameof(layers));
+            }
+
+            // Kararlı sıra (List.Sort kararlı değil): Order, sonra Id.
+            list.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Id, b.Id));
+            this.layers = list.ToArray();
+        }
+
+        /// <summary>Bu tanım ve ek katmanlar.</summary>
+        public WorldDefinition With(params ISiteLayer[] extra)
+        {
+            var list = new List<ISiteLayer>(layers);
+            list.AddRange(extra);
+            return new WorldDefinition(list);
+        }
+
+        /// <summary>Verilen kimlikteki katman çıkarılmış tanım.</summary>
+        public WorldDefinition Without(string id) =>
+            new WorldDefinition(Array.FindAll(layers, layer => layer.Id != id));
+    }
+}

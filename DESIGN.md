@@ -520,3 +520,21 @@
 - **Ölçüm** (PlayMode, kök sitenin ilk bloğu, giriş katında köşe kavşakları arası iki tur, 450 m): en çok **260 GameObject** (bütçe 300), en uzun kurulum 0.31 ms (bütçe 2 ms, aşan adım 0), ikinci turda yeni görünüm/kapı yok, ana iş parçacığında üretilen kat 0 (8 kat arka planda). Düşürme sırası gerekmedi.
 - Test: arka planda üretilen 58 kat senkron üretilenlerle birebir aynı (hücreler, katılar, mobilya).
 
+## 15. Motor (M7)
+Amaç: üretici veriyle beslenen, katman ve modül tabanlı bir motor. Yeni içerik eklenmez; bugünkü dünya varsayılan veri olarak birebir kalır.
+
+### Aşama 1: katman hattı (`feature/engine-layers`)
+- **`ISiteLayer`** (`Id`, `Order`, `Channel`, `Generate(SiteContext)`). Katmanlar durumsuzdur, çünkü siteler paralel üretilir; bütün site durumu **`SiteContext`**'tedir: seed, site, ayarlar, şaft ölçüsü, rezervasyonlar, rampa portalları ve planı, bağlantılar, şaft bağlantıları, hücreler, kollar, lab girişleri.
+- **Üç aşama.** `SiteGenerator` her aşamada katmanları `Order` sırasıyla çalıştırır, hiçbir katmanı adıyla bilmez. Bugünkü kodun gizli bağımlılıkları bunu gerektiriyor: şaft kapı numaraları ancak bütün kapılar planlanınca belli olur, hücreler değişmez nesnelerdir ve şaft hücresi bütün bağlantıları ister.
+  1. `Plan`: yer ayırma ve şaft kapıları.
+  2. `Connect`: şaft kurulur (`ShaftLayer`, Order 0), katmanlar şafta bağlantılarını ekler.
+  3. `Build`: hücreler.
+- **Katmanlar:** `ShaftLayer` (0), `TrunkLayer` (10), `SpawnLayer` (20; kökte sabit hücreleri listenin başına koyar, sorgu sırası aynı), `ChamberLayer` (30; oda kolları ve merdiven boşlukları), `LabLayer` (40). **`WorldDefinition.Default`** bu beşini listeler; `With(...)` / `Without(id)` ile katman eklenip çıkarılır. Kaynak (`SiteStructureSource`), önbellek ve arka plan üretimi tanımı taşır.
+- **Rampa planı tembeldir.** `SiteContext.RampPlan` ilk sorulduğunda o anki kapılarla kurulur. Varsayılan dünyada bu, trunk ve spawn kapılarından sonra, oda kollarından önce olur; eski sabit sırayla aynı an.
+- **Hash kanalları.** Eski katmanlar eski `HashChannel` numarasını korur (`SiteChambers` 21, `LabBlocks` 23, `TrunkEast` 19, `ShaftInterior` 22). Yeni katmanın kanalı yalnızca Id'sinden gelir (`LayerChannels.FromId`, FNV-1a, 2^20 ve üstü). Bu yüzden katman eklemek diğerlerinin sayılarını değiştirmez. `SiteContext.LayerHash(layer)` = Hash(seed, site, kanal).
+- **Ortak kurallar** (`SiteRules`): koridor ölçüleri, Gap, RegionMargin, SurfaceY, `SlotOnShaft`, `SpecFor`. Spawn kutusu sabitleri `SpawnLayer`'da.
+- **Kabul:**
+  - Refactor'dan önce 3 seed'de [-3, 3]² sitenin tam çıktısının (hücreler, odalar, portallar, katılar, rampa, iç dolgu bantları, bütün lab katları ve mobilya) 64 bitlik özeti kaydedildi (`EngineGoldenTests`). Refactor'dan sonra birebir aynı.
+  - Test derlemesindeki `BeaconLayer`, Core'a dokunmadan her siteye bir hücre ekliyor. Eklemek ya da `labs` katmanını çıkarmak diğer katmanların hücrelerini değiştirmiyor (`EngineLayerTests`).
+- **Bilinen sınır:** trunk kapılarının şaft kapı sırasındaki yeri `TrunkPortalStart`'ta tutulur. Order'ı 10'dan küçük ve kapı ekleyen yeni bir katman, eski dünyanın rampa planını değiştirir; bu, dünyanın değişmesi demektir.
+
