@@ -259,7 +259,7 @@ namespace ProjectProceduralPlaytime.Core.Labs
             block.GetStairDoor(stair, 0, out ulong pieceId, out int pieceEdge);
             PrismRoom piece = PieceRoom(block, stair);
             PrismRoom template = PrismRoom.CreateRectangle(block.StairId(stair), 0, 0, LabBlock.StairLength / 2,
-                LabBlock.StairWidth / 2, yaw, block.TopFloorY, SiteGenerator.CorridorHeight);
+                LabBlock.StairWidth / 2, yaw, block.TopFloorY, SiteRules.CorridorHeight);
             PrismRoom placed = RoomAttach.Attach(piece, pieceEdge, Stairwell.West, template);
             ulong h = SiteRandom.Draw(block.Hash, 7000 + stair);
             return new Stairwell(block.StairId(stair), placed.CenterXMeters, placed.CenterZMeters, yaw,

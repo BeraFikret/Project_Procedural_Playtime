@@ -4,6 +4,7 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Sites;
+using ProjectProceduralPlaytime.Core.Sites.Layers;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
@@ -115,11 +116,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 Aabb b = cell.Bounds;
                 double minX = (b.Min.X - TestComplex.RootShaftCenter.X) * 16, maxX = (b.Max.X - TestComplex.RootShaftCenter.X) * 16;
-                Assert.That(minX, Is.GreaterThanOrEqualTo(SiteGenerator.SpawnBoxCenterX - SiteGenerator.SpawnBoxHalfAlong));
-                Assert.That(maxX, Is.LessThanOrEqualTo(SiteGenerator.SpawnBoxCenterX + SiteGenerator.SpawnBoxHalfAlong));
-                Assert.That(Math.Max(Math.Abs(b.Min.Z), Math.Abs(b.Max.Z)) * 16, Is.LessThanOrEqualTo(SiteGenerator.SpawnBoxHalfAcross));
-                Assert.That(b.Min.Y * 16, Is.GreaterThanOrEqualTo(SiteGenerator.SpawnBoxBottom));
-                Assert.That(b.Max.Y * 16, Is.LessThanOrEqualTo(SiteGenerator.SpawnBoxTop));
+                Assert.That(minX, Is.GreaterThanOrEqualTo(SpawnLayer.SpawnBoxCenterX - SpawnLayer.SpawnBoxHalfAlong));
+                Assert.That(maxX, Is.LessThanOrEqualTo(SpawnLayer.SpawnBoxCenterX + SpawnLayer.SpawnBoxHalfAlong));
+                Assert.That(Math.Max(Math.Abs(b.Min.Z), Math.Abs(b.Max.Z)) * 16, Is.LessThanOrEqualTo(SpawnLayer.SpawnBoxHalfAcross));
+                Assert.That(b.Min.Y * 16, Is.GreaterThanOrEqualTo(SpawnLayer.SpawnBoxBottom));
+                Assert.That(b.Max.Y * 16, Is.LessThanOrEqualTo(SpawnLayer.SpawnBoxTop));
             }
         }
 

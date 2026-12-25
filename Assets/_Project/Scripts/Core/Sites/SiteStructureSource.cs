@@ -20,6 +20,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
     public sealed class SiteStructureSource : IStructureSource
     {
         private readonly WorldSettings settings;
+        private readonly WorldDefinition definition;
         private readonly SiteCache cache;
         private readonly Dictionary<SiteKey, SitePrefetchJob> pending = new Dictionary<SiteKey, SitePrefetchJob>();
         private readonly List<SiteKey> finished = new List<SiteKey>();
@@ -27,11 +28,15 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly List<StructureCell> touching = new List<StructureCell>();
 
         /// <param name="useCache">false ise her site her istekte yeniden üretilir (yalnızca testler için).</param>
-        public SiteStructureSource(WorldSettings settings = null, bool useCache = true)
+        /// <param name="definition">Dünyanın katman listesi; null ise WorldDefinition.Default.</param>
+        public SiteStructureSource(WorldSettings settings = null, bool useCache = true, WorldDefinition definition = null)
         {
             this.settings = settings ?? WorldSettings.Default;
-            if (useCache) cache = new SiteCache(this.settings, this.settings.SiteCacheCapacity);
+            this.definition = definition ?? WorldDefinition.Default;
+            if (useCache) cache = new SiteCache(this.settings, this.settings.SiteCacheCapacity, this.definition);
         }
+
+        public WorldDefinition Definition => definition;
 
         public WorldSettings Settings => settings;
 
@@ -55,7 +60,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             if (cache == null)
             {
                 GeneratedNowCount++;
-                return SiteGenerator.Generate(worldSeed, settings, coord);
+                return SiteGenerator.Generate(worldSeed, settings, coord, definition);
             }
 
             if (pending.Count > 0 && !cache.Contains(worldSeed, coord) &&
@@ -72,7 +77,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 else
                 {
                     GeneratedNowCount++;
-                    cache.Add(SiteGenerator.Generate(worldSeed, settings, coord), worldSeed);
+                    cache.Add(SiteGenerator.Generate(worldSeed, settings, coord, definition), worldSeed);
                 }
             }
             else if (!cache.Contains(worldSeed, coord))
@@ -91,7 +96,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
             var key = new SiteKey(worldSeed, coord);
             if (pending.ContainsKey(key)) return;
 
-            pending.Add(key, new SitePrefetchJob(worldSeed, settings, coord));
+            pending.Add(key, new SitePrefetchJob(worldSeed, settings, coord, definition));
         }
 
         /// <summary>
@@ -116,7 +121,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
                     var key = new SiteKey(worldSeed, coord);
                     Task<Site> task;
                     if (pending.TryGetValue(key, out SitePrefetchJob job) && job.HasStarted) task = job.Task;
-                    else task = Task.Run(() => SiteGenerator.Generate(worldSeed, settings, coord)); // Kuyruktaki iş beklenmez.
+                    else task = Task.Run(() => SiteGenerator.Generate(worldSeed, settings, coord, definition)); // Kuyruktaki iş beklenmez.
 
                     pending.Remove(key);
                     keys.Add(key);

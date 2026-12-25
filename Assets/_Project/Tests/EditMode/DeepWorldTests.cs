@@ -193,7 +193,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         SiteCoord other = coord.Step(link.Direction);
                         SiteDirection back = SiteMath.Opposite(link.Direction);
                         ShaftShape there = SiteShafts.ShapeOf(seed, Settings, other);
-                        int slot = SiteGenerator.SlotOnShaft(seed, Settings, other, there.DoorEdge(2 * (int)back), link.Y);
+                        int slot = SiteRules.SlotOnShaft(seed, Settings, other, there.DoorEdge(2 * (int)back), link.Y);
                         Assert.That(slot / StructureUnits.MaxSides, Is.EqualTo(there.SectionOf(link.Y)));
                         Site neighbor = SiteGenerator.Generate(seed, Settings, other);
                         Assert.That(neighbor.ShaftCell.IndexOfSlot(slot), Is.GreaterThanOrEqualTo(0), $"{site} → {neighbor}: {slot}");
