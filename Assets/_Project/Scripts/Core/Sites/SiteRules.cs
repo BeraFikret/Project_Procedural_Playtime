@@ -19,26 +19,14 @@ namespace ProjectProceduralPlaytime.Core.Sites
         public const int CorridorHalfWidth = 32;
         public const int CorridorHeight = 48;
 
-        /// <summary>Oda kolunda koridor uzunluğu (metre).</summary>
-        public const int MinChamberCorridorMeters = 8;
-        public const int MaxChamberCorridorMeters = 40;
-
-        /// <summary>Yapılar arasında bırakılan en az boşluk (1/16 m): 1 m.</summary>
-        public const long Gap = 16;
-
-        /// <summary>Oda kolları site hücresinin kenarından en az bu kadar içeride kalır (1/16 m): 2 m.</summary>
-        public const long RegionMargin = 32;
-
-        /// <summary>Yeni bir oda en yüksek hâliyle bile y = +3.5 m'yi geçmez (tavan plakası dahil).</summary>
-        public const int SurfaceY = 56;
-
         // Dikdörtgen koridorun uçları: batı (geldiği yer) ve doğu (gittiği yer).
         internal const int West = 3;
         internal const int East = 1;
 
         internal const int FloorSlab = 8;   // 0.5 m
         internal const int CeilingSlab = 4; // 0.2 m, yukarı yuvarlanmış
-        internal const int CorridorReserveAcross = CorridorHalfWidth + ChamberShapes.WallUnits;
+        // Trunk şeridinin yarı genişliği: iç yarı genişlik + 0.3 m'lik duvar (yukarı yuvarlanmış).
+        internal const int CorridorReserveAcross = CorridorHalfWidth + 5;
 
         /// <summary>
         /// Şaftın verilen kapısının hücredeki numarası (CellPortal.Slot): bölüm × 64 + kenar. Bölümler sabittir
@@ -59,16 +47,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
             return shape.ToSpec(top.Y, top.Edge);
         }
-
-        // Kapıların konabileceği basamak aralığı (y = -Step × k): oda kollarıyla aynı kural.
-        internal static void GetStepRange(SiteCoord coord, in ShaftShape shape, out int minSteps, out int maxSteps)
-        {
-            minSteps = Math.Max(0, -WorldMath.FloorDiv(shape.MaxPortalY, SiteTrunks.Step));
-            if (coord.IsRoot) minSteps = Math.Max(minSteps, SiteTrunks.RootMinSteps);
-            maxSteps = WorldMath.FloorDiv(-shape.MinPortalY, SiteTrunks.Step);
-        }
-
-        internal static ulong CellIdOf(ulong hash, int draw) => SiteRandom.Draw(hash, draw) | (1UL << 63);
 
         internal static DoorState DefaultState(ulong cellId, int slot) => DoorId.DefaultState(DoorId.Create(cellId, slot));
     }

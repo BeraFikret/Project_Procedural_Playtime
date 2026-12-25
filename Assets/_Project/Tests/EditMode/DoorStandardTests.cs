@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Geometry;
-using ProjectProceduralPlaytime.Core.Labs;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
@@ -115,15 +114,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 Site site = source.GetSite(SiteTestKit.Seed, coord);
                 foreach (StructureCell cell in site.Cells) Check(cell, ref checkedDoors, ref worst, ref worstName);
-                if (Math.Abs(coord.X) > 1 || Math.Abs(coord.Z) > 1) continue;
-
-                foreach (LabBlock block in site.LabBlocks)
-                {
-                    for (int f = 0; f < block.FloorCount; f++)
-                    {
-                        foreach (StructureCell cell in block.GetFloor(f).Cells) Check(cell, ref checkedDoors, ref worst, ref worstName);
-                    }
-                }
             }
 
             TestContext.WriteLine($"{checkedDoors} kapı; en dar pay {worst:F3} m ({worstName})");

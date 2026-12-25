@@ -4,7 +4,6 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Modules;
 using ProjectProceduralPlaytime.Core.Sites;
-using ProjectProceduralPlaytime.Core.Sites.Layers;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
@@ -12,7 +11,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     /// <summary>Modül verisi ve deneme katmanı (M7 aşama 3).</summary>
     public sealed class ModuleTests
     {
-        private static WorldDefinition WithModules(ModuleCatalog catalog) => WorldDefinition.Default.With(new ModuleTestLayer(catalog));
 
         [Test]
         public void ExampleModules_AreValid()
@@ -70,120 +68,5 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(ModuleDepthCurve.Constant.WeightAt(1234), Is.EqualTo(1));
         }
 
-        [Test]
-        public void ModuleTestLayer_PlacesModules_ReachableFromSpawn_AndAligned()
-        {
-            var source = new SiteStructureSource(definition: WithModules(TestModules.Examples));
-            Site site = source.GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Assert.That(site.Modules.Count, Is.GreaterThanOrEqualTo(2), "modüller yerleşmedi");
-            TestContext.WriteLine(string.Join(", ", site.Modules));
-
-            var moduleCells = new HashSet<ulong>();
-            foreach (ModulePlacement placement in site.Modules)
-            {
-                foreach (ulong id in placement.CellIds)
-                {
-                    Assert.That(site.TryGetCell(id, out _), $"{placement}: hücresi sitede yok");
-                    Assert.That(site.TryGetModule(id, out ModulePlacement back) && back == placement);
-                    moduleCells.Add(id);
-                }
-
-                for (int n = 0; n < placement.Module.AiNodes.Count; n++)
-                {
-                    Vec3 node = placement.AiNodeMeters(n);
-                    Assert.That(site.Cells.Any(c => moduleCells.Contains(c.Id) && c.ContainsInner(node + new Vec3(0, 0.5, 0))), $"{placement}: düğüm {n} odanın dışında");
-                }
-            }
-
-            // Spawn'dan kapılarla (kilitli olmayan) bütün modül hücrelerine varılır; her bağlı kapı hizalı.
-            var seen = new HashSet<ulong> { TestComplex.Spawn.Id };
-            var queue = new Queue<StructureCell>();
-            Assert.That(site.TryGetCell(TestComplex.Spawn.Id, out StructureCell spawn));
-            queue.Enqueue(spawn);
-            while (queue.Count > 0)
-            {
-                StructureCell cell = queue.Dequeue();
-                if (cell.Id != TestComplex.Spawn.Id && !moduleCells.Contains(cell.Id) && cell.Id != ModuleTestLayer.ConnectorId &&
-                    cell.Id != TestComplex.SouthRoomId) continue;
-
-                for (int p = 0; p < cell.Portals.Count; p++)
-                {
-                    CellPortal portal = cell.Portals[p];
-                    if (portal.Kind != EdgeState.Door || portal.IsLockedDoor() || !portal.HasLink) continue;
-                    Assert.That(source.TryGetLinkedCell(SiteTestKit.Seed, cell, p, out StructureCell other), $"{cell} {p}: arkası boş");
-                    CellPortal back = other.Portals.First(q => q.DoorId == portal.DoorId);
-                    Assert.That(back.OwnsDoor, Is.Not.EqualTo(portal.OwnsDoor), "kapının tek sahibi olur");
-                    DoorPlacement.Get(cell, portal, out Vec3 at, out Vec3 facing, out _, out double width, out _);
-                    DoorPlacement.Get(other, back, out Vec3 otherAt, out Vec3 otherFacing, out _, out double otherWidth, out _);
-                    Vec3 gap = at - otherAt;
-                    Assert.That(System.Math.Sqrt(Vec3.Dot(gap, gap)), Is.LessThan(1e-3), $"{cell} / {other}: kapılar hizasız");
-                    Assert.That(Vec3.Dot(facing, otherFacing), Is.LessThan(-0.999));
-                    Assert.That(width, Is.EqualTo(otherWidth).Within(1e-9));
-                    if (seen.Add(other.Id)) queue.Enqueue(other);
-                }
-            }
-
-            foreach (ulong id in moduleCells) Assert.That(seen, Does.Contain(id), $"{id:X}: spawn'dan varılamıyor");
-
-            // Modül kutuları başka hücreye girmez (yüzle değmek serbest).
-            foreach (StructureCell cell in site.Cells.Where(c => moduleCells.Contains(c.Id) || c.Id == ModuleTestLayer.ConnectorId))
-            {
-                foreach (StructureCell other in site.Cells)
-                {
-                    if (other.Id == cell.Id) continue;
-                    Assert.That(Overlap(cell.Bounds, other.Bounds), Is.False, $"{cell} ile {other} çakışıyor");
-                }
-            }
-        }
-
-        [Test]
-        public void TwoBoxModule_LinksItsRoomsInside()
-        {
-            var source = new SiteStructureSource(definition: WithModules(new ModuleCatalog(new[] { TestModules.TwoRooms })));
-            Site site = source.GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Assert.That(site.Modules.Count, Is.EqualTo(1));
-            ModulePlacement placement = site.Modules[0];
-            Assert.That(site.TryGetCell(placement.CellIds[0], out StructureCell a));
-            Assert.That(site.TryGetCell(placement.CellIds[1], out StructureCell b));
-            int inner = a.Portals.ToList().FindIndex(p => p.HasLink && p.LinkedCellId == b.Id);
-            Assert.That(inner, Is.GreaterThanOrEqualTo(0), "iç kapı yok");
-            Assert.That(source.TryGetLinkedCell(SiteTestKit.Seed, a, inner, out StructureCell linked) && linked.Id == b.Id);
-        }
-
-        [Test]
-        public void Placement_IsDeterministic_AndOtherSitesAreUnchanged()
-        {
-            WorldDefinition definition = WithModules(TestModules.Examples);
-            Site first = new SiteStructureSource(useCache: false, definition: definition).GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Site second = new SiteStructureSource(useCache: false, definition: definition).GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Assert.That(second.Modules.Select(m => m.ToString()), Is.EqualTo(first.Modules.Select(m => m.ToString())));
-            Assert.That(second.Cells.Select(c => c.ToString()), Is.EqualTo(first.Cells.Select(c => c.ToString())));
-
-            // Katman yalnızca kök siteye ekler; varsayılan dünyada modül yok.
-            var plain = new SiteStructureSource(useCache: false);
-            Site plainRoot = plain.GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Assert.That(plainRoot.Modules, Is.Empty);
-            var added = new HashSet<ulong>(first.Modules.SelectMany(m => m.CellIds)) { ModuleTestLayer.ConnectorId };
-            Assert.That(first.Cells.Where(c => !added.Contains(c.Id) && c.Id != TestComplex.SouthRoomId).Select(c => c.ToString()),
-                Is.EqualTo(plainRoot.Cells.Where(c => c.Id != TestComplex.SouthRoomId).Select(c => c.ToString())));
-            var neighbor = new SiteCoord(1, 0);
-            Assert.That(new SiteStructureSource(useCache: false, definition: definition).GetSite(SiteTestKit.Seed, neighbor).Cells.Select(c => c.ToString()),
-                Is.EqualTo(plain.GetSite(SiteTestKit.Seed, neighbor).Cells.Select(c => c.ToString())));
-        }
-
-        [Test]
-        public void EmptyLibrary_ChangesNothing()
-        {
-            Site site = new SiteStructureSource(useCache: false, definition: WithModules(ModuleCatalog.Empty)).GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Site plain = new SiteStructureSource(useCache: false).GetSite(SiteTestKit.Seed, SiteCoord.Root);
-            Assert.That(site.Cells.Select(c => c.ToString()), Is.EqualTo(plain.Cells.Select(c => c.ToString())));
-        }
-
-        private static bool Overlap(in Aabb a, in Aabb b)
-        {
-            const double Eps = 1e-3;
-            return a.Min.X + Eps < b.Max.X && b.Min.X + Eps < a.Max.X && a.Min.Y + Eps < b.Max.Y && b.Min.Y + Eps < a.Max.Y &&
-                   a.Min.Z + Eps < b.Max.Z && b.Min.Z + Eps < a.Max.Z;
-        }
     }
 }

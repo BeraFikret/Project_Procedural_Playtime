@@ -10,16 +10,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>İki sitenin şaftını birleştiren uzun, düz koridor.</summary>
         Trunk = 3,
 
-        /// <summary>Lab bloğunun odası (M6b).</summary>
-        Lab = 4,
+        // 4-6 (lab odası, lab koridoru, merdiven çekirdeği) M8'de kaldırıldı.
 
-        /// <summary>Lab bloğunun koridor parçası.</summary>
-        LabCorridor = 5,
-
-        /// <summary>Lab bloğunun katları arasındaki merdiven çekirdeği.</summary>
-        StairCore = 6,
-
-        /// <summary>Lab koridorlarının kesiştiği kavşak.</summary>
+        /// <summary>Koridorların kesiştiği kavşak ya da köşe (büyüme parçası).</summary>
         Junction = 7,
+
+        /// <summary>İnsan ölçekli merdiven boşluğu (büyüme parçası).</summary>
+        Stairwell = 8,
     }
 }

@@ -7,9 +7,10 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
     /// <summary>
-    /// Testlerin uğrak noktaları (eski F5 turu; F5 yerini noclip'e bıraktı): zemin noktaları. Sıra: spawn, kök şaftın üst platformu, kökün ilk trunk'ının
-    /// ortası, o trunk'ın öbür ucundaki şaftın üst platformu, bir oda, köke en yakın başka çaplı şaftın üst
-    /// platformu (komşu şaft hariç). Seed'e göre değişir ama her zaman aynı seed için aynıdır.
+    /// Testlerin uğrak noktaları (eski F5 turu; F5 yerini noclip'e bıraktı): zemin noktaları. Sıra: spawn, kök şaftın
+    /// üst platformu, kökün ilk trunk'ının ortası, o trunk'ın öbür ucundaki şaftın üst platformu, komşunun başka bir
+    /// trunk'ının ortası (M8'e kadar bir odaydı; odalar artık kapı açılınca büyür), köke en yakın başka çaplı şaftın
+    /// üst platformu (komşu şaft hariç). Seed'e göre değişir ama her zaman aynı seed için aynıdır.
     /// </summary>
     public static class SiteTour
     {
@@ -17,7 +18,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public const int RootShaftTop = 1;
         public const int TrunkMiddle = 2;
         public const int NeighborShaftTop = 3;
-        public const int Room = 4;
+        public const int SecondTrunkMiddle = 4;
         public const int OtherShaftTop = 5;
 
         /// <summary>Başka çaplı şaft bu kadar tier içinde aranır.</summary>
@@ -47,35 +48,26 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             PrismRoom corridor = trunk.Rooms[0];
             stops[TrunkMiddle] = new Vec3(corridor.CenterXMeters, corridor.FloorYMeters, corridor.CenterZMeters);
             stops[NeighborShaftTop] = neighborSite.Shaft.GetLandingCenter(0);
-            stops[Room] = FirstRoom(source, worldSeed, neighborSite, root);
+            stops[SecondTrunkMiddle] = OtherTrunk(source, worldSeed, neighborSite, link.TrunkId);
             stops[OtherShaftTop] = OtherShaft(source, worldSeed, ShapeKey(root.Shape), neighbor);
             return stops;
         }
 
-        private static Vec3 FirstRoom(SiteStructureSource source, int worldSeed, Site first, Site second)
+        // Komşu sitenin, kökün trunk'ından başka bir trunk'ı (sahibi kimse); yoksa kökün trunk'ı.
+        private static Vec3 OtherTrunk(SiteStructureSource source, int worldSeed, Site site, ulong except)
         {
-            foreach (Site site in new[] { first, second })
+            foreach (SiteLink link in site.Links)
             {
-                if (site.Chambers.Count == 0) continue;
+                if (link.TrunkId == except) continue;
 
-                PrismRoom room = site.Chambers[0].Room;
-                return new Vec3(room.CenterXMeters, room.FloorYMeters, room.CenterZMeters);
+                Site owner = link.IsOwned ? site : source.GetSite(worldSeed, site.Coord.Step(link.Direction));
+                if (!owner.TryGetCell(link.TrunkId, out StructureCell trunk)) continue;
+
+                PrismRoom corridor = trunk.Rooms[0];
+                return new Vec3(corridor.CenterXMeters, corridor.FloorYMeters, corridor.CenterZMeters);
             }
 
-            // Çok nadir: iki sitede de kol yok; köke yakın ilk kollu site.
-            for (int tier = 2; tier <= SearchTiers; tier++)
-            {
-                foreach (SiteCoord coord in Ring(tier))
-                {
-                    Site site = source.GetSite(worldSeed, coord);
-                    if (site.Chambers.Count == 0) continue;
-
-                    PrismRoom room = site.Chambers[0].Room;
-                    return new Vec3(room.CenterXMeters, room.FloorYMeters, room.CenterZMeters);
-                }
-            }
-
-            throw new InvalidOperationException("Köke yakın oda bulunamadı.");
+            throw new InvalidOperationException($"{site}: ikinci trunk yok.");
         }
 
         /// <summary>Şaftın biçimi ve ölçüsü ("Polygon Ø256" gibi); iki şaftın aynı türden olup olmadığını söyler.</summary>

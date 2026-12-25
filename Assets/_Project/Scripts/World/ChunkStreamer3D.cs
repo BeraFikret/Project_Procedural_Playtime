@@ -54,11 +54,8 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Kapı ve vent modelleri (kapı model standardı). Boşsa gri kutular.")]
         [SerializeField] private DoorModelSet doorModels;
 
-        [Tooltip("Hazır oda modülleri (prefab + Bake). Boşsa modül yok.")]
+        [Tooltip("Hazır oda modülleri (prefab + Bake). Kapılar açıldıkça büyüme şablonu olarak da seçilir. Boşsa modül yok.")]
         [SerializeField] private ModuleLibrary moduleLibrary;
-
-        [Tooltip("Modül deneme katmanı: spawn'ın güney odasından kütüphanedeki modüllere giden kapı ve koridor.")]
-        [SerializeField] private bool moduleTestLayer;
         [Tooltip("En çok bu kadar portal ötedeki hücre görünür.")]
         [SerializeField] private int maxPortalHops = CellVisibility.DefaultMaxPortalHops;
         [Tooltip("Görünmez olan hücrenin geometrisi bu kadar saniye daha saklanır.")]
@@ -93,7 +90,6 @@ namespace ProjectProceduralPlaytime.World
         private SimplePool<ChunkView3D> pool;
         private DoorViewSet doors;
         private ModuleViewSet modules;
-        private bool definitionGiven;
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
@@ -318,8 +314,8 @@ namespace ProjectProceduralPlaytime.World
             doorModels = models;
         }
 
-        /// <summary>Modül kütüphanesini ve deneme katmanını koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
-        public void UseModules(ModuleLibrary library, bool testLayer)
+        /// <summary>Modül kütüphanesini koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
+        public void UseModules(ModuleLibrary library)
         {
             if (pool != null)
             {
@@ -328,7 +324,6 @@ namespace ProjectProceduralPlaytime.World
             }
 
             moduleLibrary = library;
-            moduleTestLayer = testLayer;
         }
 
         /// <summary>
@@ -343,7 +338,6 @@ namespace ProjectProceduralPlaytime.World
             }
 
             source = new SiteStructureSource(definition: definition);
-            definitionGiven = true;
         }
 
         /// <summary>Görünen modüllerin prefab içerikleri (modül yoksa null).</summary>
@@ -354,20 +348,6 @@ namespace ProjectProceduralPlaytime.World
         {
             instance = null;
             return modules != null && modules.TryGetInstance(placement, out instance);
-        }
-
-        // Kütüphane ve deneme katmanı: dünya tanımı koddan verilmediyse varsayılana modül katmanı eklenir.
-        private void ApplyModuleSettings()
-        {
-            if (moduleLibrary == null || !moduleTestLayer || definitionGiven) return;
-
-            if (!moduleLibrary.TryBuildCatalog(out Core.Modules.ModuleCatalog catalog, out System.Collections.Generic.List<string> errors))
-            {
-                Debug.LogError("ChunkStreamer3D: modül kütüphanesi geçersiz, deneme katmanı kapalı:\n" + string.Join("\n", errors), moduleLibrary);
-                return;
-            }
-
-            source = new SiteStructureSource(definition: WorldDefinition.Default.With(new Core.Sites.Layers.ModuleTestLayer(catalog)));
         }
 
         /// <summary>Kurulan ya da hazır, dolu parçanın görünümü. Boş parçada false döner.</summary>
@@ -461,7 +441,6 @@ namespace ProjectProceduralPlaytime.World
             }
 
             ClampSettings();
-            ApplyModuleSettings();
             locator = new CellLocator(source, worldSeed);
             double nearRange = loadRadius * settings.ChunkWorldSizeMeters;
             visibility = new CellVisibility(
@@ -531,7 +510,7 @@ namespace ProjectProceduralPlaytime.World
             int groundLayer = FindGroundLayer();
 
             // Havuzun taban sınırı (chunk başına bir parça). Hücre başına parça olduğu için yoğun bölgede (B modunda
-            // lab katları) aynı anda binlerce görünüm gerekebilir: havuz en çok kullanılana kadar tutar, ikinci
+            // büyümüş parçalar) aynı anda binlerce görünüm gerekebilir: havuz en çok kullanılana kadar tutar, ikinci
             // geçişte yeniden üretmez.
             int horizontal = 2 * (loadRadius + unloadMargin) + 1;
             int vertical = 2 * (verticalRadius + unloadMargin) + 1;
@@ -630,7 +609,6 @@ namespace ProjectProceduralPlaytime.World
             {
                 // Portal süzgeci yok: yükleme kutusuna değen her hücre çizilir.
                 source.Query(worldSeed, LoadBox(TargetChunk), rendered);
-                KeepNearLabCells(Box(TargetChunk, 1, 0));
                 prepared.Clear();
             }
             else
@@ -674,24 +652,6 @@ namespace ProjectProceduralPlaytime.World
             MaxRefreshMs = Mathf.Max(MaxRefreshMs, LastRefreshMs);
         }
 
-        // B modu: lab iç hücreleri (oda, koridor, kavşak, merdiven) yalnızca oyuncunun chunk'ı ve yatay
-        // komşularında (3 × 3 × 1). Yoğun lab bölgesinde yükleme kutusu binlerce küçük hücre tutar; hızlı uçuşta
-        // kuyruk bitmez. Kutu chunk'a bağlı: aynı chunk'ta küme hep aynı (göz konumuna bağlı değil). Yerinde süzülür.
-        private void KeepNearLabCells(Aabb near)
-        {
-            int kept = 0;
-            for (int i = 0; i < rendered.Count; i++)
-            {
-                StructureCell cell = rendered[i];
-                if (!IsLabInterior(cell.Kind) || cell.Bounds.TouchesRegion(near)) rendered[kept++] = cell;
-            }
-
-            rendered.RemoveRange(kept, rendered.Count - kept);
-        }
-
-        private static bool IsLabInterior(CellKind kind) =>
-            kind == CellKind.Lab || kind == CellKind.LabCorridor || kind == CellKind.Junction || kind == CellKind.StairCore;
-
         // Görünen (ve kapı arkasındaki) hücrelerin, yükleme penceresindeki iç dolgusu arka planda üretilir;
         // kuyruktaki parça kurulana kadar çoğu zaman hazırdır.
         private void PrefetchInteriors()
@@ -699,13 +659,6 @@ namespace ProjectProceduralPlaytime.World
             Aabb window = far != null ? Box(TargetChunk, far.Range.LoadRadius, far.Range.VerticalRadius) : LoadBox(TargetChunk);
             for (int i = 0; i < rendered.Count; i++) rendered[i].Interior?.Prefetch(window);
             for (int i = 0; i < prepared.Count; i++) prepared[i].Interior?.Prefetch(window);
-
-            // Lab katları: yükleme kutusundan bir chunk geniş bölgedekiler, görünürlük onlara varmadan üretilsin.
-            if (TargetSite == null) return;
-
-            Aabb labWindow = Box(TargetChunk, loadRadius + 1, verticalRadius + 1);
-            IReadOnlyList<Core.Labs.LabBlock> blocks = TargetSite.LabBlocks;
-            for (int i = 0; i < blocks.Count; i++) blocks[i].Prefetch(labWindow);
         }
 
         // Parçanın iç dolgusu hazır mı (kurulumu ana iş parçacığında üretim yaptırmaz mı)?

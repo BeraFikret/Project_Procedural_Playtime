@@ -19,12 +19,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(Settings.GeneratorMode, Is.EqualTo(GeneratorMode.Structures));
             Assert.That(Settings.ChunkHeightMeters, Is.EqualTo(32.0));
             // M5 kararı (km derinlik): en derin taban -3000 m, düşme sınırı onun 100 m altı; kök şaft 900 m,
-            // diğer şaftlar 300-3000 m, her ~80 m'de bir oda kapısı.
+            // diğer şaftlar 300-3000 m. M8 iskelet kapıları: dev şaftta ~28 m, ortada ~14 m inişte bir, trunk'ta ~24 m'de bir.
             Assert.That(Settings.MaxWorldDepthMeters, Is.EqualTo(3000));
             Assert.That(Settings.FallResetY, Is.EqualTo(-(Settings.MaxWorldDepthMeters + 100.0)));
             Assert.That(Settings.RootShaftDepthMeters, Is.EqualTo(900));
             Assert.That(Settings.MinShaftDepthMeters, Is.EqualTo(300));
-            Assert.That(Settings.ChamberDoorSpacingMeters, Is.EqualTo(80));
+            Assert.That(Settings.GiantShaftDoorSpacingMeters, Is.EqualTo(28));
+            Assert.That(Settings.MediumShaftDoorSpacingMeters, Is.EqualTo(14));
+            Assert.That(Settings.TrunkDoorSpacingMeters, Is.EqualTo(24));
             Assert.That(PrismRoom.MaxShaftHeight, Is.EqualTo(3004 * 16));
             Assert.That(Settings.SiteCellSizeMeters, Is.EqualTo(640));
             Assert.That(Settings.ExtraLinkProbability, Is.EqualTo(0.15));
@@ -32,7 +34,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(() => new WorldSettings(maxWorldDepthMeters: 3001), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(minShaftDepthMeters: 3001), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(rootShaftDepthMeters: 40), Throws.InstanceOf<ArgumentOutOfRangeException>());
-            Assert.That(() => new WorldSettings(chamberDoorSpacingMeters: 6), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(giantShaftDoorSpacingMeters: 6), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(mediumShaftDoorSpacingMeters: 6), Throws.InstanceOf<ArgumentOutOfRangeException>());
+            Assert.That(() => new WorldSettings(trunkDoorSpacingMeters: 5), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(extraLinkProbability: 1.5), Throws.InstanceOf<ArgumentOutOfRangeException>());
             Assert.That(() => new WorldSettings(chunkHeightMeters: 0.0), Throws.InstanceOf<ArgumentOutOfRangeException>());
         }

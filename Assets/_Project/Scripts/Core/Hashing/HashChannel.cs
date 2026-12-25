@@ -32,12 +32,17 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         SiteShaft = 18,
         TrunkEast = 19,
         TrunkNorth = 20,
-        SiteChambers = 21,
+
+        // 21 (oda kolları) ve 23 (lab blokları) M8'de kaldırıldı; değerler yeniden kullanılmaz.
+
+        // M8 iskelet kapıları: şaft sahanlıkları ve trunk'ın iki yanı.
+        SkeletonDoors = 24,
+
+        // M8 büyüme: kapı açılınca seçilen tür ve versiyon. Girdi: soket kimliğinin iki yarısı.
+        GrowthType = 25,
+        GrowthVersion = 26,
 
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
-
-        // M6b lab blokları (site başına; bölüm numarası SiteRandom.Draw ile karışır).
-        LabBlocks = 23,
     }
 }

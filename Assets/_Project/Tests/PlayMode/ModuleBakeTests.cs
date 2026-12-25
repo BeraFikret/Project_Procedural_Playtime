@@ -29,45 +29,6 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return null;
         }
 
-        [UnityTest]
-        public IEnumerator NewRoom_FromPrefabBakeAndLibrary_AppearsInTheWorld()
-        {
-            GameObject room = NewRoom(new Vector3(0f, 0f, -2.25f));
-            var asset = ScriptableObject.CreateInstance<ModuleAsset>();
-            var library = ScriptableObject.CreateInstance<ModuleLibrary>();
-            created.Add(asset);
-            created.Add(library);
-            List<string> errors = ModuleBaker.Bake(room.GetComponent<ModuleAuthoring>(), asset);
-            Assert.That(errors, Is.Empty, string.Join("\n", errors));
-            library.SetModules(new[] { asset });
-
-            CreateStreamer(modules: library);
-            yield return WaitUntilIdle();
-
-            Site site = streamer.Source.GetSite(Seed, SiteCoord.Root);
-            ModulePlacement placement = site.Modules.SingleOrDefault(m => m.Module.Id == NewRoomId);
-            Assert.That(placement, Is.Not.Null, "yeni oda dünyaya girmedi");
-
-            // Odanın içine git: kabuk (zemin) motordan, içerik (Marker) prefab'dan gelir.
-            Vector3 pivot = ToVector(placement.PivotMeters);
-            streamer.TeleportTarget(pivot + Vector3.up);
-            yield return WaitUntilIdle();
-            for (int i = 0; i < 5; i++) yield return null;
-
-            Assert.That(streamer.TryGetModuleInstance(placement, out GameObject instance), "prefab içeriği sahnede yok");
-            Assert.That(instance.activeInHierarchy);
-            Transform marker = instance.transform.Find("Marker");
-            Assert.That(marker, Is.Not.Null);
-            Assert.That(Physics.Raycast(pivot + Vector3.up * 1.5f, Vector3.down, out RaycastHit floor, 3f), "zemin yok");
-            Assert.That(floor.point.y, Is.EqualTo(pivot.y).Within(0.01f));
-
-            // Uzaklaşınca örnek havuza döner.
-            streamer.TeleportTarget(ChunkStreamer3D.SpawnPosition + new Vector3(0f, 0f, 8f));
-            yield return WaitUntilIdle();
-            for (int i = 0; i < 3; i++) yield return null;
-            Assert.That(instance.activeSelf, Is.False, "görünmeyen modül havuza dönmedi");
-        }
-
         [Test]
         public void Bake_RejectsAnOffGridSocket_AndLeavesTheAssetAlone()
         {

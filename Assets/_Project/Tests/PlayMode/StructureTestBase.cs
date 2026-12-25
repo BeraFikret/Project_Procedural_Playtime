@@ -68,7 +68,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamer = streamerObject.AddComponent<ChunkStreamer3D>();
             streamer.Configure(targetObject.transform, Seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange);
             if (definition != null) streamer.UseDefinition(definition);
-            if (modules != null) streamer.UseModules(modules, true);
+            if (modules != null) streamer.UseModules(modules);
             streamerObject.SetActive(true);
         }
 
@@ -94,17 +94,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             return cells;
         }
 
-        /// <summary>Kök sitenin hiçbir hücresinin görülemeyeceği kadar uzak (tier 3) bir oda.</summary>
-        protected static StructureCell FarRoom()
+        /// <summary>Kök sitenin hiçbir hücresinin görülemeyeceği kadar uzak (tier 3) bir trunk (M8'e kadar bir odaydı).</summary>
+        protected static StructureCell FarCell()
         {
             var source = new SiteStructureSource();
             foreach (SiteCoord coord in new[] { new SiteCoord(3, 0), new SiteCoord(2, 1), new SiteCoord(1, 2), new SiteCoord(0, 3), new SiteCoord(-3, 0) })
             {
                 Site site = source.GetSite(Seed, coord);
-                if (site.Chambers.Count > 0 && site.TryGetCell(site.Chambers[0].Room.Id, out StructureCell room)) return room;
+                if (site.Trunks.Count > 0) return site.Trunks[0];
             }
 
-            throw new AssertionException("Tier 3'te oda yok.");
+            throw new AssertionException("Tier 3'te trunk yok.");
         }
 
         /// <summary>Köke en yakın, haritanın dibine (-MaxWorldDepth, 3000 m) inen şaftın en alt platformu (zemin noktası).</summary>

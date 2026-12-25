@@ -14,10 +14,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly ISiteLayer[] layers;
         private readonly ReadOnlyCollection<ISiteLayer> view;
 
-        /// <summary>Bugünkü dünya: şaft, trunk'lar, spawn kompleksi, oda kolları, lab blokları.</summary>
+        /// <summary>Dünyanın iskeleti (M8): şaft, trunk'lar, spawn kompleksi. Gerisi kapılar açıldıkça büyür.</summary>
         public static WorldDefinition Default { get; } = new WorldDefinition(new ISiteLayer[]
         {
-            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(), new ChamberLayer(), new LabLayer(),
+            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(),
         });
 
         public IReadOnlyList<ISiteLayer> Layers => view;

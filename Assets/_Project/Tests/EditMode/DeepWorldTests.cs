@@ -137,25 +137,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                             if (cell.Bounds.TouchesRegion(box)) expected.Add(cell);
                         }
 
-                        // M6b: lab katları Cells'te değil; blok, kat, sonra merdiven sırasıyla eklenir.
-                        foreach (Core.Labs.LabBlock block in site.LabBlocks)
-                        {
-                            if (!block.Bounds.TouchesRegion(box)) continue;
-
-                            for (int f = 0; f < block.FloorCount; f++)
-                            {
-                                foreach (StructureCell cell in block.GetFloor(f).Cells)
-                                {
-                                    if (cell.Bounds.TouchesRegion(box)) expected.Add(cell);
-                                }
-                            }
-
-                            for (int k = 0; k < block.StairCount; k++)
-                            {
-                                if (block.GetStair(k).Bounds.TouchesRegion(box)) expected.Add(block.GetStair(k));
-                            }
-                        }
-
                         Assert.That(output, Is.EqualTo(expected), $"{site}: {box}");
                     }
                 }
@@ -200,37 +181,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     }
                 }
             }
-        }
-
-        [Test]
-        public void ChamberDoors_ScaleWithDepth_AboutOneEverySpacing()
-        {
-            double depth = 0.0, deepDepth = 0.0, shallowDepth = 0.0;
-            int chambers = 0, deepChambers = 0, shallowChambers = 0, sites = 0;
-            foreach (int seed in Seeds)
-            {
-                foreach (SiteCoord coord in SiteTestKit.Square(Range))
-                {
-                    Site site = SiteGenerator.Generate(seed, Settings, coord);
-                    double meters = (site.Shape.MaxPortalY - site.Shape.MinPortalY) / 16.0;
-                    depth += meters;
-                    // Kol kapıları: oda kolları ve merdiven boşluğuna giden kollar (M6a).
-                    int arms = site.Chambers.Count + site.Stairwells.Count;
-                    chambers += arms;
-                    sites++;
-                    if (meters >= 2000) (deepDepth, deepChambers) = (deepDepth + meters, deepChambers + arms);
-                    if (meters <= 800) (shallowDepth, shallowChambers) = (shallowDepth + meters, shallowChambers + arms);
-                }
-            }
-
-            double spacing = depth / chambers;
-            TestContext.WriteLine($"{sites} site: kol kapısı ortalama {spacing:F1} m'de bir (ayar {Settings.ChamberDoorSpacingMeters} m); " +
-                                  $"derin şaftlarda {deepDepth / Math.Max(1, deepChambers):F1} m, sığlarda " +
-                                  $"{shallowDepth / Math.Max(1, shallowChambers):F1} m");
-            Assert.That(spacing, Is.InRange(Settings.ChamberDoorSpacingMeters * 0.8, Settings.ChamberDoorSpacingMeters * 1.25));
-            Assert.That(deepChambers, Is.GreaterThan(0));
-            Assert.That(deepDepth / deepChambers, Is.InRange(Settings.ChamberDoorSpacingMeters * 0.8, Settings.ChamberDoorSpacingMeters * 1.25),
-                "derin şaftta da aynı sıklık");
         }
 
         [Test]

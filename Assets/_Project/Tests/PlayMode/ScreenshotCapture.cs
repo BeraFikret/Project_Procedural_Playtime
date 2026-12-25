@@ -5,7 +5,6 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Interiors;
-using ProjectProceduralPlaytime.Core.Labs;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
@@ -58,11 +57,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             int seed = streamer.WorldSeed;
             WorldSettings settings = WorldSettings.Default;
 
-            // PPP_SCREENSHOTS=lab: yalnızca lab görüntüleri.
-            bool labOnly = Environment.GetEnvironmentVariable("PPP_SCREENSHOTS") == "lab";
-
             // Her dolgu tipi: en yakın şaftın en üst sahanlığından ortaya ve biraz aşağı.
-            if (!labOnly)
             {
                 foreach (InteriorLayout layout in new[] { InteriorLayout.Catwalks, InteriorLayout.StairMaze, InteriorLayout.CentralCore, InteriorLayout.Empty })
                 {
@@ -82,70 +77,6 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 var middle = new Vector3((float)giant.Shaft.Room.CenterXMeters, (float)top.Y - 300f, (float)giant.Shaft.Room.CenterZMeters);
                 yield return Capture(player, middle, Quaternion.Euler(-85f, 0f, 0f), "dev-saft-ortadan-yukari");
                 yield return Capture(player, middle, Quaternion.Euler(85f, 0f, 0f), "dev-saft-ortadan-asagi");
-            }
-
-            // M6b lab katları: kök sitede sığ, orta ve derin birer kat; köşe kavşağından koridor boyunca.
-            Site root = streamer.Source.GetSite(seed, SiteCoord.Root);
-            var shownTiers = new System.Collections.Generic.HashSet<int>();
-            foreach (LabBlock block in root.LabBlocks)
-            {
-                for (int f = 0; f < block.FloorCount; f++)
-                {
-                    LabFloor floor = block.GetFloor(f);
-                    int tier = floor.Department.Tier;
-                    if (!shownTiers.Add(tier)) continue;
-
-                    PrismRoom junction = floor.AtLocal(LabBlock.JunctionLocal(0, 0)).Rooms[0];
-                    var eye = new Vector3((float)junction.CenterXMeters, (float)junction.FloorYMeters + 1.7f, (float)junction.CenterZMeters);
-                    string name = $"lab-{(tier == 0 ? "sig" : tier == 1 ? "orta" : "derin")}-{floor.Department}-{block.Skeleton}";
-                    yield return Capture(player, eye, Quaternion.LookRotation(Vector3.right), name + "-X-koridoru");
-                    yield return Capture(player, eye, Quaternion.LookRotation(Vector3.forward), name + "-Z-koridoru");
-                }
-            }
-
-            // M6b aşama B: iki katlı oda (kapıdan galeriye doğru), galeriden aşağı, mobilyalı odalar.
-            bool tallShown = false;
-            var shownKinds = new System.Collections.Generic.HashSet<LabRoomType>();
-            foreach (LabBlock block in root.LabBlocks)
-            {
-                for (int f = 0; f < block.FloorCount; f++)
-                {
-                    LabFloor floor = block.GetFloor(f);
-                    foreach (StructureCell cell in floor.Cells)
-                    {
-                        if (cell.Kind != CellKind.Lab) continue;
-
-                        PrismRoom room = cell.Rooms[0];
-                        block.TryDescribe(cell.Id, out _, out LabRoomType kind);
-                        bool northDoor = room.GetEdge(2) == EdgeState.Door;
-                        float depth = (float)(room.HalfDepth / 16.0);
-                        var center = new Vector3((float)room.CenterXMeters, (float)room.FloorYMeters, (float)room.CenterZMeters);
-                        Vector3 toBack = northDoor ? Vector3.back : Vector3.forward;
-                        Vector3 nearDoor = center - toBack * (depth - 0.6f) + Vector3.up * 1.7f;
-                        int window = -1;
-                        for (int p = 0; p < cell.Portals.Count; p++) if (cell.Portals[p].Kind == EdgeState.Window) window = p;
-                        if (!tallShown && room.Height == LabBlock.TallRoomHeight && window >= 0 &&
-                            streamer.Source.TryGetLinkedCell(seed, cell, window, out StructureCell galleryCell))
-                        {
-                            tallShown = true;
-                            yield return Capture(player, nearDoor, Quaternion.LookRotation(toBack) * Quaternion.Euler(-25f, 0f, 0f),
-                                $"lab-iki-katli-{kind}");
-                            PrismRoom gallery = galleryCell.Rooms[0];
-                            var galleryEye = new Vector3((float)gallery.CenterXMeters, (float)gallery.FloorYMeters + 1.7f,
-                                (float)gallery.CenterZMeters);
-                            Vector3 toTall = new Vector3((float)(room.CenterXMeters - gallery.CenterXMeters), 0f,
-                                (float)(room.CenterZMeters - gallery.CenterZMeters)).normalized;
-                            yield return Capture(player, galleryEye, Quaternion.LookRotation(toTall) * Quaternion.Euler(30f, 0f, 0f),
-                                "lab-galeriden-asagi");
-                        }
-
-                        if (shownKinds.Count < 6 && room.HalfWidth >= 32 && shownKinds.Add(kind))
-                        {
-                            yield return Capture(player, nearDoor, Quaternion.LookRotation(toBack) * Quaternion.Euler(15f, 0f, 0f),
-                                $"lab-oda-{kind}");
-                        }
-                    }
-                }
             }
 
             UnityEngine.Object.Destroy(shot.gameObject);

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Hashing;
 using ProjectProceduralPlaytime.Core.Interiors;
-using ProjectProceduralPlaytime.Core.Labs;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Sites
@@ -14,7 +13,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
     /// </summary>
     public sealed class SiteContext
     {
-        private List<RampSegment> rampPlan;
         private Shaft shaft;
         private StructureCell shaftCell;
 
@@ -47,31 +45,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Ayrılmış tamsayı şekiller (site merkezine göre); ilki her zaman şaftın kendisidir.</summary>
         public List<ReservedShape> Reserved { get; } = new List<ReservedShape>();
 
-        /// <summary>
-        /// Rampa planı (deneme kapılarıyla güncellenir). İlk sorulduğunda o anki kapılarla kurulur; varsayılan dünyada
-        /// trunk ve spawn kapılarından sonra, oda kollarından önce. Kapılar rampaya sığmıyorsa hata verir.
-        /// </summary>
-        public List<RampSegment> RampPlan
-        {
-            get
-            {
-                if (rampPlan != null) return rampPlan;
-
-                if (Portals.Count == 0)
-                {
-                    throw new InvalidOperationException($"{Coord}: rampa planı için şaftta henüz kapı yok (trunk katmanından sonra sorulmalı).");
-                }
-
-                rampPlan = new List<RampSegment>();
-                if (!RampPlanner.TryPlan(SiteRules.SpecFor(Shape, Portals), Portals, rampPlan, out string error))
-                {
-                    throw new InvalidOperationException($"{Coord}: trunk kapıları rampaya sığmıyor. {error}");
-                }
-
-                return rampPlan;
-            }
-        }
-
         /// <summary>Connect aşamasından itibaren: kurulmuş şaft (kapı numaraları PortalSlots'ta, Portals sırasıyla).</summary>
         public Shaft Shaft
         {
@@ -100,14 +73,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Sitenin bütün hücreleri, sorgu sırasıyla.</summary>
         public List<StructureCell> Cells { get; } = new List<StructureCell>();
 
-        /// <summary>Yerleşmiş hazır oda modülleri (M7 aşama 3); hücreleri Cells'tedir.</summary>
-        public List<Modules.ModulePlacement> Modules { get; } = new List<Modules.ModulePlacement>();
-
         public List<StructureCell> Trunks { get; } = new List<StructureCell>();
-        public List<ChamberChain> Chambers { get; } = new List<ChamberChain>();
-        public List<StairwellChain> Stairwells { get; } = new List<StairwellChain>();
-        public List<LabEntrance> LabEntrances { get; } = new List<LabEntrance>();
-        public LabPlanStats LabStats { get; } = new LabPlanStats();
 
         public SiteContext(int worldSeed, WorldSettings settings, SiteCoord coord)
         {

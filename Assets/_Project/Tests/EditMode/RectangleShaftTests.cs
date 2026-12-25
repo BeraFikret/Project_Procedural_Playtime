@@ -105,8 +105,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
                 rectangles++;
                 Assert.That(site.Shaft.Spec.PathEdgeCount, Is.EqualTo(8));
-                foreach (ChamberChain chain in site.Chambers) Assert.That(chain.Direction8 % 2, Is.Zero, $"{site}");
-                foreach (StairwellChain chain in site.Stairwells) Assert.That(chain.Direction8 % 2, Is.Zero, $"{site}");
                 foreach (PrismRoom room in site.Shaft.Rooms) Assert.That(room.SideCount, Is.EqualTo(4));
             }
 
