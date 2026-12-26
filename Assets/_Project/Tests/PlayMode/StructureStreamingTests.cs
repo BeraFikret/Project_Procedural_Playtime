@@ -30,23 +30,24 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return null;
         }
 
-        // M5: üretilen odaların pencereleri yoktur (yalnızca kapı); pencere, sabit gözlem odasında denenir
-        // (CellDoorTests.Pencere_KomsuyuGosterir_AmaGecirmez). Burada her üç biçimden kapılar denenir.
+        // M8: odalar kapı açılınca büyür (dikdörtgen parçalar; yuvarlak ve sekizgen oda kolları kaldırıldı).
+        // Büyümüş parçaların bağlı kapılarından içeriden dışarı yürünür.
         [UnityTest]
-        public IEnumerator UretilenOdalar_KapidanGecilir([Values(RoomShape.Round, RoomShape.Rectangle, RoomShape.Octagon)] RoomShape shape)
+        public IEnumerator BuyuyenOdalar_KapidanGecilir()
         {
             CreateStreamer(true);
             int doors = 0;
-            foreach (StructureCell cell in RandomCells(r => r.Shape == shape))
+            foreach (StructureCell grown in GrownCells(r => r.HasFloor && r.HeightMeters >= 2.5, 12))
             {
-                PrismRoom room = cell.Rooms[0];
-                for (int edge = 0; edge < room.SideCount && doors < 5; edge++)
+                Assert.IsTrue(streamer.Growth.Ledger.TryGetCell(grown.Id, out StructureCell cell));
+                for (int p = 0; p < cell.Portals.Count && doors < 5; p++)
                 {
-                    if (room.GetEdge(edge) != EdgeState.Door) continue;
+                    CellPortal portal = cell.Portals[p];
+                    if (portal.Kind != EdgeState.Door || !portal.HasLink || !GrowthEngineCanWalk(portal)) continue;
 
                     float passed = 0f;
-                    yield return WalkThrough(cell, edge, true, value => passed = value);
-                    Assert.Greater(passed, 1.5f, $"Kapıdan geçemedi: {room} kenar {edge}");
+                    yield return WalkThroughPortal(cell, portal, value => passed = value);
+                    Assert.Greater(passed, 1.5f, $"Kapıdan geçemedi: {cell} portal {portal.Slot}");
                     doors++;
                 }
 
@@ -54,6 +55,35 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             Assert.AreEqual(5, doors);
+        }
+
+        private static bool GrowthEngineCanWalk(in CellPortal portal) =>
+            portal.Socket.Facing != SocketFacing.Up && portal.Socket.Facing != SocketFacing.Down;
+
+        // Kapının 2 m içinden kapıyı açıp dışarı doğru yürür; kapsül merkezinin kapı düzlemini ne kadar geçtiği.
+        private IEnumerator WalkThroughPortal(StructureCell cell, CellPortal portal, Action<float> passed)
+        {
+            DoorPlacement.Get(cell, portal, out Vec3 origin, out Vec3 forward, out _, out _, out _);
+            Vector3 middle = ToVector(origin);
+            Vector3 outward = new Vector3((float)forward.X, 0f, (float)forward.Z).normalized;
+            Vec3 inside = origin - forward * 2.0;
+            Aabb b = cell.Bounds;
+            bool inBox = inside.X > b.Min.X && inside.X < b.Max.X && inside.Z > b.Min.Z && inside.Z < b.Max.Z;
+            if (!inBox) outward = -outward;
+
+            streamer.TeleportTarget(middle - outward * 2f + Vector3.up * Eye);
+            yield return WaitUntilIdle();
+            Assert.IsTrue(streamer.TryGetDoor(portal.DoorId, out DoorView door), $"{cell}: kapı sahnede yok");
+            yield return SetDoor(door, true);
+            float farthest = float.NegativeInfinity;
+            for (int step = 0; step < 60; step++)
+            {
+                body.linearVelocity = new Vector3(outward.x * 5f, body.linearVelocity.y, outward.z * 5f);
+                yield return new WaitForFixedUpdate();
+                farthest = Mathf.Max(farthest, Vector3.Dot(body.position - middle, outward));
+            }
+
+            passed(farthest);
         }
 
         // Duvarın iç yüzüne 2 m kala başlar, dışarı doğru yürür; kapsül merkezinin iç yüzü ne kadar geçtiğini verir.
@@ -79,7 +109,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             CreateStreamer();
             int low = 0, tall = 0;
-            List<StructureCell> cells = RandomCells(r => r.HasFloor);
+            List<StructureCell> cells = GrownCells(r => r.HasFloor, 40);
             for (int i = 0; i < 40; i++)
             {
                 PrismRoom room = cells[i].Rooms[0];
@@ -100,9 +130,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 yield return null;
             }
 
-            TestContext.WriteLine($"40 oda: alçak {low}, yüksek {tall}");
+            // M8: büyüyen parçaların tavanı en çok ~6 m; 20 m'lik salonlar kaldırılan oda kollarındaydı.
+            TestContext.WriteLine($"40 büyümüş oda: alçak {low}, yüksek {tall}");
             Assert.Greater(low, 0);
-            Assert.Greater(tall, 0);
         }
 
         [UnityTest]
@@ -110,8 +140,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             CreateStreamer();
             Assert.AreEqual(6, TourStops.Count);
-            // Sıra: kök şaft, trunk ortası, komşu şaft, oda, başka çaplı şaft, spawn.
-            var kinds = new[] { CellKind.Shaft, CellKind.Trunk, CellKind.Shaft, CellKind.Room, CellKind.Shaft, CellKind.Room };
+            // Sıra: kök şaft, trunk ortası, komşu şaft, ikinci trunk ortası (M8: oda kolu yok), başka çaplı şaft, spawn.
+            var kinds = new[] { CellKind.Shaft, CellKind.Trunk, CellKind.Shaft, CellKind.Trunk, CellKind.Shaft, CellKind.Room };
             var seen = new HashSet<ulong>();
             for (int i = 0; i < 12; i++)
             {
@@ -167,6 +197,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         [UnityTest]
         public IEnumerator UzunYuruyus_ObjeSayisiSinirli_HavuzSabitlenir()
         {
+            lapCells = null;
             CreateStreamer(false, 0f);
             yield return Lap();
             yield return Lap();
@@ -184,10 +215,12 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             TestContext.WriteLine($"GameObject {objects}, yaratılan parça {created}, kapı {doors}");
         }
 
-        // Turun altı durağı ve sekiz rastgele oda.
+        // Turun altı durağı ve sekiz büyümüş oda (ilk turda büyür, kayıt kalıcı: sonraki turlar aynı odalar).
+        private List<StructureCell> lapCells;
+
         private IEnumerator Lap()
         {
-            List<StructureCell> cells = RandomCells(r => r.HasFloor);
+            List<StructureCell> cells = lapCells ?? (lapCells = GrownCells(r => r.HasFloor, 14));
             for (int i = 0; i < 14; i++)
             {
                 if (i < 6) TeleportToNextStop();
@@ -201,7 +234,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator YarimKalanKurulum_IptalEdilir_HataVermez()
         {
             CreateStreamer(false, 0f);
-            List<StructureCell> cells = RandomCells(r => r.HasFloor);
+            List<StructureCell> cells = GrownCells(r => r.HasFloor, 30);
             for (int i = 0; i < 30; i++)
             {
                 // Her karede başka hücreye sıçra: arka planda pişen mesh'ler yarıda bırakılır.

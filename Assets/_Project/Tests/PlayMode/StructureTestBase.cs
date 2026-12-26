@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
@@ -83,14 +83,22 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
-        // Site üreticisinin oda kollarındaki odalar (sabit kompleks hariç), orijine yakından uzağa. Siteler
-        // seyrek olduğu için (640 m'de bir şaft) kutu ±2 km'dir: ~6×6 site, yaklaşık 80 oda.
-        protected static List<StructureCell> RandomCells(Predicate<PrismRoom> match)
+        /// <summary>
+        /// M8: odalar kapı açılınca büyür. Akışın büyüme motoruyla kök sitenin kapılarından count oda büyütülür
+        /// (merdiven boşluğu hariç, tek odalı parçalar), orijine yakından uzağa.
+        /// </summary>
+        protected List<StructureCell> GrownCells(Predicate<PrismRoom> match, int count)
         {
             var cells = new List<StructureCell>();
-            new SiteStructureSource().Query(
-                Seed, new Aabb(new Vec3(-2000, -WorldSettings.Default.MaxWorldDepthMeters - 10, -2000), new Vec3(2000, 100, 2000)), cells);
-            cells.RemoveAll(c => c.Kind != CellKind.Room || TestComplex.TryGetCell(c.Id, out _) || !match(c.Rooms[0]));
+            GrowUntil(piece =>
+            {
+                foreach (StructureCell cell in piece.Cells)
+                {
+                    if (cell.Kind != CellKind.Stairwell && cell.Rooms.Count == 1 && match(cell.Rooms[0])) cells.Add(cell);
+                }
+
+                return cells.Count >= count;
+            }, out _, 4000);
             cells.Sort((a, b) => Distance(a).CompareTo(Distance(b)));
             return cells;
         }
@@ -361,6 +369,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Vector3 origin = middle - outward * 1f + Vector3.up * 1.7f;
                 bool hit = Physics.Raycast(origin, outward, out RaycastHit wall, 1.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 EdgeState state = room.GetEdge(edge);
+
+                // M8: büyüyen parçaların kapıları duvar ortasındaki ek açıklıklardır; ışın kapalı kanadına değer.
+                if (hit && state == EdgeState.Solid && streamer.TryGetDoor(wall.collider, out DoorView extra))
+                {
+                    Assert.AreEqual(DoorState.Closed, extra.State, $"{room} kenar {edge}: ek kapı");
+                    // 25 cm'lik duvar: sahibin içinden 0.15 m, karşı taraftan 0.25 m geride.
+                    bool atLeaf = Mathf.Abs(wall.distance - 1.15f) < 0.002f || Mathf.Abs(wall.distance - 1.25f) < 0.002f;
+                    Assert.IsTrue(atLeaf, $"{room} kenar {edge}: ek kapının kanadı duvarda değil ({wall.distance:F3} m)");
+                    continue;
+                }
+
                 bool isClosedDoor = state == EdgeState.Door && DoorAt(cell, edge).State == DoorState.Closed;
                 Assert.AreEqual(state == EdgeState.Solid || isClosedDoor, hit, $"{room} kenar {edge} {state}");
 
