@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
 using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Modules;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -12,8 +13,9 @@ using UnityEngine.TestTools;
 namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
     /// <summary>
-    /// M7 aşama 3 kabulü: yeni oda yalnızca prefab (bileşenler) + Bake + kütüphane ile dünyaya girer; motorun C#'ına
-    /// dokunulmaz. Oda burada koddan kurulur, Editor'da elle kurmakla aynı bileşenler.
+    /// Yeni oda yalnızca prefab (bileşenler) + Bake + kütüphane ile dünyaya girer; motorun C#'ına dokunulmaz. M8'de
+    /// modül bir büyüme şablonudur: kapı açılınca arkasında büyüyebilir. Oda burada koddan kurulur, Editor'da elle
+    /// kurmakla aynı bileşenler.
     /// </summary>
     public sealed class ModuleBakeTests : StructureTestBase
     {
@@ -27,6 +29,40 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             foreach (Object item in created) Object.Destroy(item);
             created.Clear();
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator NewRoom_FromPrefabBakeAndLibrary_GrowsBehindADoor()
+        {
+            GameObject room = NewRoom(new Vector3(0f, 0f, -2.25f));
+            var asset = ScriptableObject.CreateInstance<ModuleAsset>();
+            var library = ScriptableObject.CreateInstance<ModuleLibrary>();
+            created.Add(asset);
+            created.Add(library);
+            List<string> errors = ModuleBaker.Bake(room.GetComponent<ModuleAuthoring>(), asset);
+            Assert.That(errors, Is.Empty, string.Join("\n", errors));
+            library.SetModules(new[] { asset });
+
+            CreateStreamer(modules: library);
+            yield return WaitUntilIdle();
+            Assert.That(streamer.Growth.Catalog.TryGet(NewRoomId, out IGrowthTemplate template), "modül büyüme şablonu olmadı");
+            Assert.That(template.Tag, Is.EqualTo(GrowthTemplates.ModuleTag));
+
+            GrowthPiece piece = GrowUntil(p => p.ModulePlacement != null && p.ModulePlacement.Module.Id == NewRoomId, out int openings);
+            ModulePlacement placement = piece.ModulePlacement;
+            TestContext.WriteLine($"modül {openings}. açılışta büyüdü: {piece}");
+
+            // Odanın içine git: kabuk (zemin) motordan, içerik (Marker) prefab'dan gelir.
+            Vector3 pivot = ToVector(placement.PivotMeters);
+            streamer.TeleportTarget(pivot + Vector3.up);
+            yield return WaitUntilIdle();
+            for (int i = 0; i < 5; i++) yield return null;
+
+            Assert.That(streamer.TryGetModuleInstance(placement, out GameObject instance), "prefab içeriği sahnede yok");
+            Assert.That(instance.activeInHierarchy);
+            Assert.That(instance.transform.Find("Marker"), Is.Not.Null);
+            Assert.That(Physics.Raycast(pivot + Vector3.up * 1.5f, Vector3.down, out RaycastHit floor, 3f), "zemin yok");
+            Assert.That(floor.point.y, Is.EqualTo(pivot.y).Within(0.01f));
         }
 
         [Test]
@@ -62,6 +98,5 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             return root;
         }
 
-        private static Vector3 ToVector(Core.Geometry.Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
     }
 }

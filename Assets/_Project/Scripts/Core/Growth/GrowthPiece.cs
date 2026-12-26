@@ -35,6 +35,11 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public IReadOnlyList<PortalLink> Links => links;
 
+        /// <summary>Merdiven boşluğu parçasıysa yerleşmiş boşluk (her çağrıda yeniden kurulur); değilse null.</summary>
+        public Interiors.Stairwell CreateStairwell() => Shape is StairwellGrowthShape stairs
+            ? stairs.CreateWell(CellIds[0], Entry.Frame, Entry.QuarterTurns, Entry.OffsetX, Entry.OffsetY, Entry.OffsetZ)
+            : null;
+
         public GrowthPiece(int index, LedgerEntry entry, IGrowthTemplate template)
         {
             Index = index;

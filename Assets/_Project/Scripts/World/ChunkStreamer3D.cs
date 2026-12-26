@@ -101,7 +101,6 @@ namespace ProjectProceduralPlaytime.World
         private bool hasPendingDoor;
         private ulong pendingDoor;
         private ulong pendingCell;
-        private double pendingSince;
         private bool hasTargetSite;
         private bool isNoclip;
         private bool showAllCells;
@@ -355,6 +354,10 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Arkası kurulmayı bekleyen, açılacak kapı mı?</summary>
         public bool IsOpeningDoor(DoorView door) => hasPendingDoor && door != null && door.DoorId == pendingDoor;
 
+        /// <summary>Çözülmemiş ama henüz büyüyemeyen açıklık mı (vent, kapak: aşama 2)?</summary>
+        public bool IsNotYetOpenable(DoorView door) =>
+            door != null && growth.IsUnresolved(door.Portal) && !GrowthEngine.CanGrow(door.Portal);
+
         /// <summary>Son kapı açma denemesinin ana iş parçacığı süresi (karar + yenileme, ms).</summary>
         public float LastDoorAttemptMs { get; private set; }
 
@@ -395,7 +398,12 @@ namespace ProjectProceduralPlaytime.World
         public bool TryToggleDoor(DoorView door)
         {
             if (hasPendingDoor) return door.DoorId == pendingDoor;
-            if (door.State == DoorState.Closed && !door.IsMoving && growth.IsUnresolved(door.Portal)) return TryGrowBehind(door);
+            if (door.State == DoorState.Closed && !door.IsMoving && growth.IsUnresolved(door.Portal))
+            {
+                // Vent ve kapak aşama 2'de büyür; o zamana kadar açılmaz, karar da verilmez.
+                return GrowthEngine.CanGrow(door.Portal) && TryGrowBehind(door);
+            }
+
             if (!door.TryToggle()) return false;
             if (seenDoorVersion != doorStates.Version) Refresh();
             return true;
@@ -414,7 +422,6 @@ namespace ProjectProceduralPlaytime.World
                 hasPendingDoor = true;
                 pendingDoor = WorldLedger.DoorOf(entry);
                 pendingCell = growth.Ledger.CellBehind(entry, owner.Id);
-                pendingSince = Time.timeAsDouble;
             }
 
             // Kapı yeniden yerleşir: arkası büyüdüyse öbür tarafın çerçevesiyle.
@@ -425,12 +432,21 @@ namespace ProjectProceduralPlaytime.World
         }
 
         // Bekleyen kapının arkası kurulduysa kapıyı açar. Kapı sahneden çıktıysa (oyuncu uzaklaştı) vazgeçer.
+        // Arkası çizilmeden ve collider'ı hazır olmadan kapı açılmaz.
         private void OpenPendingDoor()
         {
-            if (!hasPendingDoor || !IsCellBuilt(pendingCell)) return;
+            if (!hasPendingDoor) return;
+
+            if (!doors.TryGet(pendingDoor, out DoorView view))
+            {
+                hasPendingDoor = false;
+                return;
+            }
+
+            if (!IsCellBuilt(pendingCell)) return;
 
             hasPendingDoor = false;
-            if (!doors.TryGet(pendingDoor, out DoorView view) || view.State != DoorState.Closed) return;
+            if (view.State != DoorState.Closed) return;
 
             view.TryToggle();
             if (seenDoorVersion != doorStates.Version) Refresh();
@@ -439,11 +455,8 @@ namespace ProjectProceduralPlaytime.World
         // Hücrenin istenen bütün parçaları kuruldu ve collider'ları hazır mı?
         private bool IsCellBuilt(ulong cellId)
         {
-            if (planner.GetTier(cellId) == CellTier.Hidden)
-            {
-                // Plan henüz görmediyse kısa bir süre beklenir; sonra kapı yine açılır (görünmeyecek hücre).
-                return Time.timeAsDouble - pendingSince > 2.0;
-            }
+            // Plan hücreyi henüz görmediyse beklenir (kapalı kapının arkası Prepared olur).
+            if (planner.GetTier(cellId) == CellTier.Hidden) return false;
 
             for (int i = nextLoadIndex; i < loadQueue.Count; i++)
             {
@@ -528,6 +541,7 @@ namespace ProjectProceduralPlaytime.World
             isInteriorReady = IsInteriorReady;
             UseLibraryForGrowth();
             growth = source.Growth(worldSeed);
+            growth.WarmUp();
             CreatePool();
             doors.Locks = growth;
             PrepareSitesAround(target.position);

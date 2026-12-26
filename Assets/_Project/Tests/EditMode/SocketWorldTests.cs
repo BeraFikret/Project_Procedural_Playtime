@@ -6,16 +6,19 @@ using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
-    /// <summary>Soketlerin dünyadaki kabulü (M7 aşama 2): açılan kapının arkası boş değil, bağlı kapılar hizalı.</summary>
+    /// <summary>
+    /// Soketlerin dünyadaki kabulü: bağlı kapının arkası dolu ve hizalı; bağlantısız kapı (M8) çözülmemiştir:
+    /// arkasında hücre yok, kilitli değil.
+    /// </summary>
     public sealed class SocketWorldTests
     {
         private const int Range = 2;
 
         [Test]
-        public void NoOpenableDoor_HasAVoidBehindIt_AndLinkedDoorsAreAligned()
+        public void LinkedDoors_HaveACellBehind_AndAreAligned_UnlinkedDoorsAreUnresolved()
         {
             var source = new SiteStructureSource();
-            int doors = 0, locked = 0, linked = 0;
+            int doors = 0, unresolved = 0, linked = 0;
             double worstGap = 0.0;
             foreach (SiteCoord coord in SiteTestKit.Square(Range))
             {
@@ -28,13 +31,15 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         if (portal.Kind != EdgeState.Door) continue;
 
                         doors++;
-                        if (portal.IsLockedDoor())
+                        Assert.That(portal.IsLockedDoor(), Is.False, $"{cell} portal {p}: denenmemiş kapı kilitli");
+                        if (!portal.HasLink)
                         {
-                            locked++;
+                            Assert.That(source.TryGetLinkedCell(SiteTestKit.Seed, cell, p, out _), Is.False, $"{cell} portal {p}: çözülmemiş kapının arkasında hücre var");
+                            unresolved++;
                             continue;
                         }
 
-                        Assert.That(source.TryGetLinkedCell(SiteTestKit.Seed, cell, p, out StructureCell other), $"{cell} portal {p}: açılır kapının arkası boş");
+                        Assert.That(source.TryGetLinkedCell(SiteTestKit.Seed, cell, p, out StructureCell other), $"{cell} portal {p}: bağlı kapının arkası boş");
                         if (!portal.OwnsDoor) continue;
 
                         // Eski hizalama yolu: iki tarafın kapak yeri aynı nokta, yönler zıt (eğik şaft duvarları dahil).
@@ -51,7 +56,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             }
 
             Assert.That(worstGap, Is.LessThan(1e-3), "bağlı kapılar hizasız");
-            TestContext.WriteLine($"{doors} kapı, {linked} bağlı çift, {locked} kilitli; en büyük kayma {worstGap:E2} m");
+            TestContext.WriteLine($"{doors} kapı, {linked} bağlı çift, {unresolved} çözülmemiş; en büyük kayma {worstGap:E2} m");
         }
 
         private static int IndexOfDoor(StructureCell cell, ulong doorId)

@@ -36,6 +36,9 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         /// <summary>Son kararın süresi (ms) ve metni (HUD).</summary>
         public double LastDecisionMilliseconds { get; private set; }
+
+        /// <summary>Son kararın kayda yazılma (parça hücrelerinin kurulması) payı (ms).</summary>
+        public double LastApplyMilliseconds { get; private set; }
         public string LastDecision { get; private set; } = "henüz kapı açılmadı";
 
         public GrowthEngine(int worldSeed, SiteStructureSource source, GrowthCatalog catalog = null, IGrowthRules rules = null,
@@ -52,6 +55,13 @@ namespace ProjectProceduralPlaytime.Core.Growth
         /// <summary>Kapı çözülmemiş mi: kapı, sabit bağlantısı yok ve kayıtta kararı yok?</summary>
         public bool IsUnresolved(in CellPortal portal) =>
             portal.Kind == EdgeState.Door && !portal.HasLink && !portal.Socket.IsLocked && !Ledger.TryGetEntry(portal.DoorId, out _);
+
+        /// <summary>
+        /// Arkası büyüyebilir mi? Aşama 1'de yalnızca duvardaki kapı ("door"); vent ve zemin/tavan kapağı aşama 2'de.
+        /// </summary>
+        public static bool CanGrow(in CellPortal portal) =>
+            portal.Socket.Type == SocketTypeCatalog.Door && portal.Socket.Facing != SocketFacing.Up &&
+            portal.Socket.Facing != SocketFacing.Down;
 
         /// <summary>Kapı kilitli mi (sabit kilit ya da denenmiş ve sığmamış)?</summary>
         public bool IsLocked(in CellPortal portal, out string reason)
@@ -83,6 +93,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
             CellPortal portal = cell.Portals[portalIndex];
             if (portal.Kind != EdgeState.Door || portal.HasLink || portal.Socket.IsLocked) return null;
             if (Ledger.TryGetEntry(portal.DoorId, out LedgerEntry existing)) return existing;
+            if (!CanGrow(portal)) return null;
 
             watch.Restart();
             int sequence = Ledger.Count;
@@ -96,11 +107,53 @@ namespace ProjectProceduralPlaytime.Core.Growth
                 entry = Decide(socket, sequence, TagOf(cell));
             }
 
+            double decided = watch.Elapsed.TotalMilliseconds;
             Ledger.Apply(entry);
             watch.Stop();
             LastDecisionMilliseconds = watch.Elapsed.TotalMilliseconds;
+            LastApplyMilliseconds = LastDecisionMilliseconds - decided;
             LastDecision = Describe(entry);
             return entry;
+        }
+
+        /// <summary>
+        /// Isınma (oyun başında bir kez): karar yolunu kayda hiçbir şey yazmadan bir kez dolaşır; ilk kapının açılış
+        /// karesi kodun ilk çağrı maliyetini (JIT) ve kök çevresinin iskelet hacimlerini ödemesin.
+        /// </summary>
+        public void WarmUp()
+        {
+            // Kökün üstünde, havada bir soket (şaft sütunu ve trunk'lar dışında): şablonların çoğu sığar.
+            var frame = new GrowthFrame(200.0, 300 * StructureUnits.PerMeter, 200.0);
+            var socket = new GrowthSocket(0x5EEDUL, 0UL, 0, SocketTypeCatalog.Door, SocketFacing.East, 180, 240, frame, 0, 0, 0);
+            Decide(socket, Ledger.Count, "trunk");
+            FindSkeletonSocket(socket, out _);
+
+            // Kayda yazma ve okuma yolları atılacak bir kayıtta; gerçek kayıt değişmez.
+            var scratch = new WorldLedger(Catalog);
+            foreach (IGrowthTemplate template in Catalog.Templates)
+            {
+                for (int v = 0; v < template.VersionCount; v++)
+                {
+                    if (!TryPlace(socket, template, v, scratch.Count, out LedgerEntry entry, out _)) continue;
+
+                    scratch.Apply(entry);
+                    Describe(entry);
+                    scratch.Overlaps(scratch.Pieces[scratch.Count - 1].Bounds, Tolerance);
+                    socket = new GrowthSocket(socket.Id + 1, 0UL, 0, socket.Type, socket.Facing, socket.Width, socket.Height,
+                        new GrowthFrame(frame.OriginX, frame.OriginY, frame.OriginZ + 64.0 * (scratch.Count + 1)), 0, 0, 0);
+                }
+            }
+
+            // Kök sitenin ilk çözülmemiş kapısı: iskelet soketinin okunması ve karar (yazılmadan).
+            foreach (StructureCell cell in source.GetSite(WorldSeed, SiteCoord.Root).Cells)
+            {
+                for (int p = 0; p < cell.Portals.Count; p++)
+                {
+                    if (!IsUnresolved(cell.Portals[p]) || !CanGrow(cell.Portals[p])) continue;
+                    if (TryGetSocket(cell, p, out GrowthSocket door, out _)) Decide(door, Ledger.Count, TagOf(cell));
+                    return;
+                }
+            }
         }
 
         /// <summary>Portalın büyüme soketi: parçada kayıttan, iskelette duvarın dış yüzünden (yeni çerçeve).</summary>
@@ -286,6 +339,12 @@ namespace ProjectProceduralPlaytime.Core.Growth
             const double Reach = 0.25;
             var probe = new Aabb(new Vec3(socket.X - Reach, StructureUnits.ToMeters(socket.Y) - Reach, socket.Z - Reach),
                 new Vec3(socket.X + Reach, StructureUnits.ToMeters(socket.Y) + Reach, socket.Z + Reach));
+
+            // İskelet kapısı iskeletin dış yüzündedir: seed'den hesaplanan hacme değmeyen çıkış için site ve iç
+            // dolgu bandı üretilmez (kararın süresi buna bağlı kalmasın).
+            match = default;
+            if (!skeleton.Overlaps(probe, Tolerance, out _)) return false;
+
             source.QuerySkeleton(WorldSeed, probe, nearby);
             foreach (StructureCell cell in nearby)
             {
@@ -300,7 +359,6 @@ namespace ProjectProceduralPlaytime.Core.Growth
                 }
             }
 
-            match = default;
             return false;
         }
 

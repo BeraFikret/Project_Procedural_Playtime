@@ -148,7 +148,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
-        public void ExtraOpenings_BecomePortals_WithAlignedSockets_AndDanglingDoorsLock()
+        public void ExtraOpenings_BecomePortals_WithAlignedSockets_AndDanglingDoorsAreUnresolved()
         {
             StructureCell a = SocketTestCells.CellA, b = SocketTestCells.CellB;
             Assert.That(a.Portals.Count, Is.EqualTo(4));
@@ -163,12 +163,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(linked.Socket.Z, Is.EqualTo(-28));
             Assert.That(linked.IsLockedDoor(), Is.False);
 
-            // Boşa açılan kapı, vent ve kapak kilitlidir; nedeni yazılıdır.
+            // M8: boşa açılan kapı, vent ve kapak kilitli DEĞİL, çözülmemiştir (bağlantısız, kapalı); kilit ancak
+            // açma denemesinde doğar.
             for (int i = 1; i < 4; i++)
             {
                 CellPortal portal = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, i))];
-                Assert.That(portal.IsLockedDoor(), $"{portal.Socket}");
-                Assert.That(portal.Socket.LockReason, Is.Not.Empty);
+                Assert.That(portal.IsLockedDoor(), Is.False, $"{portal.Socket}");
+                Assert.That(portal.HasLink, Is.False);
+                Assert.That(portal.Socket.LockReason, Is.Null.Or.Empty);
             }
 
             Socket hatch = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 3))].Socket;
@@ -192,8 +194,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void LockedDoors_NeverOpen_AndHideWhatIsBehind()
         {
-            StructureCell a = SocketTestCells.CellA;
-            CellPortal locked = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 1))];
+            // Sabit kilitli açıklık (Locked("test")): hiç açılmaz.
+            StructureCell a = new StructureCell(SocketTestCells.IdA, CellKind.Room, new[]
+            {
+                PrismRoom.CreateRectangle(SocketTestCells.IdA, 0, 0, 64, 56, 0, SocketTestCells.FloorY, 48, wallCentimeters: 25)
+                    .WithOpening(RoomOpening.InWall("door", 1, -16, 0, 180, 240).Locked("test"))
+            });
+            CellPortal locked = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 0))];
+            Assert.That(locked.IsLockedDoor());
             var store = new DoorStateStore();
             store.Set(locked, DoorState.Open);
             Assert.That(store.Get(locked), Is.EqualTo(DoorState.Closed));
@@ -215,7 +223,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var prepared = new List<StructureCell>();
             visibility.Compute(cellA, new Vec3(0, 201, 0), store, rendered, prepared);
             Assert.That(rendered, Is.EqualTo(new[] { cellA }));
-            Assert.That(prepared.Count, Is.EqualTo(1), "yalnızca bağlı kapalı kapının arkası");
+            Assert.That(prepared.Count, Is.EqualTo(1), "yalnızca bağlı kapalı kapının arkası (çözülmemişin arkası yok)");
 
             // Kilitsiz hali (bağlantı varsayılanı açık): B görünür.
             StructureCell freeA = SocketTestCells.CellA;

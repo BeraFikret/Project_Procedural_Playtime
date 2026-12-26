@@ -27,9 +27,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
         private static readonly (int Seed, ulong Digest)[] Golden =
         {
-            (12345, 0x0UL),
-            (0, 0x0UL),
-            (-7, 0x0UL),
+            (12345, 0xCDD549103DE8AA5EUL),
+            (0, 0x2C6135E98856AF0FUL),
+            (-7, 0x54F1E4606A099560UL),
         };
 
         private static IEnumerable<int> Seeds()

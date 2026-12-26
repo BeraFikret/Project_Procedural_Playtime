@@ -5,6 +5,7 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
@@ -456,10 +457,21 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.Greater(split, 0, "merdivenli parça ayrışmalı");
         }
 
+        // M8: merdiven boşluğu kapı açılınca büyür. Akışın kendi büyüme motoruyla kök sitenin kapılarından
+        // (ve büyüyen parçaların çıkışlarından) sırayla açılır, ilk merdiven boşluğunun ilk kolu kullanılır.
         private StairLine FindStairwellFlight()
         {
-            // M8: merdiven boşlukları artık kapı açılınca büyür; büyüme aşamasında buraya bağlanacak.
-            Assert.Inconclusive("Merdiven boşluğu büyümeden gelecek (M8 aşama 1, ara durum).");
+            GrowthPiece piece = GrowUntil(p => p.CreateStairwell() != null, out int openings);
+            Stairwell well = piece.CreateStairwell();
+            foreach (InteriorPiece flight in well.Pieces)
+            {
+                if (flight.Kind != InteriorPieceKind.Stair) continue;
+
+                return Line(flight, well.OriginX, well.OriginZ, well.AxisX, well.AxisZ, well.Id,
+                    $"büyüyen merdiven boşluğu {well.Id:X} ({openings}. açılış)");
+            }
+
+            Assert.Fail("Merdiven boşluğunun kolu yok.");
             return default;
         }
 

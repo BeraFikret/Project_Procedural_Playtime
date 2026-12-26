@@ -65,12 +65,18 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public override int SlotOf(int socket) => CellPortal.SlotOf(socket, Stairwell.LandingEdge(doors[socket]));
 
+        /// <summary>Yerleşmiş merdiven boşluğu (kolları ve sahanlıklarıyla; testler ve Build için).</summary>
+        public Stairwell CreateWell(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz)
+        {
+            SocketPiece.Rotate(length / 2 + WallUnits, 0, quarterTurns, out int cx, out int cz);
+            return new Stairwell(cellId, frame.WorldX(cx + dx), frame.WorldZ(cz + dz), 90 * quarterTurns, length, width,
+                frame.OriginY + dy, flights, false, doors, WallCentimeters);
+        }
+
         public override StructureCell[] Build(
             ulong[] cellIds, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz, IReadOnlyList<PortalLink> links)
         {
-            SocketPiece.Rotate(length / 2 + WallUnits, 0, quarterTurns, out int cx, out int cz);
-            var well = new Stairwell(cellIds[0], frame.WorldX(cx + dx), frame.WorldZ(cz + dz), 90 * quarterTurns, length, width,
-                frame.OriginY + dy, flights, false, doors, WallCentimeters);
+            Stairwell well = CreateWell(cellIds[0], frame, quarterTurns, dx, dy, dz);
             var array = new PortalLink[links.Count];
             for (int i = 0; i < array.Length; i++) array[i] = links[i];
             return new[] { well.ToCell(array) };

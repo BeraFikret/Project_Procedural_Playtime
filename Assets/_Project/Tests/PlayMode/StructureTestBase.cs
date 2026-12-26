@@ -5,6 +5,7 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -145,6 +146,50 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         /// <summary>Akışın kendi kaynağından kök site (aynı nesneler).</summary>
         protected Site RootSite => streamer.Source.GetSite(Seed, SiteCoord.Root);
+
+        /// <summary>
+        /// M8: akışın büyüme motoruyla kök sitenin çözülmemiş kapılarını (ve büyüyen parçaların çıkışlarını) sırayla
+        /// açar; istenen ilk parçayı döndürür. Akış kaydın sürümünü görüp sahneyi yeniler.
+        /// </summary>
+        protected GrowthPiece GrowUntil(Predicate<GrowthPiece> match, out int openings, int maxOpenings = 600)
+        {
+            GrowthEngine growth = streamer.Growth;
+            var queue = new Queue<(ulong Cell, int Slot, StructureCell Skeleton)>();
+            foreach (StructureCell cell in RootSite.Cells) EnqueueDoors(growth, cell, cell, queue);
+
+            for (openings = 0; openings < maxOpenings && queue.Count > 0;)
+            {
+                (ulong id, int slot, StructureCell skeleton) = queue.Dequeue();
+                StructureCell cell = skeleton;
+                if (cell == null && !growth.Ledger.TryGetCell(id, out cell)) continue;
+
+                int index = cell.IndexOfSlot(slot);
+                if (!growth.IsUnresolved(cell.Portals[index])) continue;
+
+                int before = growth.Ledger.Pieces.Count;
+                growth.Open(cell, index);
+                openings++;
+                for (int i = before; i < growth.Ledger.Pieces.Count; i++)
+                {
+                    GrowthPiece piece = growth.Ledger.Pieces[i];
+                    if (match(piece)) return piece;
+
+                    foreach (StructureCell grown in piece.Cells) EnqueueDoors(growth, grown, null, queue);
+                }
+            }
+
+            Assert.Fail($"{openings} açılışta istenen parça büyümedi.");
+            return null;
+        }
+
+        private static void EnqueueDoors(GrowthEngine growth, StructureCell cell, StructureCell skeleton,
+            Queue<(ulong Cell, int Slot, StructureCell Skeleton)> queue)
+        {
+            foreach (CellPortal portal in cell.Portals)
+            {
+                if (growth.IsUnresolved(portal) && GrowthEngine.CanGrow(portal)) queue.Enqueue((cell.Id, portal.Slot, skeleton));
+            }
+        }
 
         protected static CellPortal PortalAtSlot(StructureCell cell, int slot)
         {

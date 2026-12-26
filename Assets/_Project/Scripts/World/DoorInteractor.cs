@@ -18,12 +18,16 @@ namespace ProjectProceduralPlaytime.World
         private readonly GUIContent refusedHint = new GUIContent("Kapının arasında duruyorsun");
         private readonly GUIContent lockedHint = new GUIContent("Kilitli");
         private readonly GUIContent openingHint = new GUIContent("Kapı açılıyor…");
+        private readonly GUIContent notYetHint = new GUIContent("Bu kapak henüz açılmıyor");
         private string lockedReason;
         private GUIStyle style;
         private float refusedUntil;
 
         /// <summary>Şu an bakılan kapı; yoksa null.</summary>
         public DoorView LookedDoor { get; private set; }
+
+        /// <summary>Ekrandaki ipucunun metni; kapıya bakılmıyorsa null.</summary>
+        public string HintText => LookedDoor == null ? null : SelectHint().text;
 
         /// <summary>Referansları koddan verir (testler ve sahne kurulum script'i için).</summary>
         public void Configure(Transform cameraTransform, ChunkStreamer3D streamer)
@@ -81,9 +85,12 @@ namespace ProjectProceduralPlaytime.World
                 style.normal.textColor = Color.white;
             }
 
-            // M8: denenmemiş kapı kilitli görünmez; kilit yalnızca bir açma denemesinden sonra (nedeniyle).
-            bool isOpen = LookedDoor.State != DoorState.Closed && !LookedDoor.IsClosing;
-            GUIContent hint;
+            GUI.Box(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.6f, 360f, 32f), SelectHint(), style);
+        }
+
+        // M8: denenmemiş kapı kilitli görünmez; kilit yalnızca bir açma denemesinden sonra (nedeniyle).
+        private GUIContent SelectHint()
+        {
             if (LookedDoor.IsLocked)
             {
                 string reason = LookedDoor.LockReason;
@@ -93,11 +100,14 @@ namespace ProjectProceduralPlaytime.World
                     lockedHint.text = string.IsNullOrEmpty(reason) ? "Kilitli" : $"Kilitli: {reason}";
                 }
 
-                hint = lockedHint;
+                return lockedHint;
             }
-            else if (streamer.IsOpeningDoor(LookedDoor)) hint = openingHint;
-            else hint = Time.unscaledTime < refusedUntil ? refusedHint : isOpen ? closeHint : openHint;
-            GUI.Box(new Rect(Screen.width * 0.5f - 180f, Screen.height * 0.6f, 360f, 32f), hint, style);
+
+            if (streamer.IsOpeningDoor(LookedDoor)) return openingHint;
+            if (streamer.IsNotYetOpenable(LookedDoor)) return notYetHint;
+
+            bool isOpen = LookedDoor.State != DoorState.Closed && !LookedDoor.IsClosing;
+            return Time.unscaledTime < refusedUntil ? refusedHint : isOpen ? closeHint : openHint;
         }
     }
 }
