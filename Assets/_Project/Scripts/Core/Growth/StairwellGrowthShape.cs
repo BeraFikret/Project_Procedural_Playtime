@@ -1,0 +1,79 @@
+using System;
+using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.Core.Structures;
+
+namespace ProjectProceduralPlaytime.Core.Growth
+{
+    /// <summary>
+    /// Merdiven boşluğu (Stairwell, 0.25 m duvarla): giriş en üst sahanlığın batı ucunda, çıkışlar alt
+    /// sahanlıklarda (çift sahanlık batı, tek sahanlık doğu ucu). Yerel çerçeve girişin dış yüz ortasıdır.
+    /// </summary>
+    public sealed class StairwellGrowthShape : GrowthShape
+    {
+        public const int WallCentimeters = 25;
+        private const int WallUnits = 4;
+        private const int FloorUnits = 8;
+        private const int CeilingUnits = 4;
+
+        private readonly int length;
+        private readonly int width;
+        private readonly int flights;
+        private readonly int[] doors;
+        private readonly GridBox[] boxes;
+        private readonly Socket[] sockets;
+
+        /// <param name="doors">Kapılı sahanlıklar; ilki 0 (giriş).</param>
+        public StairwellGrowthShape(int length, int width, int flights, IReadOnlyList<int> doors)
+        {
+            if (!Stairwell.AreValid(length, width)) throw new ArgumentException($"{length}x{width}: merdiven boşluğuna uygun değil.");
+            if (doors == null || doors.Count < 1 || doors[0] != 0) throw new ArgumentException("İlk kapı giriş (0) olmalı.", nameof(doors));
+
+            this.length = length;
+            this.width = width;
+            this.flights = flights;
+            this.doors = new List<int>(doors).ToArray();
+            int rise = Stairwell.RiseFor(length);
+            int halfAcross = width / 2 + WallUnits;
+            boxes = new[]
+            {
+                new GridBox(0, -flights * rise - FloorUnits, -halfAcross, length + 2 * WallUnits,
+                    Stairwell.TopClearance + CeilingUnits, halfAcross),
+            };
+            sockets = new Socket[this.doors.Length];
+            for (int k = 0; k < sockets.Length; k++)
+            {
+                int landing = this.doors[k];
+                bool west = Stairwell.LandingEdge(landing) == Stairwell.West;
+                sockets[k] = new Socket(0, SocketTypeCatalog.Door, west ? 0 : length + 2 * WallUnits, -landing * rise, 0,
+                    west ? SocketFacing.West : SocketFacing.East, 180, 240);
+            }
+
+            // Kurulabildiğini baştan dene (geçersiz sürüm katalogda kalmasın).
+            new Stairwell(1, 0, 0, 0, length, width, 0, flights, false, this.doors, WallCentimeters);
+        }
+
+        public override CellKind Kind => CellKind.Stairwell;
+
+        public override IReadOnlyList<GridBox> Boxes => boxes;
+
+        public override IReadOnlyList<Socket> Sockets => sockets;
+
+        public override int CellCount => 1;
+
+        public override int CellOf(int socket) => 0;
+
+        public override int SlotOf(int socket) => CellPortal.SlotOf(socket, Stairwell.LandingEdge(doors[socket]));
+
+        public override StructureCell[] Build(
+            ulong[] cellIds, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz, IReadOnlyList<PortalLink> links)
+        {
+            SocketPiece.Rotate(length / 2 + WallUnits, 0, quarterTurns, out int cx, out int cz);
+            var well = new Stairwell(cellIds[0], frame.WorldX(cx + dx), frame.WorldZ(cz + dz), 90 * quarterTurns, length, width,
+                frame.OriginY + dy, flights, false, doors, WallCentimeters);
+            var array = new PortalLink[links.Count];
+            for (int i = 0; i < array.Length; i++) array[i] = links[i];
+            return new[] { well.ToCell(array) };
+        }
+    }
+}

@@ -144,6 +144,13 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Bake (arka plan): ").Append(bakeMs.ToString("F2")).Append(" ms/parça, ");
             builder.Append(s.BakedPartCount).Append(" parça");
             builder.Append("\nBakılan kapı: ").Append(DoorName(doorInteractor != null ? doorInteractor.LookedDoor : null));
+            if (s.Growth == null) return;
+
+            // M8: kapı açılınca üretim.
+            builder.Append("\nBüyüme: son karar ").Append(s.Growth.LastDecision);
+            builder.Append(" (").Append(s.Growth.LastDecisionMilliseconds.ToString("F2")).Append(" ms)");
+            builder.Append("   Parça: ").Append(s.Growth.Ledger.Pieces.Count);
+            builder.Append("   Kayıt: ").Append(s.Growth.Ledger.Count);
         }
 
         private void AppendNoclip()

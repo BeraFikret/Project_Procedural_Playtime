@@ -4,6 +4,7 @@ using System.Diagnostics;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Pooling;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
@@ -93,6 +94,14 @@ namespace ProjectProceduralPlaytime.World
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
+
+        // Kapı açılınca üretim (M8): karar verilmiş, arkası kurulunca açılacak kapı.
+        private GrowthEngine growth;
+        private int seenLedgerVersion;
+        private bool hasPendingDoor;
+        private ulong pendingDoor;
+        private ulong pendingCell;
+        private double pendingSince;
         private bool hasTargetSite;
         private bool isNoclip;
         private bool showAllCells;
@@ -340,6 +349,15 @@ namespace ProjectProceduralPlaytime.World
             source = new SiteStructureSource(definition: definition);
         }
 
+        /// <summary>Kapı açılınca üretim ve kaydı (Awake'ten sonra).</summary>
+        public GrowthEngine Growth => growth;
+
+        /// <summary>Arkası kurulmayı bekleyen, açılacak kapı mı?</summary>
+        public bool IsOpeningDoor(DoorView door) => hasPendingDoor && door != null && door.DoorId == pendingDoor;
+
+        /// <summary>Son kapı açma denemesinin ana iş parçacığı süresi (karar + yenileme, ms).</summary>
+        public float LastDoorAttemptMs { get; private set; }
+
         /// <summary>Görünen modüllerin prefab içerikleri (modül yoksa null).</summary>
         internal ModuleViewSet Modules => modules;
 
@@ -376,8 +394,68 @@ namespace ProjectProceduralPlaytime.World
         /// </summary>
         public bool TryToggleDoor(DoorView door)
         {
+            if (hasPendingDoor) return door.DoorId == pendingDoor;
+            if (door.State == DoorState.Closed && !door.IsMoving && growth.IsUnresolved(door.Portal)) return TryGrowBehind(door);
             if (!door.TryToggle()) return false;
             if (seenDoorVersion != doorStates.Version) Refresh();
+            return true;
+        }
+
+        // Çözülmemiş kapı: karar bu karede verilir; kapı, arkası çizilip collider'ı hazır olunca açılır (boşluk
+        // görünmez). Kilitlenirse false (ipucu "Kilitli" olur).
+        private bool TryGrowBehind(DoorView door)
+        {
+            long start = Stopwatch.GetTimestamp();
+            StructureCell owner = door.Owner;
+            LedgerEntry entry = growth.Open(owner, owner.IndexOfSlot(door.Portal.Slot));
+            bool grew = entry != null && entry.Outcome != GrowthOutcome.Locked;
+            if (grew)
+            {
+                hasPendingDoor = true;
+                pendingDoor = WorldLedger.DoorOf(entry);
+                pendingCell = growth.Ledger.CellBehind(entry, owner.Id);
+                pendingSince = Time.timeAsDouble;
+            }
+
+            // Kapı yeniden yerleşir: arkası büyüdüyse öbür tarafın çerçevesiyle.
+            doors.Forget(door.DoorId);
+            Refresh();
+            LastDoorAttemptMs = Milliseconds(start, Stopwatch.GetTimestamp());
+            return grew;
+        }
+
+        // Bekleyen kapının arkası kurulduysa kapıyı açar. Kapı sahneden çıktıysa (oyuncu uzaklaştı) vazgeçer.
+        private void OpenPendingDoor()
+        {
+            if (!hasPendingDoor || !IsCellBuilt(pendingCell)) return;
+
+            hasPendingDoor = false;
+            if (!doors.TryGet(pendingDoor, out DoorView view) || view.State != DoorState.Closed) return;
+
+            view.TryToggle();
+            if (seenDoorVersion != doorStates.Version) Refresh();
+        }
+
+        // Hücrenin istenen bütün parçaları kuruldu ve collider'ları hazır mı?
+        private bool IsCellBuilt(ulong cellId)
+        {
+            if (planner.GetTier(cellId) == CellTier.Hidden)
+            {
+                // Plan henüz görmediyse kısa bir süre beklenir; sonra kapı yine açılır (görünmeyecek hücre).
+                return Time.timeAsDouble - pendingSince > 2.0;
+            }
+
+            for (int i = nextLoadIndex; i < loadQueue.Count; i++)
+            {
+                if (loadQueue[i].CellId == cellId) return false;
+            }
+
+            if (buildingView != null && buildingView.Part.CellId == cellId) return false;
+            for (int i = 0; i < baking.Count; i++)
+            {
+                if (baking[i].Part.CellId == cellId) return false;
+            }
+
             return true;
         }
 
@@ -448,9 +526,27 @@ namespace ProjectProceduralPlaytime.World
             planner = new CellStreamingPlanner(
                 settings, new ChunkStreamingPlanner3D(loadRadius, verticalRadius, unloadMargin), visibilityGraceSeconds);
             isInteriorReady = IsInteriorReady;
+            UseLibraryForGrowth();
+            growth = source.Growth(worldSeed);
             CreatePool();
+            doors.Locks = growth;
             PrepareSitesAround(target.position);
             Refresh();
+        }
+
+        // Kütüphanedeki hazır modüller büyüyebilen şablon olur (motor değişmeden).
+        private void UseLibraryForGrowth()
+        {
+            if (moduleLibrary == null || source.TryGetGrowth(worldSeed, out _)) return;
+
+            if (moduleLibrary.TryBuildCatalog(out Core.Modules.ModuleCatalog catalog, out List<string> errors))
+            {
+                source.UseGrowth(GrowthCatalog.CreateDefault(catalog));
+                return;
+            }
+
+            Debug.LogError("ChunkStreamer3D: modül kütüphanesi geçersiz, yalnızca prosedürel parçalar büyür:\n" +
+                           string.Join("\n", errors), this);
         }
 
         // Başlangıçta ilk sorgunun okuyacağı siteler (yükleme kutusu) paralel üretilir: sıralı üretimden kısa
@@ -487,6 +583,7 @@ namespace ProjectProceduralPlaytime.World
             modules?.Tick();
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
+            OpenPendingDoor();
         }
 
         private void CreatePool()
@@ -592,7 +689,8 @@ namespace ProjectProceduralPlaytime.World
         {
             Vector3 position = target.position;
             return locator.Find(ToVec3(position), TargetCell) != TargetCell || ChunkAt(position) != TargetChunk ||
-                seenDoorVersion != doorStates.Version || Time.timeAsDouble >= planner.NextExpiry ||
+                seenDoorVersion != doorStates.Version || seenLedgerVersion != growth.Ledger.Version ||
+                Time.timeAsDouble >= planner.NextExpiry ||
                 (far != null && Time.timeAsDouble >= far.NextExpiry);
         }
 
@@ -621,6 +719,7 @@ namespace ProjectProceduralPlaytime.World
 
             // Sökülen kapı yarım kalan animasyonunu kaydedebilir; sürüm bu yüzden önce okunur.
             seenDoorVersion = doorStates.Version;
+            seenLedgerVersion = growth.Ledger.Version;
             double chunk = settings.ChunkWorldSizeMeters;
             doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
             modules?.Sync(rendered);

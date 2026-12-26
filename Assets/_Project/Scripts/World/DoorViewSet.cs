@@ -34,6 +34,9 @@ namespace ProjectProceduralPlaytime.World
 
         public long Created => pool.Created;
 
+        /// <summary>Kapıların o anki kilidi (M8: büyüme kaydı); null ise yalnızca sabit kilit.</summary>
+        public IDoorLocks Locks { get; set; }
+
         public DoorViewSet(
             Transform parent, Material material, IStructureSource source, int worldSeed, DoorStateStore store,
             DoorModelSet models = null)
@@ -63,6 +66,16 @@ namespace ProjectProceduralPlaytime.World
         public bool TryGet(Collider collider, out DoorView view) => byCollider.TryGetValue(collider, out view);
 
         public bool TryGet(ulong doorId, out DoorView view) => byId.TryGetValue(doorId, out view);
+
+        /// <summary>Kapıyı havuza döndürür; sonraki Sync yeniden yerleştirir (arkası büyüyünce öbür çerçeve gelsin).</summary>
+        public void Forget(ulong doorId)
+        {
+            if (!byId.TryGetValue(doorId, out DoorView view)) return;
+
+            byId.Remove(doorId);
+            active.Remove(view);
+            pool.Release(view);
+        }
 
         /// <summary>Görünen hücrelerin eksik kapılarını ekler, artık gerekmeyenleri havuza döndürür.</summary>
         /// <param name="eye">Gözün konumu.</param>
@@ -133,7 +146,7 @@ namespace ProjectProceduralPlaytime.World
             if (!portal.OwnsDoor && !TryFindOwner(ref cell, ref portal, portalIndex)) return;
 
             view = pool.Get();
-            view.Place(cell, portal, store, PartnerDepth(cell, portal));
+            view.Place(cell, portal, store, PartnerDepth(cell, portal), Locks);
             view.Stamp = stamp;
             active.Add(view);
             byId.Add(portal.DoorId, view);
@@ -142,8 +155,7 @@ namespace ProjectProceduralPlaytime.World
         // Öbür hücrenin duvar kalınlığı (çerçevesi için); öbür taraf yoksa 0 (çerçeve yok).
         private double PartnerDepth(StructureCell owner, in CellPortal portal)
         {
-            if (!portal.HasLink) return 0.0;
-
+            // Bağlantı sabit ya da büyüme kaydında olabilir (M8): ikisi de TryGetLinkedCell'den.
             int index = owner.IndexOfSlot(portal.Slot);
             if (index < 0 || !source.TryGetLinkedCell(worldSeed, owner, index, out StructureCell partner)) return 0.0;
 

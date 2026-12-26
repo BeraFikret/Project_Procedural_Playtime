@@ -14,10 +14,13 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly ISiteLayer[] layers;
         private readonly ReadOnlyCollection<ISiteLayer> view;
 
-        /// <summary>Dünyanın iskeleti (M8): şaft, trunk'lar, spawn kompleksi. Gerisi kapılar açıldıkça büyür.</summary>
+        /// <summary>
+        /// Dünyanın iskeleti (M8): şaft, trunk'lar (yan kapılarıyla), spawn kompleksi ve şaftın sahanlık kapıları.
+        /// Gerisi kapılar açıldıkça büyür.
+        /// </summary>
         public static WorldDefinition Default { get; } = new WorldDefinition(new ISiteLayer[]
         {
-            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(),
+            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(), new LandingLayer(),
         });
 
         public IReadOnlyList<ISiteLayer> Layers => view;

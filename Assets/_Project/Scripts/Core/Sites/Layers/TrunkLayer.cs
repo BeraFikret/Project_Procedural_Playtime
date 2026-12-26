@@ -10,8 +10,9 @@ using static ProjectProceduralPlaytime.Core.Sites.SiteRules;
 namespace ProjectProceduralPlaytime.Core.Sites.Layers
 {
     /// <summary>
-    /// Komşu şaftlara giden trunk'lar. Kapı yüksekliği kenarın kendi kararıdır (SiteTrunks, iki uçtan aynı); kol
-    /// koridorları onların şeridine giremez. Trunk hücresi kenarın sahibindedir (doğu ve kuzey).
+    /// Komşu şaftlara giden trunk'lar. Kapı yüksekliği kenarın kendi kararıdır (SiteTrunks, iki uçtan aynı).
+    /// Trunk hücresi kenarın sahibindedir (doğu ve kuzey). İki uzun duvarında yaklaşık her
+    /// TrunkDoorSpacingMeters'ta bir yan kapı vardır (M8); arkaları kapı açılınca büyür.
     /// </summary>
     public sealed class TrunkLayer : SiteLayer
     {
@@ -20,6 +21,14 @@ namespace ProjectProceduralPlaytime.Core.Sites.Layers
         public override int Order => 10;
 
         public override int Channel => (int)HashChannel.TrunkEast;
+
+        // Yan kapı: uçlara en az 4 m; kapının yarısı ve açık kanadın kayması (0.9 + 0.8 m) payıyla.
+        private const int SideDoorEndMargin = 64;
+        private const int SideDoorHalfReach = 28;
+        private const int SideDoorJitterSteps = 5;
+        private const int SideDoorJitterStep = 16;
+        private const int South = 0;
+        private const int North = 2;
 
         protected override void Plan(SiteContext context)
         {
@@ -102,6 +111,8 @@ namespace ProjectProceduralPlaytime.Core.Sites.Layers
                 .WithEdge(West, EdgeState.Door)
                 .WithEdge(East, EdgeState.Door)
                 .MovedToExact((a.X + b.X) * 0.5, (a.Z + b.Z) * 0.5);
+            trunk = WithSideDoors(trunk, halfLength, settings.TrunkDoorSpacingMeters * StructureUnits.PerMeter,
+                WorldHash.Hash(worldSeed, coord.X, coord.Z, HashChannel.SkeletonDoors) ^ link.TrunkId);
 
             int otherSlot = SlotOnShaft(worldSeed, settings, other, otherEdge, link.Y);
             PortalLink[] trunkLinks =
@@ -110,6 +121,32 @@ namespace ProjectProceduralPlaytime.Core.Sites.Layers
                 new PortalLink(link.TrunkId, East, otherShape.Id, otherSlot, DefaultState(link.TrunkId, East)),
             };
             return new StructureCell(link.TrunkId, CellKind.Trunk, trunk, null, trunkLinks);
+        }
+
+        // İki uzun duvara eşit aralıklı yan kapılar; kuzey duvarı yarım aralık kaydırılır. Konumlar kenar
+        // ortasından tamsayı (1/16 m), 0.25 m ızgarasında; oynama ±2 m.
+        private static PrismRoom WithSideDoors(PrismRoom trunk, double halfLengthMeters, int spacing, ulong hash)
+        {
+            int reach = (int)Math.Floor(halfLengthMeters * StructureUnits.PerMeter) - SideDoorEndMargin - SideDoorHalfReach;
+            reach = reach / Socket.Grid * Socket.Grid;
+            if (reach < 0) return trunk;
+
+            int draw = 0;
+            foreach (int edge in new[] { South, North })
+            {
+                int shift = edge == North ? spacing / 2 : 0;
+                int count = (2 * reach - shift) / spacing + 1;
+                int first = -(count - 1) * spacing / 2 + shift / 2;
+                first = Coordinates.WorldMath.FloorDiv(first, Socket.Grid) * Socket.Grid;
+                for (int i = 0; i < count; i++)
+                {
+                    int jitter = (SiteRandom.Pick(hash, ++draw, SideDoorJitterSteps) - SideDoorJitterSteps / 2) * SideDoorJitterStep;
+                    int offset = Math.Max(-reach, Math.Min(reach, first + i * spacing + jitter));
+                    trunk = trunk.WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, edge, offset, 0, 180, 240));
+                }
+            }
+
+            return trunk;
         }
 
     }

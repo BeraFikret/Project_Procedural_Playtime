@@ -41,6 +41,7 @@ namespace ProjectProceduralPlaytime.World
         private readonly DoorModelSet models;
 
         private DoorStateStore store;
+        private IDoorLocks locks;
         private CoverStyle style;
         private float width;
         private float height;
@@ -51,16 +52,26 @@ namespace ProjectProceduralPlaytime.World
         private float targetOpenness;
 
         public CellPortal Portal { get; private set; }
+
+        /// <summary>Kapının sahibi olan hücre.</summary>
+        public StructureCell Owner { get; private set; }
         public ulong DoorId => Portal.DoorId;
         public DoorState State => store.Get(Portal);
         public bool IsMoving => openness != targetOpenness;
         public bool IsClosing => IsMoving && targetOpenness == 0f;
 
-        /// <summary>Kilitli: görünür, açılmaz (M7 soketleri).</summary>
-        public bool IsLocked => Portal.IsLockedDoor();
+        /// <summary>Kilitli: görünür, açılmaz. M8: kilit yalnızca açma denemesinde doğar (denenmemiş kapı kilitli değil).</summary>
+        public bool IsLocked => locks != null ? locks.IsLocked(Portal, out _) : Portal.IsLockedDoor();
 
         /// <summary>Kilitliyse nedeni; değilse null.</summary>
-        public string LockReason => Portal.Socket.LockReason;
+        public string LockReason
+        {
+            get
+            {
+                if (locks != null) return locks.IsLocked(Portal, out string reason) ? reason : null;
+                return Portal.IsLockedDoor() ? Portal.Socket.LockReason : null;
+            }
+        }
 
         /// <summary>Kapağın biçimi (çift kanat, tek kapak).</summary>
         public CoverStyle Style => style;
@@ -120,10 +131,12 @@ namespace ProjectProceduralPlaytime.World
 
         /// <param name="owner">Kapının sahibi olan hücre (portal.OwnsDoor).</param>
         /// <param name="partnerDepth">Öbür hücrenin duvar kalınlığı (metre); öbür taraf yoksa 0 (çerçeve yok).</param>
-        internal void Place(StructureCell owner, CellPortal portal, DoorStateStore store, double partnerDepth)
+        internal void Place(StructureCell owner, CellPortal portal, DoorStateStore store, double partnerDepth, IDoorLocks locks = null)
         {
             Portal = portal;
+            Owner = owner;
             this.store = store;
+            this.locks = locks;
 
             // Yer Core'dan gelir: duvardaki kapı, ek açıklık ya da zemin/tavan kapağı aynı yoldan.
             DoorPlacement.Get(owner, portal, out Vec3 origin, out Vec3 forward, out Vec3 up, out double w, out double h);

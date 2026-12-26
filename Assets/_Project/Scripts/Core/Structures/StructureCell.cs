@@ -165,8 +165,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 int slot = CellPortal.SlotOf(roomIndex, edge);
                 Resolve(cellId, slot, links, out ulong doorId, out DoorState defaultState, out bool ownsDoor, out ulong? linked);
                 Socket socket = PortalSockets.ForEdge(room, footprint, edge, doorId);
-                result.Add(new CellPortal(roomIndex, edge, kind, doorId, defaultState, ownsDoor, linked, slot,
-                    LockIfDangling(socket, kind, linked)));
+                result.Add(new CellPortal(roomIndex, edge, kind, doorId, defaultState, ownsDoor, linked, slot, socket));
             }
 
             // Ek açıklıklar (M7): duvarda birden çok, zeminde/tavanda delik. Türün kesimi portalın türüdür.
@@ -186,7 +185,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 Socket socket = PortalSockets.ForOpening(room, footprint, opening, i, doorId);
                 if (opening.Lock == SocketLock.Locked) socket = socket.WithLock(SocketLock.Locked, opening.LockReason);
                 result.Add(new CellPortal(roomIndex, opening.IsHorizontal ? 0 : opening.Edge, kind, doorId, defaultState,
-                    ownsDoor, linked, slot, LockIfDangling(socket, kind, linked)));
+                    ownsDoor, linked, slot, socket));
             }
         }
 
@@ -194,8 +193,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
             ulong cellId, int slot, PortalLink[] links, out ulong doorId, out DoorState defaultState, out bool ownsDoor,
             out ulong? linked)
         {
+            // Bağlantısız kapı çözülmemiş sokettir (M8): kapalı başlar, arkası kapı açılınca büyür.
             doorId = DoorId.Create(cellId, slot);
-            defaultState = DoorId.DefaultState(doorId);
+            defaultState = DoorState.Closed;
             ownsDoor = true;
             linked = null;
             foreach (PortalLink link in links)
@@ -207,13 +207,6 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 doorId = DoorId.Create(link.CellA, link.EdgeA);
                 defaultState = link.DefaultDoorState;
             }
-        }
-
-        // Arkasında hücre olmayan kapı açılmaz: arkası boşluk göstermesin (üretimin saf sonucu).
-        private static Socket LockIfDangling(in Socket socket, EdgeState kind, ulong? linked)
-        {
-            if (kind != EdgeState.Door || linked.HasValue || socket.Lock != SocketLock.None) return socket;
-            return socket.WithLock(SocketLock.Locked, "arkasında bağlı hücre yok");
         }
 
         public override string ToString() => $"{Kind} {Id:X} {Bounds}";

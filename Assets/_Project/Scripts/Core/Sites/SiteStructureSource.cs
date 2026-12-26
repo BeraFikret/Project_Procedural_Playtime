@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Sites
@@ -26,6 +27,9 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly List<SiteKey> finished = new List<SiteKey>();
         private readonly List<int> scratch = new List<int>();
         private readonly List<StructureCell> touching = new List<StructureCell>();
+        private readonly Dictionary<int, GrowthEngine> growth = new Dictionary<int, GrowthEngine>();
+        private GrowthCatalog growthCatalog;
+        private IGrowthRules growthRules;
 
         /// <param name="useCache">false ise her site her istekte yeniden üretilir (yalnızca testler için).</param>
         /// <param name="definition">Dünyanın katman listesi; null ise WorldDefinition.Default.</param>
@@ -42,6 +46,31 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         /// <summary>Önbellek kapalıysa null.</summary>
         public SiteCache Cache => cache;
+
+        /// <summary>
+        /// Büyümenin şablonları ve kuralları (M8). Yalnızca o seed'in büyümesi başlamadan önce verilir; null ise
+        /// prosedürel set ve varsayılan tablo.
+        /// </summary>
+        public void UseGrowth(GrowthCatalog catalog, IGrowthRules rules = null)
+        {
+            if (growth.Count > 0) throw new InvalidOperationException("Büyüme başladıktan sonra şablonlar değiştirilemez.");
+
+            growthCatalog = catalog;
+            growthRules = rules;
+        }
+
+        /// <summary>Seed'in büyümesi (kapı açılınca üretim ve kaydı); ilk istekte kurulur.</summary>
+        public GrowthEngine Growth(int worldSeed)
+        {
+            if (growth.TryGetValue(worldSeed, out GrowthEngine engine)) return engine;
+
+            engine = new GrowthEngine(worldSeed, this, growthCatalog, growthRules);
+            growth.Add(worldSeed, engine);
+            return engine;
+        }
+
+        /// <summary>Seed'in büyümesi kurulduysa onu verir (sorgu yeni kayıt açmasın).</summary>
+        public bool TryGetGrowth(int worldSeed, out GrowthEngine engine) => growth.TryGetValue(worldSeed, out engine);
 
         /// <summary>Orijindeki sabit başlangıç odası.</summary>
         public static PrismRoom SpawnRoom => TestComplex.Spawn.Rooms[0];
@@ -162,7 +191,15 @@ namespace ProjectProceduralPlaytime.Core.Sites
         }
 
         /// <inheritdoc/>
+        /// <summary>İskeletin hücreleri (site sırasıyla), sonra büyümüş hücreler (kayıt sırasıyla).</summary>
         public void Query(int worldSeed, Aabb bounds, List<StructureCell> output)
+        {
+            QuerySkeleton(worldSeed, bounds, output);
+            if (growth.TryGetValue(worldSeed, out GrowthEngine engine)) engine.Ledger.Query(bounds, output);
+        }
+
+        /// <summary>Yalnızca iskeletin hücreleri.</summary>
+        public void QuerySkeleton(int worldSeed, Aabb bounds, List<StructureCell> output)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));
 
@@ -191,14 +228,25 @@ namespace ProjectProceduralPlaytime.Core.Sites
                     // Önce hücrenin kesin kutusu: hücre sorgusuyla aynı hücreler (oda kutusu daha bol tutulur).
                     touching.Clear();
                     GetSite(worldSeed, new SiteCoord(x, z)).AddTouching(bounds, touching, scratch);
-                    for (int i = 0; i < touching.Count; i++)
-                    {
-                        IReadOnlyList<PrismRoom> rooms = touching[i].Rooms;
-                        for (int r = 0; r < rooms.Count; r++)
-                        {
-                            if (rooms[r].Bounds.TouchesRegion(bounds)) output.Add(rooms[r]);
-                        }
-                    }
+                    AddRooms(touching, bounds, output);
+                }
+            }
+
+            if (!growth.TryGetValue(worldSeed, out GrowthEngine engine)) return;
+
+            touching.Clear();
+            engine.Ledger.Query(bounds, touching);
+            AddRooms(touching, bounds, output);
+        }
+
+        private static void AddRooms(List<StructureCell> cells, Aabb bounds, List<PrismRoom> output)
+        {
+            for (int i = 0; i < cells.Count; i++)
+            {
+                IReadOnlyList<PrismRoom> rooms = cells[i].Rooms;
+                for (int r = 0; r < rooms.Count; r++)
+                {
+                    if (rooms[r].Bounds.TouchesRegion(bounds)) output.Add(rooms[r]);
                 }
             }
         }
@@ -210,7 +258,13 @@ namespace ProjectProceduralPlaytime.Core.Sites
             if (cell == null) throw new ArgumentNullException(nameof(cell));
 
             placement = null;
-            return false;
+            if (!growth.TryGetValue(worldSeed, out GrowthEngine engine) || !engine.Ledger.TryGetPiece(cell.Id, out GrowthPiece piece))
+            {
+                return false;
+            }
+
+            placement = piece.ModulePlacement;
+            return placement != null;
         }
 
         public bool TryGetLinkedCell(int worldSeed, StructureCell from, int portalIndex, out StructureCell linked)
@@ -219,19 +273,24 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
             linked = null;
             CellPortal portal = from.Portals[portalIndex];
-            if (!portal.HasLink) return false;
+            growth.TryGetValue(worldSeed, out GrowthEngine engine);
+            ulong target;
+            if (portal.HasLink) target = portal.LinkedCellId;
+            else if (engine == null || !engine.Ledger.TryGetSkeletonLink(portal.DoorId, out target)) return false;
 
-            // Bağlı hücre aynı sitede ya da (trunk ile) komşu sitededir; önce kendi sitesine bakılır.
+            // Önce büyümüş hücreler; sonra bağlı hücre aynı sitede ya da (trunk ile) komşu sitededir.
+            if (engine != null && engine.Ledger.TryGetCell(target, out linked)) return true;
+
             Aabb box = from.Bounds;
             SiteCoord center = SiteMath.SiteOf(settings, (box.Min.X + box.Max.X) * 0.5, (box.Min.Z + box.Max.Z) * 0.5);
-            if (GetSite(worldSeed, center).TryGetCell(portal.LinkedCellId, out linked)) return true;
+            if (GetSite(worldSeed, center).TryGetCell(target, out linked)) return true;
 
             for (int dz = -1; dz <= 1; dz++)
             {
                 for (int dx = -1; dx <= 1; dx++)
                 {
                     if (dx == 0 && dz == 0) continue;
-                    if (GetSite(worldSeed, new SiteCoord(center.X + dx, center.Z + dz)).TryGetCell(portal.LinkedCellId, out linked))
+                    if (GetSite(worldSeed, new SiteCoord(center.X + dx, center.Z + dz)).TryGetCell(target, out linked))
                     {
                         return true;
                     }
