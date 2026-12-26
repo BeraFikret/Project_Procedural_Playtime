@@ -37,8 +37,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.AreEqual(0, pieces, "hiçbir kapı açılmadan parça var");
 
             // E: karar bu karede. Kapı hemen açılmaz; arkası kurulana kadar bekler.
+            int collections = System.GC.CollectionCount(0);
             Assert.IsTrue(streamer.TryToggleDoor(spare), "çözülmemiş kapı denenemedi");
             float attemptMs = streamer.LastDoorAttemptMs;
+            bool collected = System.GC.CollectionCount(0) != collections;
             Assert.IsTrue(growth.Ledger.TryGetEntry(doorId, out LedgerEntry entry));
             Assert.AreEqual(GrowthOutcome.Grown, entry.Outcome, entry.ToLine());
             ulong behind = growth.Ledger.CellBehind(entry, a.Id);
@@ -61,7 +63,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             int parts = AssertReady(grown);
             Assert.Greater(parts, 0);
             TestContext.WriteLine($"{growth.LastDecision}: deneme {attemptMs:F2} ms, karar {growth.LastDecisionMilliseconds:F3} ms, " +
-                                  $"{frames} kare bekledi, en uzun kurulum karesi {worstBuildMs:F2} ms");
+                                  $"{frames} kare bekledi, en uzun kurulum karesi {worstBuildMs:F2} ms, denemede GC {(collected ? "var" : "yok")}");
             Assert.Less(attemptMs, MaxOpeningFrameMs, "açılış karesinde ana iş parçacığı");
 
             while (door.IsMoving) yield return null;
