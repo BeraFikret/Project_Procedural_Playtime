@@ -36,14 +36,21 @@ namespace ProjectProceduralPlaytime.World
             this.streamer = streamer;
         }
 
-        /// <summary>Bakılan kapıyı açar ya da kapatır.</summary>
+        /// <summary>
+        /// Bakılan kapıyı açar ya da kapatır (streamer'ın RequestOpen / RequestClose giriş noktasıyla). Kapı
+        /// sırada ya da hareket ediyorsa true. "Kapının arasında duruyorsun" yalnızca bir gövde kapıyı engellerse.
+        /// </summary>
         public bool TryInteract()
         {
             if (LookedDoor == null) return false;
-            if (streamer.TryToggleDoor(LookedDoor)) return true;
 
-            refusedUntil = Time.unscaledTime + RefusedSeconds;
-            return false;
+            DoorAddress address = DoorAddress.Of(LookedDoor);
+            bool isOpen = LookedDoor.State != DoorState.Closed && !LookedDoor.IsClosing;
+            DoorRequestResult result = isOpen
+                ? streamer.RequestClose(address, ChunkStreamer3D.PlayerRequester)
+                : streamer.RequestOpen(address, ChunkStreamer3D.PlayerRequester, false);
+            if (result == DoorRequestResult.Blocked) refusedUntil = Time.unscaledTime + RefusedSeconds;
+            return result == DoorRequestResult.Started || result == DoorRequestResult.Pending;
         }
 
         private void Awake()

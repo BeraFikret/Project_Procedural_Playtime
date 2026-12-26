@@ -98,9 +98,9 @@ namespace ProjectProceduralPlaytime.World
         // Kapı açılınca üretim (M8): karar verilmiş, arkası kurulunca açılacak kapı.
         private GrowthEngine growth;
         private int seenLedgerVersion;
-        private bool hasPendingDoor;
-        private ulong pendingDoor;
-        private ulong pendingCell;
+        private readonly List<DoorRequest> doorRequests = new List<DoorRequest>();
+        private readonly Dictionary<ulong, PendingDoor> waitingDoors = new Dictionary<ulong, PendingDoor>();
+        private readonly List<ulong> readyDoors = new List<ulong>();
         private bool hasTargetSite;
         private bool isNoclip;
         private bool showAllCells;
@@ -352,7 +352,10 @@ namespace ProjectProceduralPlaytime.World
         public GrowthEngine Growth => growth;
 
         /// <summary>Arkası kurulmayı bekleyen, açılacak kapı mı?</summary>
-        public bool IsOpeningDoor(DoorView door) => hasPendingDoor && door != null && door.DoorId == pendingDoor;
+        public bool IsOpeningDoor(DoorView door) => door != null && IsWaitingToOpen(door.DoorId);
+
+        /// <summary>Oyuncunun istek kimliği (RequestOpen'daki isteyen).</summary>
+        public const int PlayerRequester = 0;
 
         /// <summary>Çözülmemiş ama henüz büyüyemeyen açıklık mı (vent, kapak: aşama 2)?</summary>
         public bool IsNotYetOpenable(DoorView door) =>
@@ -360,6 +363,13 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Son kapı açma denemesinin ana iş parçacığı süresi (karar + yenileme, ms).</summary>
         public float LastDoorAttemptMs { get; private set; }
+
+        /// <summary>En uzun kapı kararı karesi (ms).</summary>
+        public float LongestDoorAttemptMs { get; private set; }
+
+        /// <summary>E'den (istekten) kapının kıpırdamasına kadar geçen süre: son ve en uzun (ms).</summary>
+        public float LastDoorOpenDelayMs { get; private set; }
+        public float LongestDoorOpenDelayMs { get; private set; }
 
         /// <summary>Görünen modüllerin prefab içerikleri (modül yoksa null).</summary>
         internal ModuleViewSet Modules => modules;
@@ -392,64 +402,242 @@ namespace ProjectProceduralPlaytime.World
         }
 
         /// <summary>
-        /// Kapıyı açmaya ya da kapatmaya başlar; arkasındaki hücre aynı karede görünür olur. Kapının
-        /// arasında biri varken kapatılamaz, false döner.
+        /// Kapıyı açmaya ya da kapatmaya başlar (testler ve eski çağrılar için). Çözülmemiş kapının kararı
+        /// beklemeden, bu çağrıda verilir. Kapının arasında biri varken kapatılamaz, false döner.
         /// </summary>
         public bool TryToggleDoor(DoorView door)
         {
-            if (hasPendingDoor) return door.DoorId == pendingDoor;
-            if (door.State == DoorState.Closed && !door.IsMoving && growth.IsUnresolved(door.Portal))
+            if (door == null) return false;
+
+            bool isOpen = door.State != DoorState.Closed && !door.IsClosing;
+            DoorRequestResult result = isOpen
+                ? RequestClose(DoorAddress.Of(door), PlayerRequester)
+                : RequestOpen(DoorAddress.Of(door), PlayerRequester, false);
+            if (result == DoorRequestResult.Pending) ProcessDoorRequests(true);
+            return result == DoorRequestResult.Started ||
+                   (result == DoorRequestResult.Pending && IsWaitingToOpen(door.DoorId));
+        }
+
+        /// <summary>
+        /// Kapıyı açma isteği: oyuncudan, ekrandan ve kapının görünümünden bağımsız tek giriş noktası (ileride
+        /// canavarlar ve öbür oyuncular da). Kararı verilmiş kapı hemen açılmaya başlar; çözülmemiş kapı sıraya
+        /// girer, kararı bu karenin sonunda (bütçe içinde) verilir ve arkası kurulunca açılır. Görünmeyen ya da
+        /// uzaktaki kapının kararı da hemen verilir, görünümü oyuncu yaklaşınca açık gelir. force şimdilik normal
+        /// açma gibidir.
+        /// </summary>
+        public DoorRequestResult RequestOpen(in DoorAddress address, int requester, bool force)
+        {
+            if (!address.IsValid || growth == null) return DoorRequestResult.Invalid;
+
+            ulong id = address.DoorId;
+            if (IsRequested(id) || waitingDoors.ContainsKey(id)) return DoorRequestResult.Pending;
+            if (!TryResolve(address, out StructureCell cell, out int index)) return DoorRequestResult.Invalid;
+
+            CellPortal portal = cell.Portals[index];
+            if (portal.Kind != EdgeState.Door) return DoorRequestResult.Invalid;
+            if (growth.IsUnresolved(portal))
             {
                 // Vent ve kapak aşama 2'de büyür; o zamana kadar açılmaz, karar da verilmez.
-                return GrowthEngine.CanGrow(door.Portal) && TryGrowBehind(door);
+                if (!GrowthEngine.CanGrow(portal)) return DoorRequestResult.NotYetOpenable;
+
+                doorRequests.Add(new DoorRequest(address, Time.frameCount, Stopwatch.GetTimestamp(), requester, force));
+                return DoorRequestResult.Pending;
             }
 
-            if (!door.TryToggle()) return false;
-            if (seenDoorVersion != doorStates.Version) Refresh();
-            return true;
+            if (growth.IsLocked(portal, out _)) return DoorRequestResult.Locked;
+            return OpenDecided(cell.Id, portal, Stopwatch.GetTimestamp());
         }
 
-        // Çözülmemiş kapı: karar bu karede verilir; kapı, arkası çizilip collider'ı hazır olunca açılır (boşluk
-        // görünmez). Kilitlenirse false (ipucu "Kilitli" olur).
-        private bool TryGrowBehind(DoorView door)
+        /// <summary>Kapıyı kapatma isteği. Kanatların arasında bir gövde varsa Blocked.</summary>
+        public DoorRequestResult RequestClose(in DoorAddress address, int requester)
         {
-            long start = Stopwatch.GetTimestamp();
-            StructureCell owner = door.Owner;
-            LedgerEntry entry = growth.Open(owner, owner.IndexOfSlot(door.Portal.Slot));
-            bool grew = entry != null && entry.Outcome != GrowthOutcome.Locked;
-            if (grew)
+            if (!address.IsValid || growth == null) return DoorRequestResult.Invalid;
+            if (!TryResolve(address, out StructureCell cell, out int index)) return DoorRequestResult.Invalid;
+
+            CellPortal portal = cell.Portals[index];
+            if (portal.Kind != EdgeState.Door) return DoorRequestResult.Invalid;
+
+            // Açılmayı bekleyen kapı kapatılırsa bekleme biter; karar kalır.
+            waitingDoors.Remove(portal.DoorId);
+            if (doors.TryGet(portal.DoorId, out DoorView view))
             {
-                hasPendingDoor = true;
-                pendingDoor = WorldLedger.DoorOf(entry);
-                pendingCell = growth.Ledger.CellBehind(entry, owner.Id);
+                if (view.State == DoorState.Closed || view.IsClosing) return DoorRequestResult.AlreadyDone;
+                if (!view.TryToggle()) return DoorRequestResult.Blocked;
+
+                if (seenDoorVersion != doorStates.Version) Refresh();
+                return DoorRequestResult.Started;
             }
 
-            // Kapı yeniden yerleşir: arkası büyüdüyse öbür tarafın çerçevesiyle.
-            doors.Forget(door.DoorId);
+            if (doorStates.Get(portal) == DoorState.Closed) return DoorRequestResult.AlreadyDone;
+            doorStates.Set(portal, DoorState.Closed);
+            return DoorRequestResult.Started;
+        }
+
+        /// <summary>Kapının durumu (görünümü sahnede olmasa da).</summary>
+        public DoorState GetDoorState(in DoorAddress address) =>
+            TryResolve(address, out StructureCell cell, out int index) ? doorStates.Get(cell.Portals[index]) : DoorState.Closed;
+
+        /// <summary>Bekleyen kapıların durumu (tanı için; çağrıldığında metin üretir).</summary>
+        public string DescribePendingDoors()
+        {
+            var text = new System.Text.StringBuilder();
+            text.Append("sırada ").Append(doorRequests.Count).Append(", bekleyen ").Append(waitingDoors.Count);
+            foreach (KeyValuePair<ulong, PendingDoor> pair in waitingDoors)
+            {
+                bool inScene = doors.TryGet(pair.Key, out DoorView view);
+                text.Append("\n  ").Append(pair.Key.ToString("X")).Append(": görünüm ").Append(inScene)
+                    .Append(inScene ? ", durum " + view.State : "").Append(", arkası ").Append(pair.Value.CellBehind.ToString("X"))
+                    .Append(" kademe ").Append(planner.GetTier(pair.Value.CellBehind)).Append(", kurulu ").Append(IsCellBuilt(pair.Value.CellBehind));
+            }
+
+            return text.ToString();
+        }
+
+        /// <summary>Sırada (kararı verilmemiş) ya da arkası kurulmayı bekleyen kapı sayısı.</summary>
+        public int PendingDoorCount => doorRequests.Count + waitingDoors.Count;
+
+        // Kararı verilmiş, açılabilir kapı: görünümü varsa arkası kurulunca (ya da hemen) kıpırdar; yoksa durumu
+        // doğrudan açık olur.
+        private DoorRequestResult OpenDecided(ulong ownerId, in CellPortal portal, long timestamp)
+        {
+            if (doors.TryGet(portal.DoorId, out DoorView view))
+            {
+                if (view.State != DoorState.Closed && !view.IsClosing) return DoorRequestResult.AlreadyDone;
+
+                if (view.State == DoorState.Closed && growth.Ledger.TryGetEntry(portal.DoorId, out LedgerEntry entry) &&
+                    entry.Outcome != GrowthOutcome.Locked && !IsCellBuilt(growth.Ledger.CellBehind(entry, ownerId)))
+                {
+                    waitingDoors[portal.DoorId] = new PendingDoor(portal, growth.Ledger.CellBehind(entry, ownerId), timestamp);
+                    return DoorRequestResult.Pending;
+                }
+
+                if (!view.TryToggle()) return DoorRequestResult.Locked;
+
+                NoteDoorMoved(timestamp);
+                if (seenDoorVersion != doorStates.Version) Refresh();
+                return DoorRequestResult.Started;
+            }
+
+            if (doorStates.Get(portal) != DoorState.Closed) return DoorRequestResult.AlreadyDone;
+            doorStates.Set(portal, DoorState.Open);
+            return DoorRequestResult.Started;
+        }
+
+        // Sıradaki istekler (kare, kapı kimliği) sırasıyla karara bağlanır; kare bütçesi dolunca kalanlar sonraki
+        // kareye kalır (en az bir karar her kare). now: bütçe beklemeden hepsi (TryToggleDoor).
+        private void ProcessDoorRequests(bool now)
+        {
+            if (doorRequests.Count == 0) return;
+
+            long start = Stopwatch.GetTimestamp();
+            doorRequests.Sort(DoorRequest.ByOrder);
+            int done = 0;
+            while (done < doorRequests.Count)
+            {
+                if (!now && done > 0 && Milliseconds(start, Stopwatch.GetTimestamp()) >= buildBudgetMs) break;
+
+                Decide(doorRequests[done]);
+                done++;
+            }
+
+            doorRequests.RemoveRange(0, done);
+
+            // Kapılar yeniden yerleşir: arkası büyüdüyse öbür tarafın çerçevesiyle.
             Refresh();
             LastDoorAttemptMs = Milliseconds(start, Stopwatch.GetTimestamp());
-            return grew;
+            LongestDoorAttemptMs = Mathf.Max(LongestDoorAttemptMs, LastDoorAttemptMs);
         }
 
-        // Bekleyen kapının arkası kurulduysa kapıyı açar. Kapı sahneden çıktıysa (oyuncu uzaklaştı) vazgeçer.
-        // Arkası çizilmeden ve collider'ı hazır olmadan kapı açılmaz.
-        private void OpenPendingDoor()
+        // Çözülmemiş kapının kararı (kurallar a-d) bu karede verilir, kayda yazılır.
+        private void Decide(in DoorRequest request)
         {
-            if (!hasPendingDoor) return;
+            if (!TryResolve(request.Address, out StructureCell owner, out int index)) return;
 
-            if (!doors.TryGet(pendingDoor, out DoorView view))
+            CellPortal portal = owner.Portals[index];
+            if (growth.IsUnresolved(portal))
             {
-                hasPendingDoor = false;
+                LedgerEntry entry = growth.Open(owner, index);
+                doors.Forget(portal.DoorId);
+                if (entry == null || entry.Outcome == GrowthOutcome.Locked) return;
+
+                // Kayıttan sonra hücre (parçaysa) yenilenmiş olabilir: portal güncel halinden okunur.
+                if (TryResolve(request.Address, out owner, out index)) portal = owner.Portals[index];
+                // Kural (a)'da kapı öbür tarafın portalı olabilir: bekleyen kapının kimliği kararın kapısıdır.
+                waitingDoors[WorldLedger.DoorOf(entry)] = new PendingDoor(portal, growth.Ledger.CellBehind(entry, owner.Id), request.Timestamp);
                 return;
             }
 
-            if (!IsCellBuilt(pendingCell)) return;
+            // Bu arada öbür taraftan karar verildi (kural a): normal açma.
+            if (!growth.IsLocked(portal, out _)) OpenDecided(owner.Id, portal, request.Timestamp);
+        }
 
-            hasPendingDoor = false;
-            if (view.State != DoorState.Closed) return;
+        // Bekleyen kapılar birbirinden bağımsız ilerler: görünümü varsa arkası çizilip collider'ı hazır olunca
+        // açılır; görünümü yoksa (uzakta) durumu doğrudan açık olur, oyuncu gelince açık görünür. İstek iptal olmaz.
+        private void OpenWaitingDoors()
+        {
+            if (waitingDoors.Count == 0) return;
 
-            view.TryToggle();
+            readyDoors.Clear();
+            foreach (KeyValuePair<ulong, PendingDoor> pair in waitingDoors)
+            {
+                bool inScene = doors.TryGet(pair.Key, out _);
+
+                // Görünümü yoksa durum doğrudan yazılır; yalnızca kapı bu portalın kendisiyse (kural a'da öbür
+                // tarafın kapısı görünümü gelince açılır). Görünümü varsa arkası kurulunca açılır; güncel plan
+                // arkasını hiç istemiyorsa (uzakta ya da başka kapalı kapının ardında) beklemeden açılır: oradan
+                // boşluk görünmez, arkası oyuncu yaklaşınca akışla gelir.
+                bool ready = !inScene ? pair.Value.Portal.DoorId == pair.Key
+                    : planner.GetTier(pair.Value.CellBehind) == CellTier.Hidden ? seenLedgerVersion == growth.Ledger.Version
+                    : IsCellBuilt(pair.Value.CellBehind);
+                if (ready) readyDoors.Add(pair.Key);
+            }
+
+            for (int i = 0; i < readyDoors.Count; i++)
+            {
+                ulong id = readyDoors[i];
+                PendingDoor pending = waitingDoors[id];
+                waitingDoors.Remove(id);
+                if (doors.TryGet(id, out DoorView view))
+                {
+                    if (view.State != DoorState.Closed || !view.TryToggle()) continue;
+
+                    NoteDoorMoved(pending.Timestamp);
+                }
+                else
+                {
+                    doorStates.Set(pending.Portal, DoorState.Open);
+                }
+            }
+
             if (seenDoorVersion != doorStates.Version) Refresh();
+        }
+
+        // E'den kapının kıpırdamasına kadar geçen süre (HUD).
+        private void NoteDoorMoved(long requested)
+        {
+            LastDoorOpenDelayMs = Milliseconds(requested, Stopwatch.GetTimestamp());
+            LongestDoorOpenDelayMs = Mathf.Max(LongestDoorOpenDelayMs, LastDoorOpenDelayMs);
+        }
+
+        private bool IsRequested(ulong doorId)
+        {
+            for (int i = 0; i < doorRequests.Count; i++)
+            {
+                if (doorRequests[i].Address.DoorId == doorId) return true;
+            }
+
+            return false;
+        }
+
+        private bool IsWaitingToOpen(ulong doorId) => IsRequested(doorId) || waitingDoors.ContainsKey(doorId);
+
+        // Adresin güncel hücresi: büyümüş parçanın hücresi kayıttan (bağlantı eklenince yenilenir).
+        private bool TryResolve(in DoorAddress address, out StructureCell cell, out int index)
+        {
+            cell = address.Owner;
+            if (cell != null && growth.Ledger.TryGetCell(cell.Id, out StructureCell current)) cell = current;
+            index = cell != null ? cell.IndexOfSlot(address.Slot) : -1;
+            return index >= 0;
         }
 
         // Hücrenin istenen bütün parçaları kuruldu ve collider'ları hazır mı?
@@ -598,7 +786,16 @@ namespace ProjectProceduralPlaytime.World
             modules?.Tick();
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
-            OpenPendingDoor();
+            OpenWaitingDoors();
+        }
+
+        // Kapı istekleri karenin sonunda: bu karede gelen bütün istekler (hangi script önce çalışırsa çalışsın)
+        // aynı sırayla (kare, kapı kimliği) karara bağlanır.
+        private void LateUpdate()
+        {
+            if (target == null || growth == null) return;
+
+            ProcessDoorRequests(false);
         }
 
         private void CreatePool()

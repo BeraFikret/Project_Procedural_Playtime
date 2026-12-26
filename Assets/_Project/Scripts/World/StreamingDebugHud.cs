@@ -151,6 +151,9 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(" (").Append(s.Growth.LastDecisionMilliseconds.ToString("F2")).Append(" ms)");
             builder.Append("   Parça: ").Append(s.Growth.Ledger.Pieces.Count);
             builder.Append("   Kayıt: ").Append(s.Growth.Ledger.Count);
+            builder.Append("\nKapı: E'den kıpırdamaya son ").Append(s.LastDoorOpenDelayMs.ToString("F0"));
+            builder.Append(" ms, en uzun ").Append(s.LongestDoorOpenDelayMs.ToString("F0")).Append(" ms");
+            builder.Append("   Bekleyen kapı: ").Append(s.PendingDoorCount);
         }
 
         private void AppendNoclip()
