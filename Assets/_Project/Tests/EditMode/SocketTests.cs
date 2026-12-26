@@ -69,6 +69,15 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             yield return new TestCaseData(PrismRoom.CreateRectangle(11, 0, 0, 64, 40, 270, 0, 48)
                 .WithOpening(RoomOpening.InCeiling("hatch", -24, 12, 100, 100))).SetName("Açıklık: yaw 270, tavan kapağı");
             yield return new TestCaseData(SocketTestCells.RoomA).SetName("Açıklık: soket test odası A");
+
+            // İnce konumlu (hizalama için 1/65536 m) ama eksene hizalı dikdörtgen: hazır modül odaları böyle kurulur.
+            yield return new TestCaseData(box
+                .WithOpening(RoomOpening.InFloor("hatch", -32, 16, 100, 150))
+                .WithOpening(RoomOpening.InCeiling("hatch", 0, 0, 200, 100))
+                .MovedToExact(2.0123, -3.0071).WithExactHalfWidth(5.0371)).SetName("Açıklık: ince konumlu oda, zemin + tavan kapağı");
+            yield return new TestCaseData(PrismRoom.CreateRectangle(13, 0, 0, 80, 40, 90, 0, 48)
+                .WithOpening(RoomOpening.InFloor("hatch", 20, -8, 150, 100))
+                .MovedToExact(-7.00003, 11.4567)).SetName("Açıklık: ince konumlu oda, yaw 90, zemin kapağı");
         }
 
         [TestCaseSource(nameof(OpeningRooms))]
@@ -134,7 +143,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             PrismRoom side = box.WithOpening(RoomOpening.InWall("door", 1, 0, 0, 180, 240));
             Assert.That(() => side.WithEdge(1, EdgeState.Door), Throws.InvalidOperationException, "asıl kapı ek kapının üstüne geldi");
             Assert.That(() => side.WithEdge(1, EdgeState.Open), Throws.InvalidOperationException, "kenar açıldı");
-            Assert.That(() => box.WithOpening(RoomOpening.InFloor("hatch", 0, 0, 100, 100)).MovedToExact(0.01, 0), Throws.InvalidOperationException, "ince konumlu oda");
+            // İnce konumlu eksen hizalı odada delik olur; deliğin merkezi odanın tam merkezini izler.
+            PrismRoom fine = box.WithOpening(RoomOpening.InFloor("hatch", 16, 0, 100, 100)).MovedToExact(0.01, 0);
+            var fineCell = new StructureCell(14, CellKind.Room, fine);
+            int hatch = fineCell.IndexOfSlot(CellPortal.ExtraSlotOf(0, 0));
+            DoorPlacement.Get(fineCell, fineCell.Portals[hatch], out Vec3 hatchOrigin, out _, out _, out double hatchWidth, out _);
+            Assert.That(hatchOrigin.X, Is.EqualTo(0.01 + 1.0).Within(1e-4), "kapak deliğin ortasında");
+            Assert.That(hatchWidth, Is.EqualTo(1.0).Within(1e-9));
+            Assert.That(fineCell.Portals[hatch].Socket.X, Is.EqualTo(16), "soket en yakın 1/16 m'de");
 
             // Özel katalogdaki tür kesimiyle birlikte saklanır; hücre kurulurken varsayılan kataloğa bakılmaz.
             var catalog = new SocketTypeCatalog();

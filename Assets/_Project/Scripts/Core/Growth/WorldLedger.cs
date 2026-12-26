@@ -152,7 +152,13 @@ namespace ProjectProceduralPlaytime.Core.Growth
         }
 
         /// <summary>Satırı uygular (karar motoru da, diskten okuma da yalnızca bunu kullanır).</summary>
-        public void Apply(LedgerEntry entry)
+        public void Apply(LedgerEntry entry) => Apply(entry, null);
+
+        /// <summary>
+        /// Satırı uygular; prepared bu satır için önceden kurulmuş parçadır (karar motoru kurulabildiğini kayda
+        /// yazmadan önce denetler, parça iki kez kurulmaz). Null ise parça burada kurulur.
+        /// </summary>
+        public void Apply(LedgerEntry entry, GrowthPiece prepared)
         {
             if (entry == null) throw new ArgumentNullException(nameof(entry));
             if (entry.Sequence != entries.Count) throw new ArgumentException($"Satır sırası {entry.Sequence}, beklenen {entries.Count}.", nameof(entry));
@@ -161,7 +167,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
             switch (entry.Outcome)
             {
                 case GrowthOutcome.Grown:
-                    ApplyGrown(entry);
+                    ApplyGrown(entry, prepared);
                     break;
                 case GrowthOutcome.Connected:
                     ApplyConnected(entry);
@@ -176,14 +182,17 @@ namespace ProjectProceduralPlaytime.Core.Growth
             Version++;
         }
 
-        private void ApplyGrown(LedgerEntry entry)
+        private void ApplyGrown(LedgerEntry entry, GrowthPiece prepared)
         {
             if (!catalog.TryGet(entry.TemplateId, out IGrowthTemplate template))
             {
                 throw new InvalidOperationException($"Kayıttaki şablon katalogda yok: {entry.TemplateId}");
             }
 
-            var piece = new GrowthPiece(pieces.Count, entry, template);
+            // Parça önce kurulur; kurulamazsa kayıt hiç değişmeden hata çıkar.
+            GrowthPiece piece = prepared != null && prepared.Entry == entry && prepared.Index == pieces.Count
+                ? prepared
+                : new GrowthPiece(pieces.Count, entry, template);
             GrowthSocket entrySocket = piece.Sockets[entry.EntrySocket];
             var link = new PortalLink(entry.SocketCell, entry.SocketSlot, entrySocket.CellId, entrySocket.Slot);
             LinkSide(entry.SocketId, entry.SocketCell, entrySocket.CellId, link);

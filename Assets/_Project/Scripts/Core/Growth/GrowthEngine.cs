@@ -29,6 +29,8 @@ namespace ProjectProceduralPlaytime.Core.Growth
         private readonly List<string> order = new List<string>();
         private readonly List<StructureCell> nearby = new List<StructureCell>();
         private readonly Stopwatch watch = new Stopwatch();
+        private readonly HashSet<string> reportedFailures = new HashSet<string>();
+        private GrowthPiece prepared;
 
         public int WorldSeed { get; }
         public GrowthCatalog Catalog { get; }
@@ -40,6 +42,15 @@ namespace ProjectProceduralPlaytime.Core.Growth
         /// <summary>Son kararın kayda yazılma (parça hücrelerinin kurulması) payı (ms).</summary>
         public double LastApplyMilliseconds { get; private set; }
         public string LastDecision { get; private set; } = "henüz kapı açılmadı";
+
+        /// <summary>Kurulurken hata veren şablon denemeleri (her biri reddedildi, sıradaki şablon denendi).</summary>
+        public int TemplateFailures { get; private set; }
+
+        /// <summary>
+        /// Şablon kurulamayınca hata metni; her şablon sürümü için bir kez çağrılır (World bunu Unity günlüğüne
+        /// bağlar; Core Unity'yi bilmez).
+        /// </summary>
+        public Action<string> ReportError { get; set; }
 
         public GrowthEngine(int worldSeed, SiteStructureSource source, GrowthCatalog catalog = null, IGrowthRules rules = null,
             WorldLedger ledger = null)
@@ -96,6 +107,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
             if (!CanGrow(portal)) return null;
 
             watch.Restart();
+            prepared = null;
             int sequence = Ledger.Count;
             LedgerEntry entry;
             if (!TryGetSocket(cell, portalIndex, out GrowthSocket socket, out string problem))
@@ -108,7 +120,8 @@ namespace ProjectProceduralPlaytime.Core.Growth
             }
 
             double decided = watch.Elapsed.TotalMilliseconds;
-            Ledger.Apply(entry);
+            Ledger.Apply(entry, prepared);
+            prepared = null;
             watch.Stop();
             LastDecisionMilliseconds = watch.Elapsed.TotalMilliseconds;
             LastApplyMilliseconds = LastDecisionMilliseconds - decided;
@@ -296,6 +309,27 @@ namespace ProjectProceduralPlaytime.Core.Growth
             if (!Fits(shape, socket.Frame, turns, dx, dy, dz, out reason)) return false;
 
             entry = LedgerEntry.Grown(sequence, socket, template.Id, version, turns, dx, dy, dz, e);
+
+            // Kayda yazmadan önce parça kurulur: kurulamayan şablon reddedilir, kayıt değişmez, sıradaki denenir.
+            try
+            {
+                prepared = new GrowthPiece(Ledger.Pieces.Count, entry, template);
+            }
+            catch (Exception exception) when (!(exception is OutOfMemoryException))
+            {
+                TemplateFailures++;
+                string key = $"{template.Id}#{version}";
+                if (reportedFailures.Add(key))
+                {
+                    ReportError?.Invoke($"Büyüme şablonu kurulamadı, atlandı ({key}): {exception.Message}");
+                }
+
+                entry = null;
+                prepared = null;
+                reason = $"kurulamadı ({exception.GetType().Name})";
+                return false;
+            }
+
             return true;
         }
 

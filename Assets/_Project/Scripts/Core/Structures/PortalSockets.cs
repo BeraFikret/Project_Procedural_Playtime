@@ -50,11 +50,23 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 openingIndex: index);
         }
 
-        /// <summary>Deliğin dünya merkezi (1/16 m) ve dünya eksenlerindeki ölçüsü (cm).</summary>
+        /// <summary>
+        /// Deliğin dünya merkezi (1/16 m) ve dünya eksenlerindeki ölçüsü (cm). İnce konumlu odada merkez en yakın
+        /// 1/16 m'ye yuvarlanır (duvar soketleri gibi); tam konum için <see cref="HoleOffset"/>.
+        /// </summary>
         public static void HoleCenter(in PrismRoom room, in RoomOpening opening, out int x, out int z, out int sizeX, out int sizeZ)
         {
+            HoleOffset(room, opening, out int u, out int v, out sizeX, out sizeZ);
+            x = (int)Math.Round(room.CenterXMeters * StructureUnits.PerMeter, MidpointRounding.AwayFromZero) + u;
+            z = (int)Math.Round(room.CenterZMeters * StructureUnits.PerMeter, MidpointRounding.AwayFromZero) + v;
+        }
+
+        /// <summary>Deliğin oda merkezine göre dünya eksenlerindeki kayması (1/16 m) ve ölçüsü (cm).</summary>
+        public static void HoleOffset(in PrismRoom room, in RoomOpening opening, out int u, out int v, out int sizeX, out int sizeZ)
+        {
             int turns = ((room.YawDegrees / 90) % 4 + 4) % 4;
-            int u = opening.U, v = opening.V;
+            u = opening.U;
+            v = opening.V;
             for (int i = 0; i < turns; i++)
             {
                 int t = u;
@@ -62,8 +74,6 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 v = t;
             }
 
-            x = room.CenterX + u;
-            z = room.CenterZ + v;
             bool swapped = turns % 2 == 1;
             sizeX = swapped ? opening.Height : opening.Width;
             sizeZ = swapped ? opening.Width : opening.Height;

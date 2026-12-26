@@ -26,21 +26,50 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         private static readonly WorldSettings Settings = WorldSettings.Default;
 
         [Test]
-        public void TenSeeds_500Openings_NoVoidBehindUnopened_NoCollisions_NoNeedlessLocks()
+        public void TenSeeds_500Openings_NoVoidBehindUnopened_NoCollisions_NoNeedlessLocks() =>
+            RunTenSeeds(null, "prosedürel parçalar");
+
+        /// <summary>Aynı tur, sahnedeki gerçek modül kütüphanesiyle (hazır odalar da büyür).</summary>
+        [Test]
+        public void TenSeeds_500Openings_WithSceneModuleLibrary()
+        {
+            GrowthCatalog catalog = SceneModules.LoadGrowthCatalog(out int moduleCount);
+            Assert.That(moduleCount, Is.GreaterThan(0), "sahnedeki kütüphanede modül yok");
+            RunTenSeeds(catalog, $"sahnedeki kütüphane ({moduleCount} modül)");
+        }
+
+        // Kabul: 0 hata, 0 "açılmıyor ama kilitli de değil" kapı, 0 kurulamayan şablon.
+        private static void RunTenSeeds(GrowthCatalog catalog, string label)
         {
             int decisions = 0, grown = 0, connected = 0, locked = 0, pieces = 0, unopened = 0;
             var reasons = new Dictionary<string, int>();
+            var templates = new Dictionary<string, int>();
+            var exceptions = new List<string>();
+            var stuck = new List<string>();
+            int failures = 0;
             foreach (int seed in Seeds)
             {
-                var run = new GrowthRun(seed);
+                var run = new GrowthRun(seed, catalog: catalog);
+                var errors = new List<string>();
+                run.Engine.ReportError = errors.Add;
                 run.Open(Openings);
+                exceptions.AddRange(run.Exceptions.Select(e => $"seed {seed}: {e}"));
+                exceptions.AddRange(errors.Select(e => $"seed {seed}: {e}"));
+                stuck.AddRange(run.Stuck.Select(s => $"seed {seed}: {s}"));
+                failures += run.Engine.TemplateFailures;
+                if (run.Exceptions.Count > 0) continue;
                 WorldLedger ledger = run.Engine.Ledger;
                 Assert.That(run.Decisions.Count, Is.EqualTo(Openings), $"seed {seed}: yeterli kapı yok");
 
                 foreach ((GrowthDoorRef door, LedgerEntry entry) in run.Decisions)
                 {
                     decisions++;
-                    if (entry.Outcome == GrowthOutcome.Grown) grown++;
+                    if (entry.Outcome == GrowthOutcome.Grown)
+                    {
+                        grown++;
+                        templates.TryGetValue(entry.TemplateId, out int t);
+                        templates[entry.TemplateId] = t + 1;
+                    }
                     else if (entry.Outcome == GrowthOutcome.Connected) connected++;
                     else
                     {
@@ -71,14 +100,24 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 AssertNoCollisions(run);
             }
 
-            double lockRatio = locked / (double)decisions;
-            TestContext.WriteLine($"{Seeds.Length} seed, {decisions} karar: {grown} büyüme, {connected} bağlantı (kural a), " +
+            double lockRatio = locked / (double)Math.Max(1, decisions);
+            TestContext.WriteLine($"{label}: {Seeds.Length} seed, {decisions} karar: {grown} büyüme, {connected} bağlantı (kural a), " +
                                   $"{locked} kilit (%{100.0 * lockRatio:F1}); {pieces} parça; açılmamış kapı {unopened}");
+            TestContext.WriteLine($"  hata {exceptions.Count}, açılmayan ama kilitsiz kapı {stuck.Count}, kurulamayan şablon denemesi {failures}");
+            foreach (KeyValuePair<string, int> pair in templates.OrderByDescending(p => p.Value))
+            {
+                TestContext.WriteLine($"  şablon: {pair.Key} x{pair.Value}");
+            }
+
             foreach (KeyValuePair<string, int> pair in reasons.OrderByDescending(p => p.Value))
             {
                 TestContext.WriteLine($"  kilit nedeni: {pair.Key} x{pair.Value}");
             }
 
+            foreach (string line in exceptions.Concat(stuck).Take(20)) TestContext.WriteLine($"  ! {line}");
+            Assert.That(exceptions, Is.Empty, "açılışta hata");
+            Assert.That(stuck, Is.Empty, "açılmayan ama kilitli de olmayan kapı");
+            Assert.That(failures, Is.Zero, "kurulamayan şablon");
             Assert.That(grown, Is.GreaterThan(decisions / 2));
         }
 

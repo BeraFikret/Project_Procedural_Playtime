@@ -26,5 +26,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             if (!engine.Ledger.TryGetCell(CellId, out StructureCell cell)) throw new InvalidOperationException($"{CellId:X} kayıtta yok");
             return cell;
         }
+
+        public override string ToString() => $"{(IsPiece ? "parça" : "iskelet")} hücre {CellId:X} yuva {Slot}";
     }
 }

@@ -541,6 +541,7 @@ namespace ProjectProceduralPlaytime.World
             isInteriorReady = IsInteriorReady;
             UseLibraryForGrowth();
             growth = source.Growth(worldSeed);
+            growth.ReportError = message => Debug.LogError(message, this);
             growth.WarmUp();
             CreatePool();
             doors.Locks = growth;

@@ -3,6 +3,7 @@
     "rootNamespace": "ProjectProceduralPlaytime.Tests.EditMode",
     "references": [
         "ProjectProceduralPlaytime.Core",
+        "ProjectProceduralPlaytime.World",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

@@ -13,14 +13,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     {
         public static double InnerArea(in PrismRoom room)
         {
-            double w = room.HalfWidth / 16.0, d = room.HalfDepth / 16.0, c = room.Chamfer / 16.0;
+            double w = room.HalfWidthMeters, d = room.HalfDepth / 16.0, c = room.Chamfer / 16.0;
             int n = room.SideCount;
             return room.Shape == RoomShape.Round ? n * w * w * Math.Sin(2.0 * Math.PI / n) / 2.0 : 4.0 * w * d - 2.0 * c * c;
         }
 
         public static double EdgeLength(in PrismRoom room, int edge)
         {
-            double w = room.HalfWidth / 16.0, d = room.HalfDepth / 16.0, c = room.Chamfer / 16.0;
+            double w = room.HalfWidthMeters, d = room.HalfDepth / 16.0, c = room.Chamfer / 16.0;
             switch (room.Shape)
             {
                 case RoomShape.Round: return 2.0 * w * Math.Sin(Math.PI / room.SideCount);

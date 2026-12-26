@@ -461,7 +461,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         {
             const int Margin = 4 * FineScale; // 0.25 m
             if (Shape != RoomShape.Rectangle || YawDegrees % 90 != 0) return "delik yalnızca eksenlere hizalı dikdörtgen odada olur";
-            if (fineX != 0 || fineZ != 0 || fineHalfWidth != 0) return "delik ince konumlu odada olmaz (merkez tam 1/16 m olmalı)";
+            // İnce konum (merkez ve uzunluk 1/65536 m) denetimi değiştirmez: delik merkeze göre tamsayıdır,
+            // ince yarı genişlik yalnızca büyütür (>= 0), yani tamsayı yarı genişlikle denetlemek güvenli taraftadır.
             long u = (long)opening.U * FineScale, v = (long)opening.V * FineScale;
             long w = (long)opening.Width * CmScale, d = (long)opening.Height * CmScale;
 

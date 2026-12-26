@@ -387,10 +387,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Deliğin dünya sınırları (metre).</summary>
         internal static void GetHole(in PrismRoom room, in RoomOpening opening, out double x0, out double x1, out double z0, out double z1)
         {
-            PortalSockets.HoleCenter(room, opening, out int x, out int z, out int sizeX, out int sizeZ);
-            x0 = StructureUnits.ToMeters(x) - sizeX / 200.0;
+            // Tam merkez (ince konum dahil): delik plakayla, çerçeve ve kanat da delikle tam hizalı kalır.
+            PortalSockets.HoleOffset(room, opening, out int u, out int v, out int sizeX, out int sizeZ);
+            x0 = room.CenterXMeters + StructureUnits.ToMeters(u) - sizeX / 200.0;
             x1 = x0 + sizeX / 100.0;
-            z0 = StructureUnits.ToMeters(z) - sizeZ / 200.0;
+            z0 = room.CenterZMeters + StructureUnits.ToMeters(v) - sizeZ / 200.0;
             z1 = z0 + sizeZ / 100.0;
         }
 

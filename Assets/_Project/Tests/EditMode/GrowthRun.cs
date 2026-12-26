@@ -33,6 +33,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         public List<double> ApplyMilliseconds { get; } = new List<double>();
         public List<(GrowthDoorRef Door, LedgerEntry Entry)> Decisions { get; } = new List<(GrowthDoorRef, LedgerEntry)>();
 
+        /// <summary>Açma denemesinde çıkan hatalar (kabul: 0).</summary>
+        public List<string> Exceptions { get; } = new List<string>();
+
+        /// <summary>Denendiği hâlde ne açılan ne kilitli olan kapılar (kabul: 0).</summary>
+        public List<string> Stuck { get; } = new List<string>();
+
         /// <summary>Açılmamış kalan kapılar (iskelet ve parça).</summary>
         public IEnumerable<GrowthDoorRef> Unopened
         {
@@ -44,11 +50,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         /// <param name="exitPercent">Seçimin yüzde kaçı parça çıkışlarından (zincirler derinleşsin).</param>
-        public GrowthRun(int seed, int siteRadius = 1, int exitPercent = 70)
+        public GrowthRun(int seed, int siteRadius = 1, int exitPercent = 70, GrowthCatalog catalog = null)
         {
             Seed = seed;
             this.exitPercent = exitPercent;
             Source = new SiteStructureSource();
+            if (catalog != null) Source.UseGrowth(catalog);
             Engine = Source.Growth(seed);
 
             double half = Source.Settings.SiteCellSizeMeters * (siteRadius + 0.5);
@@ -85,9 +92,29 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 int before = Engine.Ledger.Pieces.Count;
                 int collections = GC.CollectionCount(0);
                 watch.Restart();
-                LedgerEntry entry = Engine.Open(cell, portal);
+                LedgerEntry entry;
+                try
+                {
+                    entry = Engine.Open(cell, portal);
+                }
+                catch (Exception exception)
+                {
+                    Exceptions.Add($"{door}: {exception.GetType().Name}: {exception.Message}");
+                    continue;
+                }
+
                 watch.Stop();
-                if (entry == null) continue;
+
+                // Denenen kapı ya açılabilir (arkasında hücre) ya da kilitli olmalı; başkası "açılmıyor" kalır.
+                StructureCell now = door.Resolve(Engine);
+                int nowPortal = now.IndexOfSlot(door.Slot);
+                CellPortal after = now.Portals[nowPortal];
+                bool opens = Source.TryGetLinkedCell(Seed, now, nowPortal, out _);
+                if (entry == null || Engine.IsUnresolved(after) || (!opens && !Engine.IsLocked(after, out _)))
+                {
+                    Stuck.Add($"{door}: {(entry == null ? "karar yok" : Engine.LastDecision)}");
+                    if (entry == null) continue;
+                }
 
                 Milliseconds.Add(watch.Elapsed.TotalMilliseconds);
                 HadCollection.Add(GC.CollectionCount(0) != collections);
