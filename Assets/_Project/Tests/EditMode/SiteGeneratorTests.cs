@@ -49,16 +49,28 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         Assert.That(room.FloorY, Is.InRange(end.Shape.MinPortalY, end.Shape.MaxPortalY), "iki şaftın derinliği içinde");
                     }
 
-                    Assert.That(trunk.Portals.Count, Is.EqualTo(2));
-                    for (int p = 0; p < 2; p++)
+                    // İki uç şafta bağlı; M8'in yan kapıları (ek açıklık, kuzey/güney duvarı) çözülmemiştir.
+                    int ends = 0;
+                    for (int p = 0; p < trunk.Portals.Count; p++)
                     {
                         CellPortal portal = trunk.Portals[p];
+                        if (portal.IsExtraOpening())
+                        {
+                            Assert.That(portal.HasLink, Is.False, "yan kapı bağlı");
+                            Assert.That(portal.Kind, Is.EqualTo(EdgeState.Door));
+                            // Büyüme soketinin 4 ana yöne baktığı GrowthTests'te sınanır (30 cm'lik duvarın kendi soketi ızgarada değildir).
+                            Assert.That(portal.IsLockedDoor(), Is.False, "yan kapı denenmeden kilitli");
+                            continue;
+                        }
+
+                        ends++;
                         CellPortal partner = SiteTestKit.Partner(source, seed, trunk, p, out StructureCell shaft);
                         Assert.That(shaft.Kind, Is.EqualTo(CellKind.Shaft));
                         Assert.That(shaft, Is.SameAs(portal.Edge == 3 ? site.ShaftCell : otherSite.ShaftCell), "batı ucu sahibin şaftı");
                         SiteTestKit.AssertAligned(trunk, portal, shaft, partner);
                     }
 
+                    Assert.That(ends, Is.EqualTo(2), "iki uç");
                     double length = 2.0 * room.HalfWidthMeters;
                     shortest = Math.Min(shortest, length);
                     longest = Math.Max(longest, length);
@@ -144,7 +156,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         CellPortal portal = a.Portals[p];
                         if (IsFixed(a) && !portal.HasLink) continue;
 
-                        Assert.That(portal.HasLink, $"{a}: portal {portal.Slot} boşluğa açılıyor");
+                        // M8: bağlantısız iskelet kapısı çözülmemiştir (kapı, kilitsiz); arkası açılınca büyür.
+                        if (!portal.HasLink)
+                        {
+                            Assert.That(portal.Kind, Is.EqualTo(EdgeState.Door), $"{a}: portal {portal.Slot} boşluğa açılıyor");
+                            Assert.That(portal.IsLockedDoor(), Is.False, $"{a}: portal {portal.Slot} denenmeden kilitli");
+                            continue;
+                        }
+
                         CellPortal partner = SiteTestKit.Partner(source, seed, a, p, out StructureCell b);
                         SiteTestKit.AssertAligned(a, portal, b, partner);
                         links++;

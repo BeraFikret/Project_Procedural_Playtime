@@ -33,8 +33,18 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 }
 
                 int yaw = 45 * (int)((h >> 40) % 8);
-                var well = new Stairwell(h | (1UL << 63), (int)(h >> 44) % 200 - 100.0, (int)(h >> 52) % 200 - 100.0, yaw,
-                    length, width, -16 * (int)((h >> 32) % 64), flights, ((h >> 60) & 1) == 1, doors);
+                Stairwell well;
+                try
+                {
+                    well = new Stairwell(h | (1UL << 63), (int)(h >> 44) % 200 - 100.0, (int)(h >> 52) % 200 - 100.0, yaw,
+                        length, width, -16 * (int)((h >> 32) % 64), flights, ((h >> 60) & 1) == 1, doors);
+                }
+                catch (System.ArgumentException)
+                {
+                    // Dikeyde birbirine çok yakın kapılar geçersiz birleşimdir (sınıf reddeder); üretici atlar.
+                    continue;
+                }
+
                 made++;
                 yield return ($"boşluk {made} ({length / 16.0}x{width / 16.0} m, {flights} kol, yaw {yaw})", well);
             }

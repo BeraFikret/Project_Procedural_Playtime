@@ -1,5 +1,7 @@
 # 09 — Lab katları
 
+> **M8 notu:** lab katları kaldırıldı. Kapıların arkası artık kapı açılınca büyüyor (bkz. `11-kapi-acilinca.md`). Bu not, fikirleri (tembel üretim, kabuk/kat) anlamak için duruyor; kod `pre-growth` etiketinde.
+
 Şaftların arası şimdiye kadar düz kayaydı. Artık orada **lab blokları** var: koridorlar, odalar, merdivenler, kat kat aşağı. Bu notta üç fikir var: neden hepsini baştan üretmiyoruz, kat planı nasıl çiziliyor ve oyuncu bloğa nasıl giriyor.
 
 ## 1. Kabuk ve kat: tembel üretim

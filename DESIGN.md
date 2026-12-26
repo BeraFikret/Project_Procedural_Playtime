@@ -35,7 +35,7 @@
 - Sahne ChunkData'dan kurulur: chunk başına birleşik mesh'ler (bkz. 9). Görünümler (`ChunkView`) havuzdan alınır.
 - Chunk uzaklaşınca **sadece görünümü** havuza döner; havuz kapasitesi aşılırsa fazlası yok edilir.
 - Son kullanılan chunk'ların ChunkData'sı **LRU önbellekte** tutulur (geri dönünce yeniden üretmeye gerek kalmaz; kapasite için bkz. 9).
-- **Aynı chunk her zaman birebir aynı çıkmalı** (üretim sırasından bağımsız).
+- **Aynı chunk her zaman birebir aynı çıkmalı** (üretim sırasından bağımsız). M8'den beri bu kural **iskelet** içindir; kapıların arkası oyuncunun açtığı sıraya bağlıdır ve kayıtta tutulur (bkz. 16).
 
 ## 4. Yükleme / boşaltma
 - Oyuncunun **chunk koordinatı değiştiğinde** tetiklenir (her karede değil).
@@ -348,7 +348,7 @@
 - Kapılar iki şaftın eksene bakan kenarında, platformdadır; kapı her iki şaftın RampPlanner'ına eklenir.
 - Uzun trunk chunk'lara kırpılır (575 m → 10 dolu parça); alan korunur.
 
-**Oda kolları** (`ChamberChain`)
+**Oda kolları** (`ChamberChain`) — **M8'de kaldırıldı** (kapıların arkası artık kapı açılınca büyür, bkz. 16). Aşağısı tarih içindir.
 - **Kol sayısı derinlikle ölçeklenir:** şaftın kapı aralığı eşit **dilimlere** bölünür, dilim başına bir kol; dilim sayısı = aralık / `ChamberDoorSpacingMeters` (80 m; tier ≤ 2'de en az 1). Her dilimde en çok 3 deneme: rastgele y ve 8 yönden biri; çarpışan, aynı bölümde aynı kenara düşen ya da rampaya sığmayan deneme atlanır. Gerçekleşen ortalama: [-6, 6]², dört seed, **78.6 m'de bir** kol kapısı (derin şaftlarda 78.3, sığlarda 82.2 m); trunk'larla birlikte 71 m. Test edilir.
 - Her kol: kapıdan dışa doğru düz koridor (4 × 3 m, 8-40 m) + uç oda. %50 olasılıkla odanın başka bir kenarından aynı yükseklikte ikinci koridor + oda (toplam derinlik ≤ 2). Uzun sekizgende pah kenarının ortası normalden yana kayar; ikinci koridor o kaymayla (`ChamberExit.Tangent`) çıkar.
 - Oda biçimleri (M4a'dan): dikdörtgen %40, yuvarlak N-gen %30 (N ∈ 12, 18, 20, 24, 30: çıkış normalleri tam derece), sekizgen %30. Yükseklik 2.5-40 m, y = +3.5'u geçmez. Zemin = platform y'si.
@@ -459,6 +459,8 @@
 
 ## 14. Lab katları (M6b)
 
+> **M8'de kaldırıldı** (`LabLayer`, planlayıcılar, `LabCatalog`, mobilya planlayıcısı). Kod `pre-growth` etiketindedir. Aşağısı tarih içindir.
+
 **Bağlam:** şaftlar arasındaki kaya, insan ölçekli tesis bloklarıyla dolar. Yüzeyde yasal bir kurum, derinde gizli bir tesis; korku yalnızca mekânla anlatılır. Plan: `.claude/plans/pasted-content-id-5e27…` (revizyon 2).
 
 ### Aşama A (`feature/lab-floors-a`)
@@ -529,7 +531,7 @@ Amaç: üretici veriyle beslenen, katman ve modül tabanlı bir motor. Yeni içe
   1. `Plan`: yer ayırma ve şaft kapıları.
   2. `Connect`: şaft kurulur (`ShaftLayer`, Order 0), katmanlar şafta bağlantılarını ekler.
   3. `Build`: hücreler.
-- **Katmanlar:** `ShaftLayer` (0), `TrunkLayer` (10), `SpawnLayer` (20; kökte sabit hücreleri listenin başına koyar, sorgu sırası aynı), `ChamberLayer` (30; oda kolları ve merdiven boşlukları), `LabLayer` (40). **`WorldDefinition.Default`** bu beşini listeler; `With(...)` / `Without(id)` ile katman eklenip çıkarılır. Kaynak (`SiteStructureSource`), önbellek ve arka plan üretimi tanımı taşır.
+- **Katmanlar:** `ShaftLayer` (0), `TrunkLayer` (10), `SpawnLayer` (20; kökte sabit hücreleri listenin başına koyar, sorgu sırası aynı), `ChamberLayer` (30; oda kolları ve merdiven boşlukları), `LabLayer` (40). **`WorldDefinition.Default`** bu beşini listeler (M8: `ShaftLayer`, `TrunkLayer`, `SpawnLayer`, `LandingLayer`; oda kolu ve lab katmanları kaldırıldı); `With(...)` / `Without(id)` ile katman eklenip çıkarılır. Kaynak (`SiteStructureSource`), önbellek ve arka plan üretimi tanımı taşır.
 - **Rampa planı tembeldir.** `SiteContext.RampPlan` ilk sorulduğunda o anki kapılarla kurulur. Varsayılan dünyada bu, trunk ve spawn kapılarından sonra, oda kollarından önce olur; eski sabit sırayla aynı an.
 - **Hash kanalları.** Eski katmanlar eski `HashChannel` numarasını korur (`SiteChambers` 21, `LabBlocks` 23, `TrunkEast` 19, `ShaftInterior` 22). Yeni katmanın kanalı yalnızca Id'sinden gelir (`LayerChannels.FromId`, FNV-1a, 2^20 ve üstü). Bu yüzden katman eklemek diğerlerinin sayılarını değiştirmez. `SiteContext.LayerHash(layer)` = Hash(seed, site, kanal).
 - **Ortak kurallar** (`SiteRules`): koridor ölçüleri, Gap, RegionMargin, SurfaceY, `SlotOnShaft`, `SpecFor`. Spawn kutusu sabitleri `SpawnLayer`'da.
@@ -555,7 +557,7 @@ Amaç: üretici veriyle beslenen, katman ve modül tabanlı bir motor. Yeni içe
   - Ek açıklığı olmayan kenar ve plaka eski yoldan çizilir, yani bugünkü dünyanın mesh'leri bit bit aynıdır. Altın özet değişmedi; ek açıklıklar dizi olduğu için özete girmez.
   - Ek açıklıklı duvar genel yoldan çizilir: açıklıklar kenar boyunca sıralanır; aralarında tam boy duvar, altlarında ve üstlerinde parça, ayrıca yan, üst ve alt kalınlık yüzleri. Delikli plaka, deliklerin kenarlarından ızgaraya bölünür (dolu hücreler satır satır birleşir); deliğin dört iç yüzü plaka kalınlığı boyunca uzanır.
 - **Portal**: her ek açıklık bir portal olur. Numarası `ExtraSlotOf(oda, sıra)` = 2^20 + oda × 1024 + sıra, yani asıl açıklıklarla çakışmaz. `PortalLink`, görünürlük, `DoorStateStore` ve `DoorView` aynı yoldan çalışır. Kapağın yeri Core'daki `DoorPlacement`'tan gelir; zemin/tavan kapağı yatay bir kanattır.
-- **Kilit**:
+- **Kilit** (M8 ile değişti: bağlantısız kapı artık kilitli **doğmaz**, çözülmemiştir; kilit yalnızca açma denemesinde doğar, bkz. 16. Aşağıdaki ilk madde ve "Davranış farkı" artık geçersiz):
   - Bağlantısı olmayan bir kapı/vent/kapak üretimde `Locked` olur ("arkasında bağlı hücre yok").
   - Kilitli kapı her zaman kapalıdır; `DoorStateStore` onu değiştirmez.
   - Görünürlük kilitli kapıdan geçmez, arkasını hazırlamaz da (boşluk görünmez).
@@ -639,3 +641,58 @@ Yerel çerçeve `DoorPlacement`'ınkidir: **pivot zeminde, açıklığın ortas�
   - Yapay zekâ düğümleri ve mobilya yuvaları veri olarak dünyaya taşınır (`ModulePlacement.AiNodeMeters`, `FurnitureBox`), ama henüz okuyan sistem yok (aşama 4: yürüme grafı).
   - Prefab içeriğinin collider'ları olduğu gibi kullanılır (mobilya çarpışması). Görünüm modül başına tek örnektir, kutu kutu bölünmez; büyük çok kutulu modül tek parça görünür.
   - Asıl kapı kenarı için 2.8 m kuralı 25 cm'lik duvarda (dış yarı 1.656 m) 1.7 m'lik kanat yolunu karşılamaz. Bugün dünyada böyle kapı yok (test), ama kural yalnızca ek açıklıklarda zorunludur.
+
+## 16. Kapı açılınca üretim (M8)
+
+Projenin ana fikri. Bu bölüm önceki çelişen kararların **yerine geçer**; özellikle "karar kapı açma sırasına bağlı olamaz" kuralı artık yalnızca iskelet için geçerlidir.
+
+### Model
+- **İskelet** saf fonksiyondur (seed'den, oyuncunun önünde üretilir): şaftlar (rampa, iç köprüler), trunk'lar, spawn. Katmanlar: `ShaftLayer` (0), `TrunkLayer` (10), `SpawnLayer` (20), `LandingLayer` (30). Altın özet yeni iskelet için yeniden alındı (3 seed).
+- **Kapının arkasında hiçbir şey yoktur** (çözülmemiş): karar, hücre ya da rezervasyon yok. Önceden hesaplanıp saklanmaz. Karar **yalnızca oyuncu açmaya çalışınca** verilir.
+- Verilen karar **kalıcıdır**. Oyuncu uzaklaşınca GameObject'ler bırakılır, kayıt kalır; dönünce aynı odalar gelir.
+- Bağlı iskelet kapıları (trunk ↔ şaft) eskisi gibi bağlıdır. Bağlantısız kapı kapalı başlar; kilitli görünmez.
+
+### İskelet kapıları
+- **Şaft sahanlıkları** (`LandingLayer`): dikey aralık dev şaftta ortalama ~28 m (`GiantShaftDoorSpacingMeters`), orta şaftta ~14 m (`MediumShaftDoorSpacingMeters`), ayrı parametreler. Kapılar yalnızca 4 ana yöne bakar. Rampa eğimi ya da 4 yön kuralı yüzünden sığmayan yerde aralık açılır; eğim sınırı gevşetilmez. `RampPlanner` yine de reddederse önce her ikinci sahanlık, sonra hiçbiri.
+  - Ölçülen ([-3,3]², seed 12345): dev 27.4 m (7.0-34.5), orta 14.0 m (7.0-23.5).
+  - İki kapı arasındaki ortalama **yürüme** mesafesi (rampa boyunca): dev şaft 300-1000 m derinlikte 452 m, 1000-2000 m'de 433 m, ≥ 2000 m'de 654 m; orta şaft 168 / 180 / 159 m.
+- **Trunk yan kapıları:** iki yanda, ~24 m'de bir (`TrunkDoorSpacingMeters`), kuzey yüzü yarım aralık kaydırılmış, ±2 m jitter.
+- Şaft bölümü (`ShaftShape.SectionHeight`) 84 m'den 28 m'ye indi: sahanlık kapıları bölüm/kenar başına bir kapı kuralına sığsın diye.
+
+### Kayıt (`WorldLedger`)
+- Sıralı, metne yazılır (`Write`/`Read`, satır başına bir karar, double'lar bit olarak). Okuma yalnızca `Apply`'ı kullanır; aynı satırlar aynı dünyayı kurar.
+- Hücre sorgusu = iskelet + kayıt (`SiteStructureSource.Query`); kayıt 16 m'lik ızgarayla indekslidir (parçalar ve açık çıkışlar).
+- **Soket kimliği yoldan türer, açılış sırasından değil:** iskelet kapısının kimliği hücre + yuvadır; parçanın hücreleri `CellIdOf(giriş soketi, hücre)`, çıkışları `DoorId.Create(hücre, yuva)`.
+
+### Karar (E'ye basıldığı karede, `GrowthEngine.Open`)
+- (a) Kapının tam karşısında **tam eşleşen** boş bir soket varsa (konum ≤ 1 mm, zıt yön, aynı tür ve ölçü) ona bağlanır. Parça çıkışı iskelet kapısına da bağlanabilir. İskelet hacmine değmeyen çıkış için site ya da iç dolgu bandı üretilmez.
+- (b) Yoksa tür hash(seed, soket) ve kural ağırlıklarıyla seçilir (yerine koymadan ağırlıklı çekiliş, kanal 25); sürüm hash(seed, soket, açılış sırası) ile (kanal 26). Şablon başına en çok 3 sürüm.
+- (c) Seçilen sığmazsa aynı sırayla sonraki türler, sonra en küçük parçalar (küçük oda, kısa koridor, **niş** 2.5 m).
+- (d) Hiçbiri sığmazsa kapı **kilitlenir** ve nedeni yazılır. Kilit yalnızca burada doğar; en küçük parça (niş) sığıyorsa kilit yasaktır. Parça sayısı ya da derinlik kilit nedeni değildir.
+- **Sıra bağımsızlığı:** aynı kapı farklı sırada açılınca, sığıyorsa aynı türü alır (tür sırası açılış sırasına bağlı değildir; yalnızca sürüm ve sığma bağlıdır).
+- **Çarpışma:** kayıttaki parçalar ve iskelet, **henüz üretilmemiş siteler dahil**, seed'den (`SkeletonVolumes`): şaftın tam dış çokgeni (üstü açık şaftın sütunu yukarı sınırsız), sitenin sahibi olduğu trunk kutuları, kökte spawn hücreleri, dünyanın tabanı (-MaxWorldDepth - 1 m). Pay 1 mm.
+- **Hizalama:** her iskelet kapısının kendi yerel 0.25 m ızgarası vardır (çerçeve = kapının dış yüz ortası, yalnızca öteleme). Parça o kapının çerçevesinde dört çeyrek turla yerleşir.
+
+### Şablonlar ve kurallar
+- `IGrowthTemplate` hem bake edilmiş modülleri (etiket `module`) hem prosedürel parçaları kapsar (`GrowthTemplates`): koridor 8/16/24 m, köşe, T kavşak, küçük/orta/büyük oda, merdiven boşluğu (2/4/6 kol), kısa koridor, niş. Mümkün olan yerde en az 2 çıkış.
+- `IGrowthRules` veri tablosudur (`GrowthRuleTable`): derinlik aralığı, ebeveyn etiketi (`shaft`, `trunk`, `spawn`, şablon etiketi), soket türü → ağırlıklar. Büyük oda 60 m'den, merdiven boşluğu 20 m'den derinde. Modül ağırlığı 2.
+
+### Sahne (World)
+- E: çözülmemiş kapı → `ChunkStreamer3D.TryGrowBehind`: karar, kapı yeniden yerleşir, görünürlük yenilenir. Kapı **arkası çizilip collider'ı hazır olmadan açılmaz** (bekleyen kapı; kuyruk, kurulan görünüm ve bake bitince). Bekleyen kapı varken başka kapı denenmez; kapı sahneden çıkarsa bekleme düşer.
+- Oyun başında `GrowthEngine.WarmUp()`: karar yolunu kayda yazmadan bir kez dolaşır (ilk kapının karesi JIT ödemesin; ölçülen ilk deneme 22 ms → 1.2-1.4 ms).
+- HUD: son karar ve süresi, parça ve kayıt sayısı. İpucu: denenmemiş kapı "E: kapıyı aç"; bekleyen "Kapı açılıyor…"; kilitli "Kilitli: neden". Vent ve zemin/tavan kapağı aşama 1'de büyümez: "Bu kapak henüz açılmıyor".
+
+### Kabul ölçümleri (aşama 1)
+- 10 seed × 500 rastgele açılış (5000 karar): 4731 büyüme, 2 bağlantı (a), 267 kilit (**%5.3**; nedenler: niş başka parçaya 120, trunk'a 74, şafta 73 kez çarptı; her kilit bağımsız ölçümle doğrulanır). Çakışma 0, sonradan önbelleksiz üretilen iskeletle de. Açılmamış 19668 kapının arkasında hücre ve kilit yok.
+- Aynı seed + aynı sıra = aynı kayıt (metin birebir); kayıt yazılıp okununca aynı hücreler. 24 uzak kapı ters sırada açılınca aynı türü aldı.
+- C düzeni: halkanın hizalı ikinci ucu bağlandı (yeni parça yok, iki taraf birbirini görür); hizasız uç kalan boşluğa göre büyüdü.
+- Karar süresi (EditMode, 2600 karar, 2270 parça): ortalama 0.06 ms, %95 0.25 ms; erken ve geç ortalama aynı (büyümüyor). Kararların ~%0.9'u 1 ms'yi aşar (en çok ~7 ms): kaynak GC'dir; aynı miktarda (~65 KB) bellek ayıran sabit iş de aynı oranda aşar, ayırmayan iş hiç aşmaz.
+- Sahnede (PlayMode): açılış karesinde ana iş parçacığı 1.2-1.4 ms (karar 0.5-0.8 ms + yenileme), kapı 2-6 kare sonra arkası hazır olunca açılır; 260 m uzaklaşıp dönünce aynı kayıt, aynı collider mesh'leri, kapı açık.
+
+### Bilinen sınırlar
+- Karar başına ~65 KB bellek ayrılır (yeni parçanın ve ebeveyninin hücreleri baştan kurulur); GC ara sıra kararı birkaç ms uzatır. Çözüm: hücre kurulumunu havuzlamak ya da ebeveyni tembel yenilemek.
+- Kural (a) iskelet kapısını arıyorsa ve o site önbellekte değilse siteyi eşzamanlı üretir. Oyunda oyuncunun çevresi önceden üretildiği için nadirdir.
+- Yalnızca öteleme çerçevesi: eğik şaft duvarındaki kapı yok (sahanlık kapıları 4 ana yöne bakar); bulunursa "eğik duvar" nedeniyle kilitlenir.
+- Vent, zemin/tavan kapağı ve pencere aşama 2'de. Diske kaydetme/yükleme aşama 2'de (biçim hazır: `WorldLedger.Write/Read`).
+- Trunk yan kapıları ve sahanlıklar sahnede çok daha fazla kapı nesnesi demek; kapı havuzu tepe sayıyı tutar.
+- Modülün derinlik eğrisi ve site başına sınırı büyümede henüz okunmaz; bütün modüller tek kural satırıyla (ağırlık 2) aday olur.

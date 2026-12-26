@@ -23,9 +23,8 @@ Kısaca akış: **prefab → ModuleAuthoring + soketler → Bake Module → Modu
 2. Add Component → **Module Authoring**.
    - **Module Id**: tek ve kalıcı bir ad (örn. `lab_corner_office`). Sonradan değiştirirsen dünyadaki yerleşim de değişir.
    - **Boxes**: odanın **iç** hacmi. Center = (0, yükseklik/2, 0), Size = iç ölçü. Örn. Center (0, 1.5, 0), Size (5.5, 3, 5.5). Birden çok kutu verirsen her biri ayrı bir oda olur (aralarına iç kapı soketi koy, bkz. 4).
-   - **Tags**: örn. `module-test` (deneme katmanı hepsini alır).
-   - **Depth Curve** (isteğe bağlı): derinliğe göre ağırlık. Örn. (0 m, 0), (200 m, 5): yüzeyde çıkmaz, 200 m'de sık. Boşsa her yerde 1.
-   - **Max Per Site**: bir sitede en çok kaç tane.
+   - **Tags**: odanın etiketleri (şimdilik bilgi; M8'de büyüme bütün modülleri "module" etiketiyle alır).
+   - **Depth Curve** ve **Max Per Site**: veri olarak saklanır, ama M8 aşama 1'de büyüme bunları henüz okumaz (modül her derinlikte aynı ağırlıkla çıkabilir).
    - Scene görünümünde beyaz tel kutu senin iç hacmindir; gri kutu motorun kuracağı dış sınır.
 3. Blender modelini (mobilya, dekor) kökün **çocuğu** olarak sürükle. İç hacmin dışına taşmasın; duvarları modelleme, onları motor kurar.
 4. Hierarchy'den Project penceresine sürükleyip **prefab** yap (örn. `Assets/_Project/Prefabs/Rooms/`).
@@ -64,10 +63,10 @@ Bağlanamayan soket **kilitli** olur (kapaklıysa "Kilitli" yazar, kapaksızsa d
 
 1. Project'te sağ tık → Create → ProjectProceduralPlaytime → **Module Library** (ya da hazır `Assets/_Project/Prefabs/ModuleTest/ModuleTestLibrary.asset`'i kullan).
 2. Library'nin **Modules** listesine `_Module.asset`'ini sürükle.
-3. Sahnedeki **ChunkStreamer3D** bileşeninde **Module Library**'ye kütüphaneyi ata, **Module Test Layer**'ı işaretle.
-4. Play: spawn odasının **güney odasından** güneye açılan yeni kapı, kısa bir koridor ve kütüphanendeki odalar.
+3. Sahnedeki **ChunkStreamer3D** bileşeninde **Module Library**'ye kütüphaneyi ata. (Eski "Module Test Layer" kutusu M8'de kaldırıldı.)
+4. Play: M8'den beri kapıların arkası **sen açınca** büyür. Odan, prosedürel parçalarla (koridor, köşe, oda, merdiven…) birlikte bir aday olur: bir kapıya E'ye basınca arkasında senin odan da çıkabilir. HUD'daki "Büyüme: son karar" satırı hangi parçanın büyüdüğünü yazar.
 
-Kütüphane geçersizse (iki modül aynı Id'de, bozuk asset) Console'da Türkçe hata çıkar ve deneme katmanı kapanır.
+Kütüphane geçersizse (iki modül aynı Id'de, bozuk asset) Console'da Türkçe hata çıkar ve yalnızca prosedürel parçalar büyür.
 
 ## 8. Blender 5.3'ten FBX aktarma
 
