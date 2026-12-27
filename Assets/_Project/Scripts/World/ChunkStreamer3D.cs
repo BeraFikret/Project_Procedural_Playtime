@@ -57,6 +57,8 @@ namespace ProjectProceduralPlaytime.World
 
         [Tooltip("Hazır oda modülleri (prefab + Bake). Kapılar açıldıkça büyüme şablonu olarak da seçilir. Boşsa modül yok.")]
         [SerializeField] private ModuleLibrary moduleLibrary;
+        [Tooltip("Lore verisi (katman, grup, departman, kurallar; docs/LORE.md). Boşsa başlangıç verisi.")]
+        [SerializeField] private LoreAsset lore;
         [Tooltip("En çok bu kadar portal ötedeki hücre görünür.")]
         [SerializeField] private int maxPortalHops = CellVisibility.DefaultMaxPortalHops;
         [Tooltip("Görünmez olan hücrenin geometrisi bu kadar saniye daha saklanır.")]
@@ -182,6 +184,9 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Hedefin bulunduğu chunk.</summary>
         public Chunk3Coord TargetChunk { get; private set; }
+
+        /// <summary>Oyuncunun (hedefin) konumu; hedef yoksa sıfır.</summary>
+        public Vector3 TargetPosition => target != null ? target.position : Vector3.zero;
 
         /// <summary>Hedefin bulunduğu hücre; boşluktaysa null.</summary>
         public StructureCell TargetCell { get; private set; }
@@ -755,19 +760,45 @@ namespace ProjectProceduralPlaytime.World
             Refresh();
         }
 
-        // Kütüphanedeki hazır modüller büyüyebilen şablon olur (motor değişmeden).
+        // Kütüphanedeki hazır modüller büyüyebilen şablon olur (motor değişmeden); lore verisi kuralları verir.
         private void UseLibraryForGrowth()
         {
-            if (moduleLibrary == null || source.TryGetGrowth(worldSeed, out _)) return;
+            if (source.TryGetGrowth(worldSeed, out _)) return;
 
-            if (moduleLibrary.TryBuildCatalog(out Core.Modules.ModuleCatalog catalog, out List<string> errors))
+            Core.Lore.LoreCatalog loreCatalog = null;
+            if (lore != null && !lore.TryBuildCatalog(out loreCatalog, out List<string> loreErrors))
             {
-                source.UseGrowth(GrowthCatalog.CreateDefault(catalog));
+                Debug.LogError("ChunkStreamer3D: lore verisi geçersiz, başlangıç verisi kullanılıyor:\n" + string.Join("\n", loreErrors), this);
+                loreCatalog = null;
+            }
+
+            GrowthCatalog growthCatalog = null;
+            if (moduleLibrary != null)
+            {
+                if (moduleLibrary.TryBuildCatalog(out Core.Modules.ModuleCatalog catalog, out List<string> errors))
+                {
+                    growthCatalog = GrowthCatalog.CreateDefault(catalog);
+                }
+                else
+                {
+                    Debug.LogError("ChunkStreamer3D: modül kütüphanesi geçersiz, yalnızca prosedürel parçalar büyür:\n" +
+                                   string.Join("\n", errors), this);
+                }
+            }
+
+            if (growthCatalog != null || loreCatalog != null) source.UseGrowth(growthCatalog, null, loreCatalog);
+        }
+
+        /// <summary>Lore verisini koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
+        public void UseLore(LoreAsset asset)
+        {
+            if (pool != null)
+            {
+                Debug.LogError("ChunkStreamer3D: UseLore, Awake'ten önce çağrılmalı.", this);
                 return;
             }
 
-            Debug.LogError("ChunkStreamer3D: modül kütüphanesi geçersiz, yalnızca prosedürel parçalar büyür:\n" +
-                           string.Join("\n", errors), this);
+            lore = asset;
         }
 
         // Başlangıçta ilk sorgunun okuyacağı siteler (yükleme kutusu) paralel üretilir: sıralı üretimden kısa

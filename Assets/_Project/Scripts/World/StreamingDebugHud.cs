@@ -17,7 +17,7 @@ namespace ProjectProceduralPlaytime.World
         private const float TextUpdateInterval = 0.25f;
         private const float FpsSmoothing = 0.05f;
 
-        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 325f);
+        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 400f);
 
         [Tooltip("Eski hat (LegacyGrid). Yapı hattında boş bırakılır.")]
         [SerializeField] private ChunkStreamer streamer;
@@ -154,6 +154,26 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("\nKapı: E'den kıpırdamaya son ").Append(s.LastDoorOpenDelayMs.ToString("F0"));
             builder.Append(" ms, en uzun ").Append(s.LongestDoorOpenDelayMs.ToString("F0")).Append(" ms");
             builder.Append("   Bekleyen kapı: ").Append(s.PendingDoorCount);
+            AppendLore(s);
+        }
+
+        // Bağlam: oyuncunun bölgesi ve son kapı kararında şartı tutan kuralların kimlikleri ve gerekçeleri.
+        private void AppendLore(ChunkStreamer3D s)
+        {
+            Vector3 p = s.TargetPosition;
+            builder.Append("\nBölge: ").Append(s.Growth.Map.Label(p.x, p.y, p.z).ToString());
+            builder.Append("\nSon kapı: ").Append(s.Growth.LastQuery.Region.ToString());
+            builder.Append(" (").Append(s.Growth.LastStage).Append(')');
+            var rules = s.Growth.LastAppliedRules;
+            if (rules.Count == 0) builder.Append("\n  kural yok");
+            for (int i = 0; i < rules.Count && i < 4; i++)
+            {
+                builder.Append("\n  ").Append(rules[i].Id).Append(": ").Append(rules[i].Reason);
+                if (rules[i].Mark != null) builder.Append(" [").Append(rules[i].Mark).Append(']');
+            }
+
+            var relaxed = s.Growth.LastRelaxedRules;
+            for (int i = 0; i < relaxed.Count; i++) builder.Append("\n  gevşetildi: ").Append(relaxed[i].Id);
         }
 
         private void AppendNoclip()
