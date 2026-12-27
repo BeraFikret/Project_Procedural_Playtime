@@ -129,6 +129,13 @@ namespace ProjectProceduralPlaytime.World
             leaves[1] = new CoverPart("Leaf_R", root.transform, material, 1);
         }
 
+        /// <summary>Sahibin yenilenmiş nesnesini tutar (aynı kapı, aynı yer); yeniden yerleştirmez.</summary>
+        internal void Rebind(StructureCell owner, CellPortal portal)
+        {
+            Owner = owner;
+            Portal = portal;
+        }
+
         /// <param name="owner">Kapının sahibi olan hücre (portal.OwnsDoor).</param>
         /// <param name="partnerDepth">Öbür hücrenin duvar kalınlığı (metre); öbür taraf yoksa 0 (çerçeve yok).</param>
         internal void Place(StructureCell owner, CellPortal portal, DoorStateStore store, double partnerDepth, IDoorLocks locks = null)

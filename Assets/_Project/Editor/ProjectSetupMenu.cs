@@ -170,6 +170,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             UpgradeToDoors(streamer, door);
+            UpgradePortalHops(streamer);
 
             if (!player.TryGetComponent(out DoorInteractor interactor))
             {
@@ -221,6 +222,20 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             var serialized = new SerializedObject(streamer);
             serialized.FindProperty("verticalRadius").intValue = 5;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // Portal sınırı 4'ten 8'e çıktı (gri perde düzeltmesi): sahnede eski varsayılan (4) duruyorsa yenisi yazılır.
+        // Başka bir değere (kullanıcının seçtiği) dokunulmaz; tekrar çalıştırmak bir şey değiştirmez.
+        private static void UpgradePortalHops(ChunkStreamer3D streamer)
+        {
+            const int OldDefault = 4;
+            var serialized = new SerializedObject(streamer);
+            SerializedProperty hops = serialized.FindProperty("maxPortalHops");
+            if (hops == null) throw new InvalidOperationException("maxPortalHops alanı bulunamadı.");
+            if (hops.intValue != OldDefault) return;
+
+            hops.intValue = CellVisibility.DefaultMaxPortalHops;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 

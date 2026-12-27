@@ -11,13 +11,18 @@ namespace ProjectProceduralPlaytime.Core.Structures
     /// </summary>
     public sealed class CellVisibility
     {
-        public const int DefaultMaxPortalHops = 4;
+        /// <summary>
+        /// Varsayılan portal sınırı. 4'ten 8'e çıkarıldı (gri perde düzeltmesi): büyümüş odalardan 5+ oda derinliğe
+        /// açılan kapıların arkası çizilsin. Ölçülen maliyet farkı ihmal edilebilir (DESIGN.md, bölüm 16).
+        /// </summary>
+        public const int DefaultMaxPortalHops = 8;
 
         private readonly IStructureSource source;
         private readonly int worldSeed;
         private readonly List<int> hops = new List<int>();
         private readonly List<StructureCell> behindDoors = new List<StructureCell>();
         private readonly HashSet<ulong> visited = new HashSet<ulong>();
+        private readonly List<CappedPortal> capping = new List<CappedPortal>();
 
         /// <summary>Başlangıçtan en çok bu kadar portal ötesi görünür.</summary>
         public int MaxPortalHops { get; }
@@ -52,7 +57,16 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <param name="prepared">Görünen hücrelerin kapalı kapılarının hemen arkasındakiler.</param>
         public void Compute(
             StructureCell start, Vec3 eye, DoorStateStore doors,
-            List<StructureCell> rendered, List<StructureCell> prepared)
+            List<StructureCell> rendered, List<StructureCell> prepared) =>
+            Compute(start, eye, doors, rendered, prepared, null);
+
+        /// <param name="capped">
+        /// Görünen hücrelerin, arkası sınır (MaxPortalHops) ya da mesafe yüzünden çizilmeyen portalları (kapalı
+        /// kapılar dahil); null ise toplanmaz. Arkası başka bir yoldan görünüyorsa listede yoktur.
+        /// </param>
+        public void Compute(
+            StructureCell start, Vec3 eye, DoorStateStore doors,
+            List<StructureCell> rendered, List<StructureCell> prepared, List<CappedPortal> capped)
         {
             if (doors == null) throw new ArgumentNullException(nameof(doors));
             if (rendered == null) throw new ArgumentNullException(nameof(rendered));
@@ -60,9 +74,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             rendered.Clear();
             prepared.Clear();
+            capped?.Clear();
             hops.Clear();
             behindDoors.Clear();
             visited.Clear();
+            capping.Clear();
+            start = source.Current(worldSeed, start);
             if (start == null) return;
 
             rendered.Add(start);
@@ -73,14 +90,21 @@ namespace ProjectProceduralPlaytime.Core.Structures
             for (int i = 0; i < rendered.Count; i++)
             {
                 StructureCell cell = rendered[i];
-                if (hops[i] >= MaxPortalHops) continue;
+                bool atLimit = hops[i] >= MaxPortalHops;
+                if (atLimit && capped == null) continue;
 
                 for (int p = 0; p < cell.Portals.Count; p++)
                 {
                     // Kilitli kapı hiç açılmaz: arkası ne görünür ne de hazırlanır.
                     if (cell.Portals[p].IsLockedDoor()) continue;
                     if (!source.TryGetLinkedCell(worldSeed, cell, p, out StructureCell next)) continue;
-                    if (next.Bounds.SquaredDistanceTo(eye) > MaxVisibleDistance * MaxVisibleDistance) continue;
+
+                    // Sınırda ya da uzakta: arkası çizilmez; açıklık kapatılsın diye not edilir.
+                    if (atLimit || next.Bounds.SquaredDistanceTo(eye) > MaxVisibleDistance * MaxVisibleDistance)
+                    {
+                        if (capped != null) capping.Add(new CappedPortal(cell, p, next.Id));
+                        continue;
+                    }
 
                     if (!LetsViewThrough(cell.Portals[p], doors))
                     {
@@ -92,6 +116,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
                         hops.Add(hops[i] + 1);
                     }
                 }
+            }
+
+            // Arkası başka bir yoldan görünen açıklık sınırda sayılmaz (visited şu an yalnızca görünenlerdir).
+            for (int i = 0; i < capping.Count; i++)
+            {
+                if (!visited.Contains(capping[i].BehindId)) capped.Add(capping[i]);
             }
 
             // Kapının arkasındaki hücre başka bir yoldan görünüyorsa zaten rendered'dadır.

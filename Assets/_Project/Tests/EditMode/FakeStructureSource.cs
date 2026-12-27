@@ -50,5 +50,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             linked = portal.HasLink ? cells.Find(c => c.Id == portal.LinkedCellId) : null;
             return linked != null;
         }
+
+        public StructureCell Current(int worldSeed, StructureCell cell) => cell;
     }
 }

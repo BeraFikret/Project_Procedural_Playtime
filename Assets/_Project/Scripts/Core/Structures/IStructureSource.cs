@@ -14,5 +14,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         /// <summary>Portalın arkasındaki hücre; portal hiçbir yere açılmıyorsa false.</summary>
         bool TryGetLinkedCell(int worldSeed, StructureCell from, int portalIndex, out StructureCell linked);
+
+        /// <summary>
+        /// Hücrenin güncel nesnesi: aynı kimlikli hücre sonradan yeniden kurulmuş olabilir (büyümüş parçanın bir kapısı
+        /// bağlanınca). Hücre nesnesi saklayan her yer önce bunu çağırır. Değişmeyen hücre olduğu gibi döner.
+        /// </summary>
+        StructureCell Current(int worldSeed, StructureCell cell);
     }
 }

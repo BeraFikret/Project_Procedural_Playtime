@@ -72,6 +72,18 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Seed'in büyümesi kurulduysa onu verir (sorgu yeni kayıt açmasın).</summary>
         public bool TryGetGrowth(int worldSeed, out GrowthEngine engine) => growth.TryGetValue(worldSeed, out engine);
 
+        /// <summary>
+        /// Hücrenin güncel nesnesi: büyümüş parçanın hücreleri bir kapısı bağlanınca yeniden kurulur (aynı kimlik,
+        /// yeni nesne). Hücre nesnesi saklayan her yer (hedef hücre, kapı görünümü, adres) bunu kullanır. İskelet
+        /// hücresi değişmez, olduğu gibi döner. Null için null.
+        /// </summary>
+        public StructureCell Current(int worldSeed, StructureCell cell)
+        {
+            if (cell == null || !growth.TryGetValue(worldSeed, out GrowthEngine engine)) return cell;
+
+            return engine.Ledger.TryGetCell(cell.Id, out StructureCell current) ? current : cell;
+        }
+
         /// <summary>Orijindeki sabit başlangıç odası.</summary>
         public static PrismRoom SpawnRoom => TestComplex.Spawn.Rooms[0];
 

@@ -46,7 +46,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         /// <param name="farRange">Uzak halka mesafesi (metre); 0 ise kapalı (yalnızca yakın halka sınanır).</param>
         /// <param name="definition">Dünya tanımı (test katmanları için); null ise varsayılan.</param>
         protected void CreateStreamer(
-            bool withBody = false, float grace = 3f, float farRange = 0f, WorldDefinition definition = null, ModuleLibrary modules = null)
+            bool withBody = false, float grace = 3f, float farRange = 0f, WorldDefinition definition = null, ModuleLibrary modules = null,
+            int seed = Seed, int maxPortalHops = -1)
         {
             targetObject = new GameObject("Target");
             targetObject.transform.position = ChunkStreamer3D.SpawnPosition;
@@ -67,7 +68,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject = new GameObject("Streamer");
             streamerObject.SetActive(false);
             streamer = streamerObject.AddComponent<ChunkStreamer3D>();
-            streamer.Configure(targetObject.transform, Seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange);
+            streamer.Configure(targetObject.transform, seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange, maxPortalHops);
             if (definition != null) streamer.UseDefinition(definition);
             if (modules != null) streamer.UseModules(modules);
             streamerObject.SetActive(true);
@@ -142,7 +143,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <summary>Uğrak noktaları (zemin; sıra SiteTour'da). İlk istekte akışın kaynağından hesaplanır.</summary>
-        protected IReadOnlyList<Vec3> TourStops => tourStops ?? (tourStops = SiteTour.Build(streamer.Source, Seed));
+        protected IReadOnlyList<Vec3> TourStops => tourStops ?? (tourStops = SiteTour.Build(streamer.Source, streamer.WorldSeed));
 
         /// <summary>Hedefi sıradaki uğrak noktasına ışınlar (eski F5 sırası: kök şaft, trunk ortası, ..., spawn).</summary>
         protected void TeleportToNextStop()
@@ -153,7 +154,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <summary>Akışın kendi kaynağından kök site (aynı nesneler).</summary>
-        protected Site RootSite => streamer.Source.GetSite(Seed, SiteCoord.Root);
+        protected Site RootSite => streamer.Source.GetSite(streamer.WorldSeed, SiteCoord.Root);
 
         /// <summary>
         /// M8: akışın büyüme motoruyla kök sitenin çözülmemiş kapılarını (ve büyüyen parçaların çıkışlarını) sırayla

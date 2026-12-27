@@ -140,6 +140,15 @@ namespace ProjectProceduralPlaytime.World
             if (byId.TryGetValue(portal.DoorId, out DoorView view))
             {
                 view.Stamp = stamp;
+
+                // Sahibin hücresi kayıtta yenilendiyse görünüm güncel nesneyi tutsun (yer ve ölçü aynıdır).
+                StructureCell owner = source.Current(worldSeed, view.Owner);
+                if (!ReferenceEquals(owner, view.Owner))
+                {
+                    int index = owner.IndexOfSlot(view.Portal.Slot);
+                    if (index >= 0) view.Rebind(owner, owner.Portals[index]);
+                }
+
                 return;
             }
 
