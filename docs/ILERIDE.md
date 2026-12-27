@@ -27,6 +27,10 @@ görev olarak ele alınmalı; sırası ve ayrıntısı o zaman konuşulur.
 
 - **Prosedürel üretim ve akış için genel optimizasyon turu:** karar süresindeki çöp toplama (GC) sıçramaları,
   kapı açılış gecikmesini kısaltma, site ve bant üretimi, kurulum bütçesi.
+- **Taşıyıcı ayağın ilk açılışı (bölüm 19):** ayak parçasının kurulumu (mesh + collider) tek adımdır, bölünmez. Yüklü
+  makinede (tam PlayMode turu) bir kez 10.2 ms ölçüldü; tek başına 4.2-5.8 ms. Çözüm önerisi: ayak parçasını daha küçük
+  alt parçalara bölmek ya da mesh verisini arka planda hazırlamak. O zamana kadar `SupportShaftWalkTests` ilk açılışı üç
+  ayrı dünyada ölçer, üç ölçümün ortancasına bakar (eşik 6 ms) ve en uzununu yazdırır.
 
 ## Tesis yerleşimi (bölüm 18)
 

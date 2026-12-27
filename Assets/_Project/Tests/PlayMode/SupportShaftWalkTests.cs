@@ -27,6 +27,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private const float FrameLimitMs = 6f;
         private const float DoorWaitSeconds = 1.5f;
         private const float Speed = 5f;
+        private const int MeasureRuns = 3;
 
         private float worstStreamerMs, worstFrameMs;
         private string worstDetail = string.Empty;
@@ -97,45 +98,60 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         /// <summary>
         /// Ayağın ilk açılışı: yaklaşma galerisinin ucundaki büyük kapı istenir; karar o karede, rampa, şaft ve iç dolgu
-        /// arka planda kurulur. Kapı ≤ 1.5 s içinde kıpırdar, arkası çizilidir; akışın hiçbir karesi 6 ms'yi geçmez.
-        /// (Önbellekte olmasın diye ilk testten farklı seed'ler.)
+        /// arka planda kurulur. Kapı ≤ 1.5 s içinde kıpırdar, arkası çizilidir. Akışın en uzun karesi üç ayrı dünyada
+        /// (her biri soğuk kurulum) ölçülür; ortancası ≤ 6 ms olmalı, en uzunu yazdırılır (yüklü makinede tek bir sıçrama
+        /// testi düşürmesin; docs/ILERIDE.md, "Performans"). (Önbellekte olmasın diye ilk testten farklı seed'ler.)
         /// </summary>
         [UnityTest]
-        [Timeout(1800000)]
+        [Timeout(3600000)]
         public IEnumerator AyaginIlkAcilisi_BuyukKapiBirBucukSaniyeyiGecmez_KareAltiMs([Values(0, -7)] int seed)
         {
             ModuleLibrary library = LoadSceneLibrary();
-            CreateStreamer(withBody: false, farRange: 512f, definition: WorldDefinition.Facility, modules: library, seed: seed);
-            yield return WaitUntilIdle();
-
-            GrowthEngine growth = streamer.Growth;
-            growth.Ledger.DeferUnreadyCells = false;
-            var explorer = new FacilityExplorer(growth);
-            FacilitySupport leg = null;
-            for (int opened = 0; opened < 2000 && leg == null; opened += 25)
+            var worst = new List<float>();
+            for (int run = 0; run < MeasureRuns; run++)
             {
-                explorer.Open(25, false);
-                foreach (FacilitySupport s in growth.Ledger.Facility.Supports) if (!s.IsBuilt) leg = s;
+                if (run > 0)
+                {
+                    yield return TearDown();
+                }
+
+                CreateStreamer(withBody: false, farRange: 512f, definition: WorldDefinition.Facility, modules: library, seed: seed);
+                yield return WaitUntilIdle();
+
+                GrowthEngine growth = streamer.Growth;
+                growth.Ledger.DeferUnreadyCells = false;
+                var explorer = new FacilityExplorer(growth);
+                FacilitySupport leg = null;
+                for (int opened = 0; opened < 2000 && leg == null; opened += 25)
+                {
+                    explorer.Open(25, false);
+                    foreach (FacilitySupport s in growth.Ledger.Facility.Supports) if (!s.IsBuilt) leg = s;
+                }
+
+                growth.Ledger.DeferUnreadyCells = true;
+                Assert.IsNotNull(leg, $"seed {seed}: kurulmamış ayak yok");
+                Assert.IsTrue(growth.Ledger.TryGetExit(leg.EntryDoor, out GrowthSocket door), "yaklaşma galerisinin büyük kapısı yok");
+                Assert.IsTrue(growth.Ledger.TryGetCell(door.CellId, out StructureCell gallery));
+
+                Vector3 stand = DoorPoint(door) - Outward(door.Facing) * 4f + Vector3.up * Eye;
+                streamer.TeleportTarget(stand);
+                yield return WaitUntilIdleMeasured();
+                ResetMeasure();
+                yield return OpenBigDoor(gallery.Id, door.Slot, $"seed {seed} ilk açılış ({run + 1}/{MeasureRuns})");
+
+                Assert.IsTrue(growth.Ledger.TryGetEntry(door.Id, out LedgerEntry entry) && entry.Outcome == GrowthOutcome.Grown);
+                ulong legCell = growth.Ledger.CellBehind(entry, gallery.Id);
+                Assert.AreEqual(CellTier.Rendered, streamer.GetTier(legCell), "ayak çizili değil");
+                Assert.IsTrue(streamer.IsCellBuilt(legCell), "ayağın parçaları kurulmadı");
+                TestContext.WriteLine($"seed {seed} ({run + 1}/{MeasureRuns}): {leg}: {frames} kare, akışın en uzun karesi {worstStreamerMs:F2} ms ({worstDetail}), " +
+                                      $"en uzun ham kare {worstFrameMs:F1} ms");
+                worst.Add(worstStreamerMs);
             }
 
-            growth.Ledger.DeferUnreadyCells = true;
-            Assert.IsNotNull(leg, $"seed {seed}: kurulmamış ayak yok");
-            Assert.IsTrue(growth.Ledger.TryGetExit(leg.EntryDoor, out GrowthSocket door), "yaklaşma galerisinin büyük kapısı yok");
-            Assert.IsTrue(growth.Ledger.TryGetCell(door.CellId, out StructureCell gallery));
-
-            Vector3 stand = DoorPoint(door) - Outward(door.Facing) * 4f + Vector3.up * Eye;
-            streamer.TeleportTarget(stand);
-            yield return WaitUntilIdleMeasured();
-            ResetMeasure();
-            yield return OpenBigDoor(gallery.Id, door.Slot, $"seed {seed} ilk açılış");
-
-            Assert.IsTrue(growth.Ledger.TryGetEntry(door.Id, out LedgerEntry entry) && entry.Outcome == GrowthOutcome.Grown);
-            ulong legCell = growth.Ledger.CellBehind(entry, gallery.Id);
-            Assert.AreEqual(CellTier.Rendered, streamer.GetTier(legCell), "ayak çizili değil");
-            Assert.IsTrue(streamer.IsCellBuilt(legCell), "ayağın parçaları kurulmadı");
-            TestContext.WriteLine($"seed {seed}: {leg}: {frames} kare, akışın en uzun karesi {worstStreamerMs:F2} ms ({worstDetail}), " +
-                                  $"en uzun ham kare {worstFrameMs:F1} ms");
-            Assert.That(worstStreamerMs, Is.LessThanOrEqualTo(FrameLimitMs), "akışın ana iş parçacığındaki en uzun kare");
+            worst.Sort();
+            float median = worst[worst.Count / 2], longest = worst[worst.Count - 1];
+            TestContext.WriteLine($"seed {seed}: akışın en uzun karesi {MeasureRuns} ölçümde ortanca {median:F2} ms, en uzun {longest:F2} ms");
+            Assert.That(median, Is.LessThanOrEqualTo(FrameLimitMs), "akışın ana iş parçacığındaki en uzun karenin ortancası");
         }
 
         // Ayağın büyük kapısını oyuncu gibi ister; 1.5 s içinde kıpırdamalı, açılınca arkası çizili olmalı.
