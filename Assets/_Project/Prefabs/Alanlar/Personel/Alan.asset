@@ -15,18 +15,30 @@ MonoBehaviour:
   areaId: personel
   displayName: Personel
   access: 1
-  color: {r: 0.32156864, g: 0.6901961, b: 0.3529412, a: 1}
-  minRooms: 4
-  maxRooms: 40
+  color: {r: 0.53333336, g: 0, b: 0.08235294, a: 1}
+  minRooms: 3
+  maxRooms: 20
   supportPerMille: 200
   neighbours:
+  - areaId: personel
+    direction: 115
+    weight: 3
+  - areaId: personel
+    direction: 100
+    weight: 1
+  - areaId: personel
+    direction: 117
+    weight: 1
+  - areaId: lojistik
+    direction: 100
+    weight: 3
   - areaId: halka_acik
+    direction: 117
+    weight: 2
+  - areaId: halka_acik
+    direction: 115
     weight: 1
-  - areaId: yetimhane
-    weight: 1
-  - areaId: laboratuvar
-    weight: 1
-  - areaId: teknik
-    weight: 1
-  onlyBelow: 0
-  deepPerMille: 0
+  forbidden: []
+  verticalPerMille: 350
+  subSections: []
+  dataVersion: 2

@@ -65,8 +65,9 @@ namespace ProjectProceduralPlaytime.EditorTools
             bool created = asset == null;
             if (created) asset = CreateInstance<ModuleAsset>();
 
-            // Alan klasöründeki modül o alanın olur (alan:<id>), rolü rol:<ad> etiketiyle yazılır.
-            List<string> errors = ModuleBaker.Bake(authoring, asset, prefab, FacilityAreasMenu.AreaIdOf(prefabPath));
+            // Alan klasöründeki modül o alanın olur (alan:<id>; alt bölüm klasöründe bolum:<id>), rolü rol:<ad> etiketiyle yazılır.
+            List<string> errors = ModuleBaker.Bake(authoring, asset, prefab, FacilityAreasMenu.AreaIdOf(prefabPath),
+                FacilityAreasMenu.SubSectionOf(prefabPath));
             if (errors.Count > 0)
             {
                 if (created) DestroyImmediate(asset);

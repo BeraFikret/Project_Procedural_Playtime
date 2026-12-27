@@ -33,26 +33,29 @@ namespace ProjectProceduralPlaytime.World
             return $"{who}: alan klasöründe değil (Assets/_Project/Prefabs/Alanlar/<Alan>/). Bu modül kapı arkasında büyümez.";
         }
 
-        /// <summary>Modülün etiketleri: kendi etiketleri, alan (alan:<id>) ve rol (rol:<ad>).</summary>
-        public static string[] TagsOf(ModuleAuthoring authoring, string areaId)
+        /// <summary>Modülün etiketleri: kendi etiketleri, alan (alan:<id>), alt bölüm (bolum:<id>) ve rol (rol:<ad>).</summary>
+        public static string[] TagsOf(ModuleAuthoring authoring, string areaId, string subSectionId = null)
         {
             var list = new List<string>();
             foreach (string tag in authoring.Tags)
             {
                 if (string.IsNullOrEmpty(tag) || tag.StartsWith(FacilityModules.RolePrefix)) continue;
-                if (!string.IsNullOrEmpty(areaId) && tag.StartsWith(FacilityModules.AreaPrefix)) continue;
+                if (!string.IsNullOrEmpty(areaId) && (tag.StartsWith(FacilityModules.AreaPrefix) || tag.StartsWith(FacilityModules.SubSectionPrefix))) continue;
 
                 list.Add(tag);
             }
 
             if (!string.IsNullOrEmpty(areaId)) list.Add(FacilityModules.AreaPrefix + areaId);
+            if (!string.IsNullOrEmpty(areaId) && !string.IsNullOrEmpty(subSectionId)) list.Add(FacilityModules.SubSectionPrefix + subSectionId);
             list.Add(FacilityModules.RolePrefix + FacilityModules.Roles[(int)authoring.Role]);
             return list.ToArray();
         }
 
         /// <param name="prefab">Asset'in göstereceği prefab; null ise authoring'in kendi nesnesi.</param>
         /// <param name="areaId">Alan klasörünün alanı (Editor bulur); null ise etiketlerdeki alan:… kalır.</param>
-        public static List<string> Bake(ModuleAuthoring authoring, ModuleAsset target, GameObject prefab = null, string areaId = null)
+        /// <param name="subSectionId">Alt bölüm klasörünün alt bölümü (Editor bulur) ya da null.</param>
+        public static List<string> Bake(ModuleAuthoring authoring, ModuleAsset target, GameObject prefab = null, string areaId = null,
+            string subSectionId = null)
         {
             var errors = new List<string>();
             if (authoring == null)
@@ -126,7 +129,7 @@ namespace ProjectProceduralPlaytime.World
 
             // Core denetimi geçici bir kopyada; hata yoksa hedefe yazılır.
             var curve = new List<ModuleDepthKey>(authoring.DepthCurve);
-            string[] tags = TagsOf(authoring, areaId);
+            string[] tags = TagsOf(authoring, areaId, subSectionId);
             ModuleAsset probe = ScriptableObject.CreateInstance<ModuleAsset>();
             try
             {

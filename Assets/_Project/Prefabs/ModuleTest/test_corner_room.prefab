@@ -170,7 +170,7 @@ MonoBehaviour:
   role: 0
   tags:
   - module-test
-  - alan:laboratuvar
+  - alan:gizli
   depthCurve: []
   maxPerSite: 1
 --- !u!1 &4275345053294311628

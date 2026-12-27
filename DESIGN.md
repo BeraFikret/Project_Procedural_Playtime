@@ -709,6 +709,8 @@ Projenin ana fikri. Bu bölüm önceki çelişen kararların **yerine geçer**; 
 
 ## 17. Bağlam ve kural sistemi
 
+> **Not (bölüm 18):** bu bölümdeki bölge etiketi (`DepartmentMap`), katmanlar ve derinliğe bağlı erişim tesis yerleşiminde kaldırıldı. Kural satırları (şart, etki, gerekçe) ve HUD'daki "neden geldi" kaldı; şartlar artık alan, rol, kat ve sektör büyüklüğü üzerindedir.
+
 Hikâye, katman/grup/departman listesi ve kuralların gerekçeleri `docs/LORE.md`'de. Bu bölüm nasıl çalıştığını anlatır. Görsel hiçbir şey yoktur: renk yalnızca veridir; oda türü, prefab, ışık, tabela yapılmadı. Gri şablonlar olduğu gibi kaldı.
 
 **Bölge etiketi (`Core/Lore/DepartmentMap`).** `(seed, konum) → katman, grup, departman, erişim`. Saf fonksiyondur ve yalnızca bir etikettir (Minecraft biyomu gibi). Oda kararı vermez, kapı arkasında hiçbir şey üretmez, hiçbir şey saklamaz.
@@ -808,3 +810,51 @@ Motorun kuralları (a), (c), (d) ve "aynı kapı başka sırada da aynı tür" d
   - Tek kapıda deneme karesi 0.88 ms (karar 0.66 ms, GC yok); ölçüt ≤ 2 ms tuttu.
   - Aynı karede 10 kapı isteğinde en uzun karar karesi 1.67-2.12 ms. Tam PlayMode turunda bir kez 4.80 ms çıktı ve test (eşik < 4 ms) kaldı; tek başına yeniden koşunca 1.67 ms ile geçti. Tek seferlik bir sıçrama; eşik değiştirilmedi. Bekleyen kapılar kare bütçesiyle dağıtılır, ama bütçe bir kararın ortasında kesilmez. Tek kapı için ölçüt tutar.
   - GrowthChainTests (3 seed, 6 oda derinliği, kural (a) halkası) yine 0 "arkası hazır değil"; E'den kıpırdamaya ortalama 2 ms, en uzun 9 ms.
+
+## 18. Tesis yerleşimi
+
+Derinliğe göre alan atamak yanlıştı ve kaldırıldı. Odaların 2-3 kapısı dünyayı dağınık yapıyordu. Yeni hedef gerçek bir tesis mantığıdır: yoğun **sektörler**, aralarında uzun **bağlantılar**; sektörün içi bir ağaç (ana koridor → yan koridor → oda → bazen iç oda). Merdiven ve şaft iskelet değil, sektörün türünün ve oda sayısının sonucudur. Değişmeyen ilke: açılmamış kapının arkasında oda yoktur ve hangi odanın geleceği seçilmemiştir.
+
+### Dünya
+- `WorldDefinition.Facility` (sahnenin varsayılanı, `ChunkStreamer3D.layout`): iskelet yalnızca giriş holüdür (`FacilityEntranceLayer`, orijinde 12 × 12 × 4 m, doğuda bir kapı). Kayıt boşsa `GrowthEngine` ilk satırı kendisi yazar: başlangıç sektörü (Halka Açık) ve ilk ana koridoru. Gerisi kapılar açıldıkça büyür. Şaft yoktur (`Site.HasShaft` false).
+- Eski iskelet `WorldDefinition.ShaftSites` (= `Default`) olarak duruyor; eski testler onu kullanır (`StructureTestBase` boş tanımda onu verir).
+- Bütün tesis parçaları giriş holü kapısının çerçevesindedir; ölçüler tamsayı (1/16 m, 0.25 m ızgara).
+
+### Alan = prefab klasörü
+- `Tools/ProjectProceduralPlaytime/Create Area Folders` (Setup Streaming Scene de çağırır) `Assets/_Project/Prefabs/Alanlar/<Alan>/` klasörlerini, her birinde `Alan.asset`'i (`AreaAsset`: kimlik, ad, erişim, renk, oda aralığı, destek oranı, komşular ve ağırlıkları, yalnızca-altında, derin iniş olasılığı) ve `TesisVerisi.asset`'i (`LoreAsset`) kurar. Var olan asset'e dokunmaz.
+- Bake, modülün klasöründen alanı bulur ve `alan:<kimlik>` etiketini yazar; `ModuleAuthoring.role` alanı `rol:<ad>` yazar (oda, destek, merkez, koridor, kontrol, iniş). Alan klasöründe olmayan modül için uyarı verilir.
+- Rolün prefab'ı yoksa gri şablon gelir (`FacilityTemplates`). Gri odalar **tek kapılıdır**; destekli oda yan duvarında ikinci kapıyla destek odasına açılır.
+
+### Sektör ve ihtiyaç listesi
+Sektöre ilk kapı açılınca hash(seed, soket) ile karar verilir ve kayda yazılır (`FacilitySectorPlan`, satırın notunda): alan (komşu ağırlıklarıyla), boy (küçük 4-8, orta 10-18, büyük 20-40; ağırlık 3/4/2), boş bir kutu (60 × 88 m, katlarla derin; başka sektöre girmez, yanlara kaydırılarak denenir) ve **yalnızca sayılardan** ihtiyaç listesi: oda, destek, merkez (orta/büyükte 1), iniş türü, kat sayısı (katta en çok 12 oda) ve en az 2 sektör bağlantısı.
+
+### Dallanma (`FacilityPlanner`)
+- Kapının **rolü** koridoru kurulurken belirlenir ve kapının özelliğidir (`FacilityDoor`), arkasındaki oda hakkında bir karar değildir. Koridor, kapılarının arkasında boş bir **parsel** ayırır (rezervasyon; içinde hiçbir şey yoktur); parseli olmayan kapıyı hiç koymaz.
+- **Ana koridor** (iç 5 × 4 m, 24-48 m): iniş, yan koridorlar (8 odadan büyük sektörde yan yana bir çift), merkez (18 × 14 × 6 m), derin iniş ve yan bağlantılar; ucunda bağlantı ya da koridor ucu. Ana koridora küçük oda doğrudan açılmaz. Sırası ve hangi yanın önce dolduğu hash(sektör, kat) ile değişir (sektörler birbirinin kopyası görünmesin).
+- **Yan koridor** (iç 3 × 3 m, 16-32 m): iki yanında 8 × 8 m oda yuvaları. Listede kalan kadar oda kapısı açar ve düşer; destek odaları listenin ortasına yayılır (yaklaşık %20 oda destekli).
+- **Koridor ucu** boş bitmez: önce 40 m içinde aynı kattaki açılmamış bir uca düz ya da L parçayla bağlanmayı dener (halka). Eşli şeritlerin uç kapıları 16 m arayla karşı karşıyadır; eşi henüz büyümemişse halka parçası eşin ayrılmış son yuvasına kadar uzanır ve eş, ana koridordaki kapısından ya da halkanın ucundan (aynı veriden, aynı parça) büyür. Olmazsa oda; ana koridor ucunda kısa koridor + oda.
+- **Yedek:** hiçbiri sığmazsa kısa koridor, oda, niş; en son kilit.
+- Hangi prefab'ın geleceği kapı açılınca seçilir: gri şablon ve alanına/rolüne/kapı sayısına uyan modüller, kural satırlarıyla ağırlıklı hash sırası. `maxPerSite` sektör başına sayılır.
+
+### İnişler (veri satırları, `LandingRule`)
+Şart: alan, sektördeki oda sayısı, kat. İlk tutan satır geçer (tablo `docs/LORE.md`). Kare şaft `StairwellGrowthShape`'in kare (12 × 12 m) ve çok kollu halidir; her kata bir sahanlık kapısı. Her inişin önünde hol, altında alt kat holü ve alt katın ana koridoru vardır.
+
+### Sektör bağlantıları (veri satırları, `FacilityLinkType`)
+Koridor (24-60 m) ve servis tüneli (60-160 m, iç 5 × 4 m, yalnızca Teknik/Laboratuvar/Gizli). Erişim artıyorsa bağlantı gri bir **kontrol noktası**yla başlar (HUD'da işaretli, haritada kırmızı). Ucunda yeni sektörün kutusu ayrılır; girişi açılınca ilk ana koridoru büyür. Teleferik, tren, yük asansörü: `docs/ILERIDE.md`.
+
+### Kayıt
+Satır, ölçüsü kayıttan kurulan parçalar için yerleşim metnini (`Layout`) ve tesis notunu (`Notes`: tür, sektör, kat, kapı rolleri, parseller, yeni sektör planı) taşır. `FacilityState` yalnızca satırlardan kurulur: aynı seed + aynı sıra = aynı kayıt; Write/Read sonrası aynı dünya ve aynı sonraki kararlar. "Farklı sırada açılınca aynı tür" kuralı tesiste geçerli değildir (rol ve parsel açılış sırasına bağlıdır). Hash kanalları 30-36 (`Facility*`); 27-29 kullanılmaz.
+
+### Harita
+`Tools/ProjectProceduralPlaytime/Yerleşim Haritası Çıkar`: seed verilir; spawn'dan başlayıp en yakın açılmamış kapı 400 kez açılır; her kat için üstten bir PNG proje kökündeki `Haritalar/`'a yazılır (git dışı). Alan rengi dolgu, koridor koyu, oda açık, iniş çizgili, kontrol noktası kırmızı, bağlantı gri, sektör kutusu çerçeve; ölçek çubuğu ve açıklama. Batchmode: `-executeMethod ProjectProceduralPlaytime.EditorTools.FacilityMapMenu.ExportDefaultMaps` (seed 12345, 0, -7).
+
+### Belirsiz yerlerde seçilen en basit çözümler
+- Sektör kutusu sabit 60 × 88 m; kutu sığmazsa yanlara 8 ve 16 m kaydırılır, olmazsa bağlantı başka uzunluk/tür dener, en son kısa koridor.
+- Yan koridor en çok 4 yuva (32 m); tek şeritli sektör en çok 7 oda alır (8 odalı küçük sektörde 1 oda eksik kalabilir).
+- Kare şaft yalnızca kat 0'dan bütün alt katlara iner; alt katlarda ikinci iniş yoktur.
+- Eski Tesis yatayda yalnızca Eski Tesis'e bağlanır; ona yalnızca derin inişle (Gizli sektörünün en alt katından 6 kollu merdiven) girilir.
+- Kontrol noktası yalnızca bağlantının başındaki 6 m'lik gri bir bölümdür.
+
+### Kabul ölçümleri
+Ölçümler EditMode testlerinin çıktısındadır (`FacilityAcceptanceTests`; 10 seed × 500 açılış, sahnenin kütüphanesiyle). Unity'de (5000 karar): kilit %0, hata 0, çarpışma 0, oda 2078 (tek kapılı %87.4), ana koridora küçük oda 0, koridor ucu 584 (boş %0.2), sektör 580 (halkalı %10.2), kontrol noktası 217 ve kontrolsüz erişim artışı 0, modül 38 (yanlış alan 0, yanlış rol 0, sektör sınırı aşımı 0). 20+ odalı laboratuvar 8 (hepsi kare şaft, 13 şaft kuruldu), 20+ odalı yetimhane 30 (hepsi merdiven). En yakın kapı sırasıyla 2000 açılıştan sonra hâlâ açılabilir bağlantı var.
+- Karar süresi (4800 karar, ısınmadan sonra): ortalama 0.076 ms, %99 0.441 ms, en uzun 3.73 ms; 38 karar (%0.8) 2 ms'yi aşıyor. Uzun olanlar yeni sektör planı ve kare şaft (birçok kutuyu kat kat dener). **Açık:** "açılış karesi ≤ 2 ms" ölçütü %99 için tutuyor, en uzun kare için tutmuyor.

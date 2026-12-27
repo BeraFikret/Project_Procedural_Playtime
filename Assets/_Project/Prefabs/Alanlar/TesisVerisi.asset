@@ -16,93 +16,175 @@ MonoBehaviour:
   startArea: halka_acik
   areas:
   - {fileID: 11400000, guid: 6592d6d5d246d2b4bb28caf6ccfdbc76, type: 2}
-  - {fileID: 11400000, guid: a999425500159be4baf436c340f74161, type: 2}
   - {fileID: 11400000, guid: 550a0448925112b44a40ad27c0ccc1dc, type: 2}
   - {fileID: 11400000, guid: 66c8ad90ae87b4c4193746bde9f16240, type: 2}
-  - {fileID: 11400000, guid: 5433997fb3cf65646adb7c94b9faaaf7, type: 2}
+  - {fileID: 11400000, guid: 8977513d72e7ead41a99f32d349e855d, type: 2}
   - {fileID: 11400000, guid: 23c536ae9e6b1df4b8e978dc160a52a5, type: 2}
   - {fileID: 11400000, guid: 919edd02f07e9234a842b12849805f38, type: 2}
   linkTypes:
   - id: koridor
     name: "ba\u011Flant\u0131 koridoru"
-    minLengthMeters: 24
-    maxLengthMeters: 60
+    kind: 0
+    min: 8
+    max: 40
     innerWidthMeters: 4
     innerHeightMeters: 3
     areas: []
-    weight: 2
-  - id: servis_tuneli
-    name: "servis t\xFCneli"
-    minLengthMeters: 60
-    maxLengthMeters: 160
+    weight: 1
+  - id: lojistik_kanal
+    name: "lojistik kanal\u0131"
+    kind: 0
+    min: 60
+    max: 120
     innerWidthMeters: 5
     innerHeightMeters: 4
     areas:
-    - teknik
-    - laboratuvar
-    - gizli
+    - lojistik
+    weight: 3
+  - id: merdiven
+    name: merdiven
+    kind: 1
+    min: 1
+    max: 3
+    innerWidthMeters: 4
+    innerHeightMeters: 3
+    areas: []
+    weight: 3
+  - id: kare_saft
+    name: "kare \u015Faft"
+    kind: 2
+    min: 4
+    max: 8
+    innerWidthMeters: 4
+    innerHeightMeters: 3
+    areas: []
     weight: 1
   landingRules:
-  - id: kucuk-tek-kat
+  - id: tek-kat
     areas: []
     minRooms: 0
-    maxRooms: 8
+    maxRooms: 12
     kind: 0
     minFloor: 0
     maxFloor: -1
-    reason: "8 ve daha az oda: ini\u015F yok, ortadan tek koridor."
-  - id: yasal-merdiven
-    areas:
-    - halka_acik
-    - yetimhane
-    - personel
-    minRooms: 9
-    maxRooms: 0
-    kind: 1
-    minFloor: 0
-    maxFloor: -1
-    reason: "Halka a\xE7\u0131k ve personel binas\u0131: 2 katl\u0131 normal merdiven."
-  - id: kisitli-merdiven
-    areas:
-    - laboratuvar
-    - teknik
-    - gizli
-    minRooms: 9
-    maxRooms: 19
-    kind: 1
-    minFloor: 0
-    maxFloor: -1
-    reason: "K\u0131s\u0131tl\u0131 b\xF6l\xFCm\xFCn orta sekt\xF6r\xFC: merdiven."
-  - id: kisitli-saft
-    areas:
-    - laboratuvar
-    - teknik
-    - gizli
-    minRooms: 20
-    maxRooms: 0
-    kind: 2
-    minFloor: 0
-    maxFloor: 0
-    reason: "K\u0131s\u0131tl\u0131 b\xF6l\xFCm\xFCn b\xFCy\xFCk sekt\xF6r\xFC: \xE7ok katl\u0131, ortas\u0131 a\xE7\u0131k kare \u015Faft."
-  - id: kisitli-saft-alt-kat
-    areas:
-    - laboratuvar
-    - teknik
-    - gizli
-    minRooms: 20
-    maxRooms: 0
-    kind: 0
-    minFloor: 1
-    maxFloor: -1
-    reason: "Alt katlara kare \u015Faft zaten iner."
-  - id: varsayilan-merdiven
+    reason: "12 ve daha az oda: sekt\xF6r tek katt\u0131r."
+  - id: iki-kat
     areas: []
-    minRooms: 9
+    minRooms: 13
     maxRooms: 0
     kind: 1
     minFloor: 0
     maxFloor: -1
-    reason: "Di\u011Fer sekt\xF6rler: merdiven."
+    reason: "13+ oda: iki kat, aralar\u0131nda merdiven."
+  contextRules:
+  - id: yalnizlik
+    kind: 0
+    min: 0
+    max: 11
+    factorPerMille: 3000
+    otherFactorPerMille: 250
+    areas: []
+    reason: "Ayn\u0131 alandan 12'den az oda: b\xF6l\xFCm \xF6nce kendini kurar."
+  - id: kalabalik
+    kind: 0
+    min: 36
+    max: -1
+    factorPerMille: 150
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Ayn\u0131 alandan 35'ten \xE7ok oda: b\xFCy\xFCyen b\xF6l\xFCm bir yerde biter."
+  - id: katilma
+    kind: 1
+    min: 1
+    max: 20
+    factorPerMille: 2000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Kom\u015Fu alandan 1-20 oda: yak\u0131ndaki b\xF6l\xFCme kat\u0131l\u0131n\u0131r."
+  - id: katilma-siniri
+    kind: 1
+    min: 36
+    max: -1
+    factorPerMille: 200
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Kom\u015Fu alandan 35'ten \xE7ok oda: kalabal\u0131k b\xF6l\xFCm daha da b\xFCy\xFCmez."
+  - id: lojistik-yok
+    kind: 2
+    min: 0
+    max: 0
+    factorPerMille: 2000
+    otherFactorPerMille: 1000
+    areas:
+    - lojistik
+    reason: "\xC7evrede hi\xE7 Lojistik yok: her yere mal ta\u015F\u0131nmal\u0131."
+  - id: alt-bolum
+    kind: 3
+    min: 1
+    max: -1
+    factorPerMille: 3000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Yak\u0131nda ayn\u0131 alt b\xF6l\xFCm var: benzer yerler k\xFCmelenir."
+  - id: cikmaz-seyrek
+    kind: 4
+    min: 0
+    max: 119
+    factorPerMille: 40
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Doluluk %12'nin alt\u0131nda: \xE7\u0131kmaz seyrek."
+  - id: cikmaz-orta
+    kind: 4
+    min: 120
+    max: 279
+    factorPerMille: 150
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Doluluk %12-28: ara s\u0131ra \xE7\u0131kmaz."
+  - id: cikmaz-dolu
+    kind: 4
+    min: 280
+    max: 1000
+    factorPerMille: 400
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Doluluk %28'in \xFCst\xFCnde: yer azald\u0131, \xE7\u0131kmaz s\u0131k."
+  - id: saft-kalabalik
+    kind: 5
+    min: 280
+    max: -1
+    factorPerMille: 1000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "\xC7evre kalabal\u0131k: merdiven yerine kare \u015Faft (kalabal\u0131\u011F\u0131n \xFCst\xFCnden ya da alt\u0131ndan ge\xE7er)."
+  - id: saft-lojistik
+    kind: 6
+    min: 0
+    max: 0
+    factorPerMille: 1000
+    otherFactorPerMille: 1000
+    areas:
+    - lojistik
+    - eski_tesis
+    reason: "Lojistik ve Eski Tesis'e dikey ini\u015F \u015Faftla olur."
+  - id: tikanmama
+    kind: 7
+    min: 3
+    max: -1
+    factorPerMille: 2000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Yak\u0131nda 3'ten az a\xE7\u0131lmam\u0131\u015F ba\u011Flant\u0131 kap\u0131s\u0131: \xE7\u0131kmaz yok, yeni sekt\xF6r en az 2 ba\u011Flant\u0131 kap\u0131s\u0131 a\xE7ar."
+  contextHorizontalMeters: 100
+  contextVerticalMeters: 48
+  reconnectMeters: 120
+  reconnectMaxFloors: 4
+  roomReachMeters: 40
+  landingDoorPerMille: 400
+  areaChangeSidePerMille: 300
+  roomLinkPerMille: 500
+  dataVersion: 2
   rules:
   - id: 4-buyuk-alan
     reason: "B\xFCy\xFCk alan \xF6zel hissettirsin."
@@ -186,7 +268,7 @@ MonoBehaviour:
     streakLength: 0
     targetInPathWindow: 0
   - id: 5-ofis
-    reason: "Y\xF6netim ve personel: k\xFC\xE7\xFCk ofis odalar\u0131."
+    reason: "Halka a\xE7\u0131k fabrika ve personel: k\xFC\xE7\xFCk ofis odalar\u0131."
     effect: 0
     targets:
     - f_room
@@ -215,7 +297,7 @@ MonoBehaviour:
     streakLength: 0
     targetInPathWindow: 0
   - id: 6-deney
-    reason: "Laboratuvar: deney odalar\u0131 haz\u0131r d\xFCzende kurulur."
+    reason: "Gizli b\xF6l\xFCm (laboratuvar, yetimhane): odalar haz\u0131r d\xFCzende kurulur."
     effect: 0
     targets:
     - tag:module
@@ -223,7 +305,7 @@ MonoBehaviour:
     priority: 0
     mark: 
     areas:
-    - laboratuvar
+    - gizli
     parentAreas: []
     roles:
     - R

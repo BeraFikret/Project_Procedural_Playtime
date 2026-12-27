@@ -14,13 +14,21 @@ MonoBehaviour:
   m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.AreaAsset
   areaId: eski_tesis
   displayName: Eski Tesis
-  access: 3
-  color: {r: 0.49803922, g: 0.54901963, b: 0.5529412, a: 1}
-  minRooms: 4
-  maxRooms: 18
+  access: 4
+  color: {r: 0.6392157, g: 0.28627452, b: 0.6431373, a: 1}
+  minRooms: 3
+  maxRooms: 20
   supportPerMille: 100
   neighbours:
   - areaId: eski_tesis
+    direction: 115
+    weight: 4
+  - areaId: eski_tesis
+    direction: 100
     weight: 1
-  onlyBelow: 1
-  deepPerMille: 0
+  forbidden:
+  - halka_acik
+  - personel
+  verticalPerMille: 250
+  subSections: []
+  dataVersion: 2

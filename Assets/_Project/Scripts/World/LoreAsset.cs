@@ -8,13 +8,16 @@ namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
     /// Tesis verisi Inspector'da düzenlenebilir (DESIGN.md bölüm 18): alanlar (AreaAsset, Prefabs/Alanlar/&lt;Alan&gt;/),
-    /// sektör bağlantısı türleri, iniş kuralları ve kural satırları. Yeni asset başlangıç verisiyle (docs/LORE.md)
-    /// dolar; alan listesi boşsa başlangıç alanları kullanılır. Kural, bağlantı türü ya da iniş kuralı eklemek için kod
-    /// gerekmez: satır eklenir.
+    /// sektör bağlantısı türleri, sektör içi iniş kuralları, çevre kuralları, büyümenin sayıları ve kural satırları. Yeni
+    /// asset başlangıç verisiyle (docs/LORE.md) dolar; alan listesi boşsa başlangıç alanları kullanılır. Kural, bağlantı
+    /// türü ya da iniş kuralı eklemek için kod gerekmez: satır eklenir.
     /// </summary>
     [CreateAssetMenu(menuName = "ProjectProceduralPlaytime/Lore Data", fileName = "LoreData")]
     public sealed class LoreAsset : ScriptableObject
     {
+        /// <summary>Verinin biçimi: daha eski asset'i alan menüsü başlangıç verisiyle yeniler.</summary>
+        public const int CurrentVersion = 2;
+
         [Tooltip("Alana uyan modülün ağırlığı gri odalara göre (binde; 3000 = x3).")]
         [SerializeField] private int moduleWeightPerMille = 3000;
         [Tooltip("Başlangıç sektörünün alanı.")]
@@ -23,9 +26,30 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private List<AreaAsset> areas = new List<AreaAsset>();
         [SerializeField] private List<LinkTypeData> linkTypes = new List<LinkTypeData>();
         [SerializeField] private List<LandingRuleData> landingRules = new List<LandingRuleData>();
+        [Tooltip("Çevre kuralları: sektör bağlantısı açılınca okunan çevreye göre (docs/LORE.md, \"Çevreye bakma\").")]
+        [SerializeField] private List<ContextRuleData> contextRules = new List<ContextRuleData>();
+        [Header("Büyümenin sayıları")]
+        [Tooltip("Çevre penceresi: yatay yarı genişlik (m).")]
+        [SerializeField] private int contextHorizontalMeters = 100;
+        [Tooltip("Çevre penceresi: dikey yarı yükseklik (m).")]
+        [SerializeField] private int contextVerticalMeters = 48;
+        [Tooltip("Geri bağlanmanın erişimi (m).")]
+        [SerializeField] private int reconnectMeters = 120;
+        [Tooltip("Geri bağlanmada en çok kat farkı (koridor + merdiven + koridor).")]
+        [SerializeField] private int reconnectMaxFloors = 4;
+        [Tooltip("Odanın ikinci kapısının bağlanabileceği kapıya erişim (m).")]
+        [SerializeField] private int roomReachMeters = 40;
+        [Tooltip("Merdivenin/şaftın ara katındaki sahanlığın bağlantı kapısı olma olasılığı (binde).")]
+        [SerializeField] private int landingDoorPerMille = 400;
+        [Tooltip("Tabloda \"yan\" olan alan değişiminin yatay koridorla olma olasılığı (binde).")]
+        [SerializeField] private int areaChangeSidePerMille = 300;
+        [Tooltip("Bağlanacak kapı yoksa odanın ikinci kapısının destek odası olma olasılığı (binde); kalanı yeni yan koridor.")]
+        [SerializeField] private int roomLinkPerMille = 500;
+        [SerializeField, HideInInspector] private int dataVersion;
         [SerializeField] private List<LoreRuleData> rules = new List<LoreRuleData>();
 
         public IReadOnlyList<AreaAsset> Areas => areas;
+        public int DataVersion => dataVersion;
 
         private void Reset() => Fill(LoreCatalog.Default, FacilityCatalog.Default);
 
@@ -41,6 +65,18 @@ namespace ProjectProceduralPlaytime.World
             foreach (FacilityLinkType t in facility.LinkTypes) linkTypes.Add(LinkTypeData.From(t));
             landingRules = new List<LandingRuleData>();
             foreach (LandingRule l in facility.LandingRules) landingRules.Add(LandingRuleData.From(l));
+            contextRules = new List<ContextRuleData>();
+            foreach (FacilityContextRule c in facility.ContextRules) contextRules.Add(ContextRuleData.From(c));
+            FacilityTuning n = facility.Tuning;
+            contextHorizontalMeters = n.ContextHorizontalMeters;
+            contextVerticalMeters = n.ContextVerticalMeters;
+            reconnectMeters = n.ReconnectMeters;
+            reconnectMaxFloors = n.ReconnectMaxFloors;
+            roomReachMeters = n.RoomReachMeters;
+            landingDoorPerMille = n.LandingDoorPerMille;
+            areaChangeSidePerMille = n.AreaChangeSidePerMille;
+            roomLinkPerMille = n.RoomLinkPerMille;
+            dataVersion = CurrentVersion;
         }
 
         public void SetAreas(IEnumerable<AreaAsset> list) => areas = new List<AreaAsset>(list);
@@ -64,8 +100,13 @@ namespace ProjectProceduralPlaytime.World
                 foreach (LinkTypeData t in linkTypes) l.Add(t.ToLinkType());
                 var r = new List<LandingRule>();
                 foreach (LandingRuleData x in landingRules) r.Add(x.ToRule());
+                var c = new List<FacilityContextRule>();
+                foreach (ContextRuleData x in contextRules) c.Add(x.ToRule());
+                var tuning = new FacilityTuning(contextHorizontalMeters, contextVerticalMeters, reconnectMeters, reconnectMaxFloors, roomReachMeters,
+                    landingDoorPerMille, areaChangeSidePerMille, roomLinkPerMille);
                 catalog = new FacilityCatalog(list, d.Sizes, l.Count > 0 ? l : (IEnumerable<FacilityLinkType>)d.LinkTypes,
-                    r.Count > 0 ? r : (IEnumerable<LandingRule>)d.LandingRules, string.IsNullOrEmpty(startArea) ? d.StartAreaId : startArea);
+                    r.Count > 0 ? r : (IEnumerable<LandingRule>)d.LandingRules, string.IsNullOrEmpty(startArea) ? d.StartAreaId : startArea,
+                    c.Count > 0 ? c : (IEnumerable<FacilityContextRule>)d.ContextRules, tuning);
                 return true;
             }
             catch (ArgumentException exception)

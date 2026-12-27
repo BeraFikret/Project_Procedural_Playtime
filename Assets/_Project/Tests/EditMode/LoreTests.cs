@@ -10,7 +10,7 @@ using ProjectProceduralPlaytime.World;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
-    /// <summary>Tesis verisi (alanlar, iniş kuralları, bağlantı türleri), kural satırları ve LoreAsset.</summary>
+    /// <summary>Tesis verisi (alanlar, yönlü komşuluk, iniş ve çevre kuralları, bağlantı türleri), kural satırları ve LoreAsset.</summary>
     public class LoreTests
     {
         private static LoreCatalog Lore => LoreCatalog.Default;
@@ -31,42 +31,63 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             Assert.That(Facility.Areas.Select(a => (a.Id, a.Access)), Is.EqualTo(new[]
             {
-                (FacilityCatalog.HalkaAcik, 0), (FacilityCatalog.Yetimhane, 0), (FacilityCatalog.Personel, 1), (FacilityCatalog.Teknik, 1),
-                (FacilityCatalog.Laboratuvar, 2), (FacilityCatalog.Gizli, 3), (FacilityCatalog.EskiTesis, 3),
+                (FacilityCatalog.HalkaAcik, 0), (FacilityCatalog.Personel, 1), (FacilityCatalog.Lojistik, 1), (FacilityCatalog.UstDuzey, 2),
+                (FacilityCatalog.Gizli, 3), (FacilityCatalog.EskiTesis, 4),
             }));
-            string[] Neighbours(string id) => Facility.Area(id).Neighbours.Select(n => n.AreaId).ToArray();
-            Assert.That(Neighbours(FacilityCatalog.HalkaAcik), Is.EquivalentTo(new[] { FacilityCatalog.Yetimhane, FacilityCatalog.Personel }));
-            Assert.That(Neighbours(FacilityCatalog.Personel), Is.EquivalentTo(new[]
-                { FacilityCatalog.HalkaAcik, FacilityCatalog.Yetimhane, FacilityCatalog.Laboratuvar, FacilityCatalog.Teknik }));
-            Assert.That(Neighbours(FacilityCatalog.Gizli), Is.EquivalentTo(new[]
-                { FacilityCatalog.Laboratuvar, FacilityCatalog.Teknik, FacilityCatalog.EskiTesis }));
-            Assert.That(Facility.Area(FacilityCatalog.EskiTesis).OnlyBelow);
+            Assert.That(Facility.Area(FacilityCatalog.Gizli).SubSections.Select(s => s.Id),
+                Is.EqualTo(new[] { FacilityCatalog.Laboratuvar, FacilityCatalog.Yetimhane }));
             Assert.That(Facility.StartAreaId, Is.EqualTo(FacilityCatalog.HalkaAcik));
 
+            // Yönlü komşuluk (referans tablosu): halka açıktan aşağı personel, Eski Tesis'e yalnızca Gizli'den aşağı.
+            Assert.That(Facility.IsTransition(FacilityCatalog.HalkaAcik, FacilityCatalog.Personel, FacilityDirection.Down));
+            Assert.That(Facility.IsTransition(FacilityCatalog.Gizli, FacilityCatalog.EskiTesis, FacilityDirection.Down));
+            Assert.That(Facility.IsTransition(FacilityCatalog.Gizli, FacilityCatalog.EskiTesis, FacilityDirection.Up), Is.False);
+            Assert.That(Facility.IsTransition(FacilityCatalog.Gizli, FacilityCatalog.EskiTesis, FacilityDirection.Side), Is.False);
+            Assert.That(Facility.IsTransition(FacilityCatalog.EskiTesis, FacilityCatalog.Gizli, FacilityDirection.Up), "ters yönde yürünür");
+            foreach (FacilityArea area in Facility.Areas)
+            {
+                if (area.Id == FacilityCatalog.EskiTesis || area.Id == FacilityCatalog.Gizli) continue;
+                foreach (FacilityDirection d in new[] { FacilityDirection.Side, FacilityDirection.Down, FacilityDirection.Up })
+                {
+                    Assert.That(Facility.IsTransition(area.Id, FacilityCatalog.EskiTesis, d), Is.False, $"{area.Id} → Eski Tesis ({d})");
+                }
+            }
+
+            Assert.That(Facility.AreForbidden(FacilityCatalog.HalkaAcik, FacilityCatalog.Gizli));
+            Assert.That(Facility.AreForbidden(FacilityCatalog.Personel, FacilityCatalog.EskiTesis));
+            Assert.That(Facility.AreForbidden(FacilityCatalog.Personel, FacilityCatalog.Lojistik), Is.False);
+
             // Bilinmeyen komşu: Türkçe hata.
-            var bad = new FacilityArea("bozuk", "Bozuk", 0, 0, 4, 8, 0, new[] { new FacilityAreaLink("yok", 1) });
+            var bad = new FacilityArea("bozuk", "Bozuk", 0, 0, 4, 8, 0, new[] { new FacilityAreaLink("yok", FacilityDirection.Side, 1) });
             Assert.That(FacilityCatalog.TryCreate(Facility.Areas.Concat(new[] { bad }), Facility.Sizes, Facility.LinkTypes, Facility.LandingRules,
                 Facility.StartAreaId, out _, out List<string> errors), Is.False);
             Assert.That(string.Join("\n", errors), Does.Contain("komşu alan yok"));
         }
 
-        // Kabul: 20+ odalı laboratuvar kare şaft, 20+ odalı yetimhane merdiven; sonuç yalnızca veri değişince değişir.
+        // Sektör içi iniş (veri satırı): 12 odaya kadar tek kat, 13+ iki kat merdivenle; yalnızca veri değişince değişir.
         [Test]
         public void LandingRules_AreData_AndOnlyTheDataChangesTheResult()
         {
-            Assert.That(Facility.LandingFor(FacilityCatalog.Laboratuvar, 24, 0, out LandingRule lab), Is.EqualTo(LandingKind.SquareShaft));
-            Assert.That(lab.Id, Is.EqualTo("kisitli-saft"));
-            Assert.That(Facility.LandingFor(FacilityCatalog.Yetimhane, 24, 0, out _), Is.EqualTo(LandingKind.Stairs));
-            Assert.That(Facility.LandingFor(FacilityCatalog.Gizli, 12, 0, out _), Is.EqualTo(LandingKind.Stairs));
-            Assert.That(Facility.LandingFor(FacilityCatalog.Personel, 8, 0, out _), Is.EqualTo(LandingKind.None));
-            Assert.That(Facility.LandingFor(FacilityCatalog.Laboratuvar, 24, 1, out _), Is.EqualTo(LandingKind.None), "şaft bütün katlara iner");
+            Assert.That(Facility.LandingFor(FacilityCatalog.Gizli, 12, 0, out _), Is.EqualTo(LandingKind.None));
+            Assert.That(Facility.LandingFor(FacilityCatalog.Gizli, 16, 0, out LandingRule two), Is.EqualTo(LandingKind.Stairs));
+            Assert.That(two.Id, Is.EqualTo("iki-kat"));
 
-            // Laboratuvar satırı merdivene çevrilince sonuç değişir; başka hiçbir şey değişmez.
-            var rows = Facility.LandingRules.Select(r => r.Id == "kisitli-saft"
-                ? new LandingRule(r.Id, r.Areas, r.MinRooms, r.MaxRooms, LandingKind.Stairs, r.Reason, r.MinFloor, r.MaxFloor) : r).ToList();
+            var rows = Facility.LandingRules.Select(r => r.Id == "iki-kat"
+                ? new LandingRule(r.Id, new[] { FacilityCatalog.Lojistik }, r.MinRooms, r.MaxRooms, LandingKind.SquareShaft, r.Reason) : r).ToList();
             var changed = new FacilityCatalog(Facility.Areas, Facility.Sizes, Facility.LinkTypes, rows, Facility.StartAreaId);
-            Assert.That(changed.LandingFor(FacilityCatalog.Laboratuvar, 24, 0, out _), Is.EqualTo(LandingKind.Stairs));
-            Assert.That(changed.LandingFor(FacilityCatalog.Yetimhane, 24, 0, out _), Is.EqualTo(LandingKind.Stairs));
+            Assert.That(changed.LandingFor(FacilityCatalog.Lojistik, 16, 0, out _), Is.EqualTo(LandingKind.SquareShaft));
+            Assert.That(changed.LandingFor(FacilityCatalog.Gizli, 16, 0, out _), Is.EqualTo(LandingKind.None));
+        }
+
+        // Çevre kuralları veridir: satır silinince ya da değişince başka hiçbir şey değişmez, hatalı satır Türkçe hata verir.
+        [Test]
+        public void ContextRules_AreData()
+        {
+            Assert.That(Facility.ContextRules.Select(r => r.Id), Is.SupersetOf(new[] { "yalnizlik", "kalabalik", "katilma", "lojistik-yok", "tikanmama" }));
+            var broken = new FacilityContextRule("bozuk", FacilityContextRuleKind.OwnRooms, 5, 2, 1000, 1000, new[] { "yok" }, "deneme");
+            Assert.That(FacilityCatalog.TryCreate(Facility.Areas, Facility.Sizes, Facility.LinkTypes, Facility.LandingRules, Facility.StartAreaId,
+                out _, out List<string> errors, Facility.ContextRules.Concat(new[] { broken })), Is.False);
+            Assert.That(string.Join("\n", errors), Does.Contain("aralığı geçersiz").And.Contain("çevre kuralında alan yok"));
         }
 
         [Test]
@@ -87,7 +108,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
             // Kural 2: erişim artıyor → kontrol noktası notu.
             var link = new List<GrowthWeight>();
-            rules.Apply(Query(FacilityCatalog.Laboratuvar, 2, FacilityCatalog.Personel, 1, "K"), link);
+            rules.Apply(Query(FacilityCatalog.UstDuzey, 2, FacilityCatalog.Personel, 1, "K"), link);
             Assert.That(rules.Applied.Single(r => r.Id == "2-kontrollu").Mark, Is.EqualTo("kontrol noktası"));
 
             // Hepsi yasak: yasak gevşer, liste boş kalmaz.
@@ -131,8 +152,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     Is.EqualTo(Facility.Areas.Select(a => (a.Id, a.Access, a.MinRooms, a.MaxRooms))), "alan listesi boşken başlangıç alanları");
                 Assert.That(facility.LandingRules.Select(r => (r.Id, r.Kind, r.MinRooms, r.MaxRooms, r.MinFloor, r.MaxFloor)),
                     Is.EqualTo(Facility.LandingRules.Select(r => (r.Id, r.Kind, r.MinRooms, r.MaxRooms, r.MinFloor, r.MaxFloor))));
-                Assert.That(facility.LinkTypes.Select(t => (t.Id, t.MinLengthMeters, t.MaxLengthMeters, t.Areas.Count)),
-                    Is.EqualTo(Facility.LinkTypes.Select(t => (t.Id, t.MinLengthMeters, t.MaxLengthMeters, t.Areas.Count))));
+                Assert.That(facility.LinkTypes.Select(t => (t.Id, t.Kind, t.Min, t.Max, t.Areas.Count)),
+                    Is.EqualTo(Facility.LinkTypes.Select(t => (t.Id, t.Kind, t.Min, t.Max, t.Areas.Count))));
+                Assert.That(facility.ContextRules.Select(r => (r.Id, r.Kind, r.Min, r.Max, r.FactorPerMille, r.OtherFactorPerMille)),
+                    Is.EqualTo(Facility.ContextRules.Select(r => (r.Id, r.Kind, r.Min, r.Max, r.FactorPerMille, r.OtherFactorPerMille))));
+                Assert.That(facility.Tuning.ReconnectMeters, Is.EqualTo(Facility.Tuning.ReconnectMeters));
 
                 // Alan asset'i de aynı alanı geri verir.
                 var area = UnityEngine.ScriptableObject.CreateInstance<AreaAsset>();
@@ -140,8 +164,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 FacilityArea back = area.ToArea();
                 UnityEngine.Object.DestroyImmediate(area);
                 FacilityArea gizli = Facility.Area(FacilityCatalog.Gizli);
-                Assert.That((back.Id, back.Access, back.ColorRgb, back.DeepPerMille, back.Neighbours.Count),
-                    Is.EqualTo((gizli.Id, gizli.Access, gizli.ColorRgb, gizli.DeepPerMille, gizli.Neighbours.Count)));
+                Assert.That((back.Id, back.Access, back.ColorRgb, back.VerticalPerMille, back.Neighbours.Count, back.Forbidden.Count, back.SubSections.Count),
+                    Is.EqualTo((gizli.Id, gizli.Access, gizli.ColorRgb, gizli.VerticalPerMille, gizli.Neighbours.Count, gizli.Forbidden.Count, gizli.SubSections.Count)));
+                Assert.That(back.Neighbours.Select(n => (n.AreaId, n.Direction, n.Weight)), Is.EqualTo(gizli.Neighbours.Select(n => (n.AreaId, n.Direction, n.Weight))));
             }
             finally
             {

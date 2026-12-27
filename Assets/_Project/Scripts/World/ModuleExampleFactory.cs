@@ -14,7 +14,7 @@ namespace ProjectProceduralPlaytime.World
         // Alanları (docs/LORE.md): yalnızca o alanın sektörlerinde büyürler. Örnekler alan klasöründe değil (ModuleTest),
         // bu yüzden alan etiketi elle yazılır. Koridor rolü henüz büyümez (gri koridor gelir).
         public const string CorridorArea = Core.Facility.FacilityCatalog.HalkaAcik;
-        public const string CornerRoomArea = Core.Facility.FacilityCatalog.Laboratuvar;
+        public const string CornerRoomArea = Core.Facility.FacilityCatalog.Gizli;
         public const string HatchRoomArea = Core.Facility.FacilityCatalog.EskiTesis;
         public const string CorridorId = "test_corridor_straight";
         public const string CornerRoomId = "test_corner_room";

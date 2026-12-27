@@ -96,9 +96,9 @@ namespace ProjectProceduralPlaytime.Core.Lore
                     LoreEffect.Forbid, new[] { GrowthTemplates.LargeRoom }, "Büyük alan özel hissettirsin.", priority: 30),
                 new LoreRule("5-ofis", new LoreCondition { Areas = new[] { Facility.FacilityCatalog.HalkaAcik, Facility.FacilityCatalog.Personel },
                         Roles = new[] { "R" } }, LoreEffect.Multiply,
-                    new[] { Facility.FacilityTemplates.Room }, "Yönetim ve personel: küçük ofis odaları.", 3000),
-                new LoreRule("6-deney", new LoreCondition { Areas = new[] { Facility.FacilityCatalog.Laboratuvar }, Roles = new[] { "R", "T" } },
-                    LoreEffect.Multiply, new[] { modules }, "Laboratuvar: deney odaları hazır düzende kurulur.", 2000),
+                    new[] { Facility.FacilityTemplates.Room }, "Halka açık fabrika ve personel: küçük ofis odaları.", 3000),
+                new LoreRule("6-deney", new LoreCondition { Areas = new[] { Facility.FacilityCatalog.Gizli }, Roles = new[] { "R", "T" } },
+                    LoreEffect.Multiply, new[] { modules }, "Gizli bölüm (laboratuvar, yetimhane): odalar hazır düzende kurulur.", 2000),
                 new LoreRule("7-eski", new LoreCondition { Areas = new[] { Facility.FacilityCatalog.EskiTesis } }, LoreEffect.Multiply,
                     new[] { modules }, "Eski Tesis: üstü örtülmüş; odaların çoğu boş ve gri.", 300),
                 new LoreRule("8-tekrar", new LoreCondition

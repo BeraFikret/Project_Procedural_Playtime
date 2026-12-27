@@ -15,14 +15,24 @@ MonoBehaviour:
   areaId: halka_acik
   displayName: "Halka A\xE7\u0131k"
   access: 0
-  color: {r: 0.9372549, g: 0.8901961, b: 0.7607843, a: 1}
-  minRooms: 4
-  maxRooms: 40
-  supportPerMille: 150
+  color: {r: 1, g: 0.49803922, b: 0.15294118, a: 1}
+  minRooms: 3
+  maxRooms: 20
+  supportPerMille: 200
   neighbours:
-  - areaId: yetimhane
-    weight: 1
+  - areaId: halka_acik
+    direction: 115
+    weight: 3
   - areaId: personel
-    weight: 1
-  onlyBelow: 0
-  deepPerMille: 0
+    direction: 100
+    weight: 3
+  - areaId: personel
+    direction: 115
+    weight: 2
+  forbidden:
+  - gizli
+  - ust_duzey
+  - eski_tesis
+  verticalPerMille: 200
+  subSections: []
+  dataVersion: 2

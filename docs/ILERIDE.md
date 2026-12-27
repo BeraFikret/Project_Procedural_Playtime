@@ -27,3 +27,23 @@ görev olarak ele alınmalı; sırası ve ayrıntısı o zaman konuşulur.
 
 - **Prosedürel üretim ve akış için genel optimizasyon turu:** karar süresindeki çöp toplama (GC) sıçramaları,
   kapı açılış gecikmesini kısaltma, site ve bant üretimi, kurulum bütçesi.
+
+## Tesis yerleşimi (bölüm 18)
+
+### Yeni sektör bağlantısı türleri
+
+Bağlantı türü bir veri satırıdır (`LoreAsset` → "Link Types": kimlik, uzunluk aralığı, kesit, izinli alanlar). Şimdilik iki tür var: koridor (24-60 m) ve servis tüneli (60-160 m, 5 × 4 m, yalnızca Teknik/Laboratuvar/Gizli). Aşağıdakiler yeni satır olarak eklenebilir, ama **geometrileri yoktur**: satır eklenirse şimdilik düz bir tünel gibi kurulurlar.
+
+- **Teleferik:** iki sektör arasında büyük bir boşluğun üstünden; iki ucunda istasyon holü.
+- **Tren:** uzun mesafe (200 m+), raylı tünel, iki ucunda peron.
+- **Yük asansörü:** dikey bağlantı (bir sektörün altına ya da üstüne); kabin ve iki kat holü.
+
+Her biri için gereken: kendi `ILayoutTemplate`'i (geometri), bağlantı satırında bir "tür" alanı ve haritada kendi rengi.
+
+### Rollerin prefab'ları
+
+`ModuleAuthoring`'deki rol alanının "koridor", "kontrol noktası" ve "iniş" değerleri şimdilik bake edilir ama büyümez: bu roller gri şablonla kurulur. Prefab'la kurulmaları için ölçüsü kayıttan gelen parçaya modülün oturması gerekir (sonraki aşama).
+
+### Dev yuvarlak şaftlar
+
+Eski dünyanın dev şaftları tesis yerleşiminde yok. Kare şaft yeterli olmazsa iniş kuralına yeni bir iniş türü olarak eklenebilir.

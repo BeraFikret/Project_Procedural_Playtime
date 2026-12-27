@@ -12,19 +12,30 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 131ecf1d7b3ac24448bb7a9e415a7915, type: 3}
   m_Name: Alan
   m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.AreaAsset
-  areaId: laboratuvar
-  displayName: Laboratuvar
-  access: 2
-  color: {r: 0.23529412, g: 0.49019608, b: 0.8509804, a: 1}
-  minRooms: 4
-  maxRooms: 40
-  supportPerMille: 250
+  areaId: lojistik
+  displayName: Lojistik
+  access: 1
+  color: {r: 0.92941177, g: 0.10980392, b: 0.14117648, a: 1}
+  minRooms: 3
+  maxRooms: 20
+  supportPerMille: 150
   neighbours:
-  - areaId: personel
+  - areaId: lojistik
+    direction: 115
+    weight: 2
+  - areaId: lojistik
+    direction: 100
     weight: 1
-  - areaId: teknik
-    weight: 1
+  - areaId: ust_duzey
+    direction: 115
+    weight: 3
   - areaId: gizli
-    weight: 1
-  onlyBelow: 0
-  deepPerMille: 0
+    direction: 100
+    weight: 2
+  - areaId: personel
+    direction: 117
+    weight: 3
+  forbidden: []
+  verticalPerMille: 800
+  subSections: []
+  dataVersion: 2

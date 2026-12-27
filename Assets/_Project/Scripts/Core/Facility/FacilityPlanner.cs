@@ -172,14 +172,6 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         private FacilityArea BelowArea(FacilitySector sector)
         {
-            if (sector?.Area == null) return null;
-
-            foreach (FacilityAreaLink link in sector.Area.Neighbours)
-            {
-                FacilityArea area = catalog.Area(link.AreaId);
-                if (area != null && area.OnlyBelow && !sector.Area.OnlyBelow && link.Weight > 0) return area;
-            }
-
             return null;
         }
 
@@ -224,14 +216,6 @@ namespace ProjectProceduralPlaytime.Core.Facility
             if (floors == 1) rooms = Math.Min(rooms, FacilityCatalog.MaxRoomsPerFloor);
             int support = (rooms * area.SupportPerMille + 500) / 1000;
             bool deep = false;
-            foreach (FacilityAreaLink link in area.Neighbours)
-            {
-                FacilityArea other = catalog.Area(link.AreaId);
-                if (other != null && other.OnlyBelow && !area.OnlyBelow && link.Weight > 0)
-                {
-                    deep = (int)(engine.Draw(id, HashChannel.FacilityDeep, 0) % 1000) < area.DeepPerMille;
-                }
-            }
 
             int bottom = -(floors - 1) * FloorStep - BoxBelow;
             foreach (int offset in Lateral)
@@ -965,7 +949,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             int total = 0;
             foreach (FacilityLinkType t in catalog.LinkTypes)
             {
-                if (!t.Allows(from.Id) || !t.Allows(to.Id) || t.Weight <= 0) continue;
+                if (t.IsVertical || !t.Allows(to.Id) || t.Weight <= 0) continue;
 
                 types.Add(t);
                 total += t.Weight;
@@ -996,9 +980,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         {
             int half = (int)Math.Round((type.InnerWidthMeters + 0.5) * 8.0) / 4 * 4;
             int top = (int)Math.Round(type.InnerHeightMeters * 16.0) + 4;
-            int span = (type.MaxLengthMeters - type.MinLengthMeters) / 4 + 1;
-            int start = type.MinLengthMeters + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, 0) % (ulong)span) * 4;
-            int[] lengths = { start, (type.MinLengthMeters + type.MaxLengthMeters) / 2, type.MinLengthMeters, type.MaxLengthMeters };
+            int span = (type.Max - type.Min) / 4 + 1;
+            int start = type.Min + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, 0) % (ulong)span) * 4;
+            int[] lengths = { start, (type.Min + type.Max) / 2, type.Min, type.Max };
             foreach (int meters in lengths)
             {
                 int length = laneDepth + meters * 16;
@@ -1057,7 +1041,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             foreach (FacilityAreaLink link in from.Neighbours)
             {
                 FacilityArea area = catalog.Area(link.AreaId);
-                if (FacilityCatalog.IsHorizontal(from, area)) total += Math.Max(0, link.Weight);
+                if (area != null) total += Math.Max(0, link.Weight);
             }
 
             if (total <= 0) return null;
@@ -1066,7 +1050,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             foreach (FacilityAreaLink link in from.Neighbours)
             {
                 FacilityArea area = catalog.Area(link.AreaId);
-                if (!FacilityCatalog.IsHorizontal(from, area) || link.Weight <= 0) continue;
+                if (area == null || link.Weight <= 0) continue;
                 if (roll < link.Weight) return area;
 
                 roll -= link.Weight;
