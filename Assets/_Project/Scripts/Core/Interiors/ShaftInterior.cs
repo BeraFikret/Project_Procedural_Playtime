@@ -18,6 +18,11 @@ namespace ProjectProceduralPlaytime.Core.Interiors
     /// Yoğunluk bölgeleri: üç bantlık gruplar 0-3 seviyesi çeker (0: bant boş), bant kendi küçük oynamasını
     /// ekler. Kule (CentralCore) her bantta vardır, boş bantlarda da.
     /// </para>
+    /// <para>
+    /// Tabansız şaftta bantlar rampanın bittiği en alt sahanlıkta biter. Asılı küp kuralı verilirse (ucu açık taşıyıcı
+    /// ayak) küpler bantlardan önce yerleşir (HangingPlanner) ve bantlar onları engel sayar; küpler kurulurken bir kez
+    /// katı olur, uzak halkada da çizilir (ayrıntı değil).
+    /// </para>
     /// </summary>
     public sealed class ShaftInterior : ICellInterior
     {
@@ -37,6 +42,8 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         private const int ZoneBands = 3;
 
         private readonly InteriorBandSpec[] bands;
+        private readonly HangingSite[] hangingSites;
+        private readonly ConvexSolid[] hangingSolids;
         private readonly HashSet<int> openRails = new HashSet<int>();
         private readonly int topY;
         private readonly int bandHeight;
@@ -57,6 +64,12 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
         public int BandCount => bands.Length;
 
+        /// <summary>Asılı küpler ("asılı yer" kayıtları), yukarıdan aşağıya; kural yoksa boş.</summary>
+        public IReadOnlyList<HangingSite> HangingSites => hangingSites;
+
+        /// <summary>Küplerin katıları (HangingSites ile aynı sırada).</summary>
+        public IReadOnlyList<ConvexSolid> HangingSolids => hangingSolids;
+
         /// <summary>Tanı: bütçesi olan (kasıtlı boş bölge değil) bantlar; bunlardan sahanlığı olmadığı için ve hub sığmadığı için boş kalanlar.</summary>
         public int BudgetedBandCount { get; }
         public int NoLandingBandCount { get; }
@@ -68,9 +81,10 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
         /// <param name="plan">Şaftın rampası (RampPlanner.Plan(spec, kapılar)).</param>
         /// <param name="bandHeightMeters">WorldSettings.InteriorBandMeters.</param>
+        /// <param name="hanging">Asılı küplerin kuralı (yalnızca ucu açık şaft); null ise küp yok.</param>
         public ShaftInterior(
             int worldSeed, ShaftSpec spec, IReadOnlyList<RampSegment> plan, double centerX, double centerZ,
-            InteriorLayout layout, int bandHeightMeters)
+            InteriorLayout layout, int bandHeightMeters, HangingRule hanging = null)
         {
             if (spec == null) throw new ArgumentNullException(nameof(spec));
             if (plan == null) throw new ArgumentNullException(nameof(plan));
@@ -82,7 +96,11 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
             ulong shaftHash = WorldHash.Hash(worldSeed, unchecked((int)spec.Id), unchecked((int)(spec.Id >> 32)),
                 HashChannel.ShaftInterior);
-            int count = Math.Max(0, (topY - spec.FloorY + bandHeight - 1) / bandHeight);
+            // Tabansız şaftta bantlar rampanın sonuna (en alt sahanlık) kadar; ötesi çıplak duvardır.
+            int lowestLanding = LowestLanding(plan);
+            int count = spec.HasFloor
+                ? Math.Max(0, (topY - spec.FloorY + bandHeight - 1) / bandHeight)
+                : Math.Max(0, (topY - lowestLanding) / bandHeight + 1);
             bands = new InteriorBandSpec[count];
 
             InteriorStyle style = InteriorStyle.For(layout);
@@ -97,10 +115,12 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             var candidates = new int[count];
             var budgets = new int[count];
             var hashes = new ulong[count];
+            var levels = new int[count];
             for (int b = 0; b < count; b++)
             {
                 hashes[b] = SiteRandom.Draw(shaftHash, DrawBand + b);
                 int level = layout == InteriorLayout.Empty ? 0 : SiteRandom.Pick(shaftHash, DrawZone + b / ZoneBands, 4);
+                levels[b] = level;
                 int budget = style.BudgetFor(level);
                 budgets[b] = budget > 0 ? (budget + SiteRandom.Pick(hashes[b], DrawJitter, 3)) * sizeFactor : 0;
             }
@@ -139,6 +159,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                 double axisZ = 0.0;
                 double landingEdge = 0.0;
                 int landingY = 0;
+                int axisCos = 65536, axisSin = 0;
                 if (segment >= 0)
                 {
                     Shaft.GetPathLine(spec, footprint, plan[segment].Edge, ramp, out Vec3 a, out Vec3 c);
@@ -156,6 +177,17 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                     }
 
                     landingY = (int)Math.Round(plan[segment].StartY * StructureUnits.PerMeter);
+
+                    // Aynı eksenin tamsayı hali (asılı küplerin çerçeveye çevrilmesi; kararlar yalnızca bunu kullanır).
+                    if (spec.Form == ShaftForm.Polygon)
+                    {
+                        StructureUnits.EdgeNormalQ16(spec.Sides, plan[segment].Edge, out axisCos, out axisSin);
+                    }
+                    else
+                    {
+                        axisCos = (int)axisX * 65536;
+                        axisSin = (int)axisZ * 65536;
+                    }
                 }
 
                 // İç apothem (kenar ortasına uzaklık) bant çerçevesinin X ve Z eksenleri boyunca.
@@ -170,7 +202,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                     b, layout, hashes[b], budgets[b], bottom, rawTop, segment, landingY,
                     apothemX - spec.RampWidth + InteriorPlanner.ConnectorOverlap, landingEdge, spec.Form == ShaftForm.Polygon,
                     apothemX - inset, apothemX - inset, apothemZ - inset, towerHalf,
-                    Math.Max(rawBottom, spec.FloorY), rawTop, centerX, centerZ, axisX, axisZ);
+                    Math.Max(rawBottom, spec.FloorY), rawTop, centerX, centerZ, axisX, axisZ, levels[b], axisCos, axisSin);
 
                 if (budgets[b] > 0)
                 {
@@ -185,12 +217,58 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                     bandSpec = new InteriorBandSpec(
                         b, layout, hashes[b], 0, bottom, rawTop, -1, 0, bandSpec.LandingX, 0.0, bandSpec.IsRound,
                         bandSpec.Radius, bandSpec.HalfX, bandSpec.HalfZ, towerHalf, bandSpec.TowerBottom, rawTop,
-                        centerX, centerZ, 1.0, 0.0);
+                        centerX, centerZ, 1.0, 0.0, levels[b]);
                 }
 
                 bands[b] = bandSpec;
                 if (bandSpec.HasConnector) openRails.Add(segment);
             }
+
+            // Asılı küpler bantlardan önce (bağlantı köprüsü ve hub'ı kapatmadan) yerleşir; bantlar onları engel sayar.
+            hangingSites = HangingPlanner.Plan(hanging, shaftHash, spec, topY, lowestLanding, bands, bandHeight);
+            hangingSolids = new ConvexSolid[hangingSites.Length];
+            if (hangingSites.Length == 0) return;
+
+            int clearance = hanging.CatwalkClearanceMeters * StructureUnits.PerMeter;
+            var obstacles = new List<InteriorObstacle>();
+            for (int b = 0; b < count; b++)
+            {
+                if (!bands[b].HasContent) continue;
+
+                obstacles.Clear();
+                foreach (HangingSite site in hangingSites)
+                {
+                    if (HangingPlanner.TouchesBand(site, bands[b], clearance)) obstacles.Add(HangingPlanner.ToBandFrame(site, bands[b], clearance));
+                }
+
+                if (obstacles.Count > 0) bands[b] = bands[b].WithObstacles(obstacles.ToArray());
+            }
+
+            for (int i = 0; i < hangingSites.Length; i++) hangingSolids[i] = CubeSolid(hangingSites[i], centerX, centerZ);
+        }
+
+        // Küpün katısı: düz gri, çizilir ve çarpışır; üstü yürünebilir (düşen oyuncu üstüne inebilir); ayrıntı değil.
+        private static ConvexSolid CubeSolid(in HangingSite site, double centerX, double centerZ)
+        {
+            double x0 = centerX + (site.X - site.Half) / (double)StructureUnits.PerMeter;
+            double x1 = centerX + (site.X - site.Half + site.Size) / (double)StructureUnits.PerMeter;
+            double z0 = centerZ + (site.Z - site.Half) / (double)StructureUnits.PerMeter;
+            double z1 = centerZ + (site.Z - site.Half + site.Size) / (double)StructureUnits.PerMeter;
+            double y = site.Y / (double)StructureUnits.PerMeter;
+            return ConvexSolid.CreateSlab(new Vec3(x0, y, z0), new Vec3(x0, y, z1), new Vec3(x1, y, z0), new Vec3(x1, y, z1),
+                site.Size / (double)StructureUnits.PerMeter, true);
+        }
+
+        // Rampanın en alçak sahanlığı (1/16 m).
+        private static int LowestLanding(IReadOnlyList<RampSegment> plan)
+        {
+            int lowest = int.MaxValue;
+            for (int i = 0; i < plan.Count; i++)
+            {
+                if (plan[i].IsLanding) lowest = Math.Min(lowest, (int)Math.Round(plan[i].StartY * StructureUnits.PerMeter));
+            }
+
+            return lowest;
         }
 
         public InteriorBandSpec GetBandSpec(int band) => bands[band];
@@ -209,6 +287,11 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         public void AddSolids(Aabb region, List<ConvexSolid> output)
         {
             if (output == null) throw new ArgumentNullException(nameof(output));
+            for (int i = 0; i < hangingSolids.Length; i++)
+            {
+                if (hangingSolids[i].Bounds.TouchesRegion(region)) output.Add(hangingSolids[i]);
+            }
+
             if (!TryGetBandRange(region, out int first, out int last)) return;
 
             for (int b = first; b <= last; b++)

@@ -39,6 +39,45 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public static int PolygonEdge(int radius, int sides) =>
             (int)((2L * radius * SinPiOverN[sides - MinSides]) >> 16);
 
+        /// <summary>65536 * sin(pi / sides), aşağı yuvarlanmış (tablo).</summary>
+        public static int SinQ16(int sides) => SinPiOverN[sides - MinSides];
+
+        /// <summary>
+        /// 65536 × (cos, sin) (2π·k / sides): çokgenin k. kenarının normali (kenar 0 +X'e bakar, artarken saat yönünün
+        /// tersi). Yalnızca tamsayı: çeyrek turlar tam, aradakiler tablodan tekrarlı çarpımla (yuvarlanmış; birkaç
+        /// birimlik hata). Aynı girdi her makinede aynı sonucu verir.
+        /// </summary>
+        public static void EdgeNormalQ16(int sides, int k, out int cos, out int sin)
+        {
+            k = ((k % sides) + sides) % sides;
+            int quarter = sides % 4 == 0 ? sides / 4 : sides;
+            int turns = k / quarter;
+            int rest = k % quarter;
+
+            long s = SinQ16(sides);
+            long c = CosQ16(sides) + 1;
+            long stepCos = 65536 - ((2 * s * s + 32768) >> 16);
+            long stepSin = (2 * s * c + 32768) >> 16;
+            long x = 65536, y = 0;
+            for (int i = 0; i < rest; i++)
+            {
+                long nx = (x * stepCos - y * stepSin + 32768) >> 16;
+                long ny = (y * stepCos + x * stepSin + 32768) >> 16;
+                x = nx;
+                y = ny;
+            }
+
+            for (int i = 0; i < turns; i++)
+            {
+                long t = x;
+                x = -y;
+                y = t;
+            }
+
+            cos = (int)x;
+            sin = (int)y;
+        }
+
         /// <summary>65536 * cos(pi / sides), aşağı yuvarlanmış (en çok 2 eksik).</summary>
         public static int CosQ16(int sides)
         {

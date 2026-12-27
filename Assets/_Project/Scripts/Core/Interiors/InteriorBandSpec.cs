@@ -47,10 +47,21 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         public double AxisX { get; }
         public double AxisZ { get; }
 
+        /// <summary>Yoğunluk düzeyi (0-3; 0 kasıtlı boş bölge).</summary>
+        public int Level { get; }
+
+        /// <summary>Bant çerçevesinin tamsayı ekseni (65536 × cos, sin; asılı küplerin çerçeveye çevrilmesi için).</summary>
+        public int AxisCosQ16 { get; }
+        public int AxisSinQ16 { get; }
+
+        /// <summary>Kaçınılacak kutular (asılı küpler, boşluk payıyla); null ise yok.</summary>
+        public InteriorObstacle[] Obstacles { get; }
+
         public InteriorBandSpec(
             int band, InteriorLayout layout, ulong hash, int budget, int bottom, int top, int connectorSegment, int landingY,
             int landingX, double landingEdge, bool isRound, int radius, int halfX, int halfZ, int towerHalf, int towerBottom, int towerTop,
-            double centerX, double centerZ, double axisX, double axisZ)
+            double centerX, double centerZ, double axisX, double axisZ, int level = 0, int axisCosQ16 = 65536, int axisSinQ16 = 0,
+            InteriorObstacle[] obstacles = null)
         {
             Band = band;
             Layout = layout;
@@ -73,7 +84,16 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             CenterZ = centerZ;
             AxisX = axisX;
             AxisZ = axisZ;
+            Level = level;
+            AxisCosQ16 = axisCosQ16;
+            AxisSinQ16 = axisSinQ16;
+            Obstacles = obstacles;
         }
+
+        /// <summary>Aynı bant, verilen engellerle.</summary>
+        public InteriorBandSpec WithObstacles(InteriorObstacle[] obstacles) => new InteriorBandSpec(
+            Band, Layout, Hash, Budget, Bottom, Top, ConnectorSegment, LandingY, LandingX, LandingEdge, IsRound, Radius, HalfX, HalfZ,
+            TowerHalf, TowerBottom, TowerTop, CenterX, CenterZ, AxisX, AxisZ, Level, AxisCosQ16, AxisSinQ16, obstacles);
 
         public bool HasConnector => ConnectorSegment >= 0;
         public bool HasContent => ConnectorSegment >= 0 || TowerHalf > 0;
