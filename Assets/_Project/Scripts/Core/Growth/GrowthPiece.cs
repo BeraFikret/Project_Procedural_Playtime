@@ -45,6 +45,24 @@ namespace ProjectProceduralPlaytime.Core.Growth
             }
         }
 
+        /// <summary>
+        /// Hücreler beklemeden kurulur mu? Değilse ağır kurulum arka planda başlatılır (taşıyıcı ayak); akış o kare
+        /// hücreyi atlar. Bağlantı değişince yeniden kurulum ucuzdur (ağır kısım önbellekte).
+        /// </summary>
+        public bool CellsReady
+        {
+            get
+            {
+                if (!stale) return true;
+
+                LedgerEntry e = Entry;
+                if (Shape.IsBuildReady(CellIds[0], e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ)) return true;
+
+                Shape.PrefetchBuild(CellIds[0], e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ);
+                return false;
+            }
+        }
+
         /// <summary>Hazır modülse yerleşimi (prefab içeriği buradan); değilse null.</summary>
         public Modules.ModulePlacement ModulePlacement { get; }
 

@@ -950,3 +950,18 @@ Yandan kesitte ayak açık gri, koyu çerçeveli, yarım aralıkta bir dönen zi
 | Bölüm 18'in ölçütleri | tutar | tutar (ortalama karar 0.11 ms) |
 
 Kapıların hepsi yürüyerek ulaşılabilir: rampa planı bütün kapıların sahanlıklarından geçer ve her kapının soketi hücrenin aynı numaralı portalıyla aynı yerdedir (test her boy, her derinlik ve iki dönüş için denetler).
+### Sahne (adım 5)
+- Kararı açılış karesinde verir; ayağın parçası kayda o karede girer. Rampa, şaft ve iç dolgu hücreleri ilk istendiğinde arka planda kurulur (`GrowthShape.IsBuildReady` / `PrefetchBuild`). Akış `WorldLedger.DeferUnreadyCells` açıkken hazır olmayan parçayı görmez, büyük kapı bekler. Parça hazır olunca `DeferredBecameReady` akışı aynı karede yeniler. Bu olmasaydı, bir sonraki zamanlayıcıya kadar (3 s) beklenirdi. Testler ve harita kapalı kullanır (senkron, sonuç aynı).
+- Büyük kapının eşiği platformun hizasındadır ve yürünen döşeme sayılır (`RoomOpening.AsLanding`; yalnızca ayakta, eski kapılar değişmez). Olmasa duvar kalınlığındaki 1 m'de yer denetimi zemin bulamaz.
+- Kapı görünümü ölçüyü açıklıktan alır: 6 × 5 m, iki kanatlı gri kayar kapı (`DoorView.Width/Height`). Sis, uzak halka ve yakın halka eski şaftla aynı yoldan çalışır (ayak sıradan bir şaft hücresidir).
+- Noclip: N tesis yerleşiminde en yakın ayağa ışınlar. Shift+N, kurulu ayak yoksa önce kayıtta kapı açarak bir ayak kurar.
+
+| Ölçüt (PlayMode, `SupportShaftWalkTests`) | Hedef | Sonuç |
+|---|---|---|
+| Galeriden gir, 3 kapı in, galeriye çık | düşme, delik, gri boşluk yok | 462 m yürüyüş, havada 0 adım, en büyük zemin boşluğu 1.04 m (gövde yarı boyu) |
+| İlk açılışta büyük kapının beklemesi | ≤ 1.5 s | 0.08-0.14 s (seed 0, -7) |
+| Akışın ana iş parçacığındaki en uzun kare | ≤ 6 ms | yürüyüş 2.1 ms; ilk açılış 4.2-5.8 ms (tek başına), **tam turda bir kez 10.2 ms** |
+
+- **Açık: ilk açılışta kare sınırı sınırda.** En uzun kare hep tek bir ayak parçasının kurulumudur (mesh + collider, kare bütçesi 2 ms ama tek parça bölünmez): Ø192 parçasında çok sayıda iskele katısı var. Tam PlayMode turunda (makine yüklü) bir kez 10.2 ms ölçüldü. Eşik değiştirilmedi. Çözüm önerisi: ayağın parçalarını daha küçük alt parçalara bölmek ya da mesh verisini arka planda hazırlamak.
+
+Ham kare süresi `-nographics` toplu çalıştırmada 20 ms'ye kadar çıkar: fizik birkaç adım birden atılır, akışın işi değildir. Gerçek kare süresi Editor'da Profiler ile ölçülmeli.

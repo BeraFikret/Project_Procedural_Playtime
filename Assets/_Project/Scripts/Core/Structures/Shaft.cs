@@ -151,7 +151,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
             {
                 RampPortal door = doors[order[s]];
                 PrismRoom room = CreateSection(spec, bounds[s + 1], bounds[s], centerX, centerZ);
-                result[s] = room.WithOpening(RoomOpening.InWall(type, door.Edge, 0, door.Y - room.FloorY, widthCm, heightCm));
+                // Eşik platformun hizasındadır; duvar kalınlığındaki eşik yürünen döşemedir.
+                result[s] = room.WithOpening(RoomOpening.InWall(type, door.Edge, 0, door.Y - room.FloorY, widthCm, heightCm).AsLanding());
                 slots[order[s]] = CellPortal.ExtraSlotOf(s, 0);
             }
 

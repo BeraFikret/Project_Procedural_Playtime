@@ -33,6 +33,17 @@ namespace ProjectProceduralPlaytime.Core.Growth
         public virtual bool CellsProvenAtCreation => false;
 
         /// <summary>
+        /// Hücreler ana iş parçacığında beklemeden kurulur mu? Ağır biçim (taşıyıcı ayak) önce arka planda hazırlanır;
+        /// akış hazır olmayanı o kare atlar (kapı bekler). Varsayılan: her zaman hazır.
+        /// </summary>
+        public virtual bool IsBuildReady(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz) => true;
+
+        /// <summary>Ağır kurulumu arka planda başlatır (sonuç senkron kurulumla aynı).</summary>
+        public virtual void PrefetchBuild(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz)
+        {
+        }
+
+        /// <summary>
         /// Hücreleri kurar: biçim quarterTurns çeyrek tur döner, (dx, dy, dz) ötelenir, sonra çerçeveye taşınır.
         /// links: dış bağlantılar (ebeveyn ve bağlanmış çıkışlar); biçimin iç bağlantılarını kendisi ekler.
         /// </summary>

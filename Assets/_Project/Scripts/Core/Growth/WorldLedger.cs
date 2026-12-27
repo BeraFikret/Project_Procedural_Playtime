@@ -60,10 +60,46 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public bool TryGetPiece(ulong cellId, out GrowthPiece piece) => pieceByCell.TryGetValue(cellId, out piece);
 
+        /// <summary>
+        /// Akış açar: hücreleri ağır kurulan parça (taşıyıcı ayak) arka planda hazırlanırken yokmuş gibi atlanır (kapısı
+        /// bekler; ana iş parçacığı kurmaz). Testler ve harita kapalı kullanır (senkron).
+        /// </summary>
+        public bool DeferUnreadyCells { get; set; }
+
+        // Atlanan (arka planda hazırlanan) parçaların sırası; hazır olunca akış yenilenir.
+        private readonly List<int> deferred = new List<int>();
+
+        /// <summary>
+        /// Atlanan parçalardan biri hazır oldu mu? Olduysa listeden çıkar ve true döner (akış bu karede yeniler).
+        /// Her kare çağrılır; liste boşken bir karşılaştırmadır.
+        /// </summary>
+        public bool DeferredBecameReady()
+        {
+            bool any = false;
+            for (int i = deferred.Count - 1; i >= 0; i--)
+            {
+                if (!pieces[deferred[i]].CellsReady) continue;
+
+                deferred.RemoveAt(i);
+                any = true;
+            }
+
+            return any;
+        }
+
+        private bool Defer(GrowthPiece piece)
+        {
+            if (!DeferUnreadyCells || piece.CellsReady) return false;
+
+            if (!deferred.Contains(piece.Index)) deferred.Add(piece.Index);
+            return true;
+        }
+
         public bool TryGetCell(ulong cellId, out StructureCell cell)
         {
             cell = null;
             if (!pieceByCell.TryGetValue(cellId, out GrowthPiece piece)) return false;
+            if (Defer(piece)) return false;
 
             foreach (StructureCell c in piece.Cells)
             {
@@ -149,6 +185,8 @@ namespace ProjectProceduralPlaytime.Core.Growth
             found.Sort();
             foreach (int index in found)
             {
+                if (Defer(pieces[index])) continue;
+
                 foreach (StructureCell cell in pieces[index].Cells)
                 {
                     if (cell.Bounds.TouchesRegion(bounds)) output.Add(cell);

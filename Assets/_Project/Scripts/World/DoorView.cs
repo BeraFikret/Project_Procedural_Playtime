@@ -111,6 +111,10 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Kapının sahibi olan hücreden dışarı bakan yön.</summary>
         public Vector3 Outward => root.transform.forward;
 
+        /// <summary>Açıklığın genişliği ve yüksekliği (metre; büyük kapıda 6 × 5).</summary>
+        public float Width => width;
+        public float Height => height;
+
         // DoorViewSet'in "bu planda hâlâ gerekli mi?" işareti.
         internal int Stamp { get; set; }
 

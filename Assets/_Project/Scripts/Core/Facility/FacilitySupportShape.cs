@@ -67,13 +67,16 @@ namespace ProjectProceduralPlaytime.Core.Facility
         }
 
         /// <summary>Şaft, rampa ve iç dolgu hazır mı (Build ana iş parçacığında beklemeden döner mi)?</summary>
-        public bool IsReady(in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz)
+        public override bool IsBuildReady(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz)
         {
             lock (gate) return cores.ContainsKey(Key(frame, quarterTurns, dx, dy, dz));
         }
 
         /// <summary>Ağır kurulumu (rampa, şaft, iç dolgu) iş parçacığı havuzunda başlatır; sonuç senkron kurulumla aynıdır.</summary>
-        public void Prefetch(ulong cellId, GrowthFrame frame, int quarterTurns, int dx, int dy, int dz)
+        public override void PrefetchBuild(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz) =>
+            Prefetch(cellId, frame, quarterTurns, dx, dy, dz);
+
+        private void Prefetch(ulong cellId, GrowthFrame frame, int quarterTurns, int dx, int dy, int dz)
         {
             var key = Key(frame, quarterTurns, dx, dy, dz);
             lock (gate)

@@ -766,6 +766,9 @@ namespace ProjectProceduralPlaytime.World
             UseLibraryForGrowth();
             growth = source.Growth(worldSeed);
             growth.ReportError = message => Debug.LogError(message, this);
+
+            // Taşıyıcı ayak gibi ağır parçalar arka planda kurulur; hazır olana kadar akış onları görmez (kapı bekler).
+            growth.Ledger.DeferUnreadyCells = true;
             growth.WarmUp();
             CreatePool();
             doors.Locks = growth;
@@ -975,6 +978,7 @@ namespace ProjectProceduralPlaytime.World
             Vector3 position = target.position;
             return locator.Find(ToVec3(position), TargetCell) != TargetCell || ChunkAt(position) != TargetChunk ||
                 seenDoorVersion != doorStates.Version || seenLedgerVersion != growth.Ledger.Version ||
+                growth.Ledger.DeferredBecameReady() ||
                 Time.timeAsDouble >= planner.NextExpiry ||
                 (far != null && Time.timeAsDouble >= far.NextExpiry);
         }
