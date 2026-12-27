@@ -309,6 +309,7 @@ MonoBehaviour:
     size: {x: 3.5, y: 3, z: 7.5}
   tags:
   - module-test
+  - yonetim
   depthCurve: []
   maxPerSite: 2
 --- !u!1 &8941410715018641546

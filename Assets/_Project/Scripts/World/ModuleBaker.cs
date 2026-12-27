@@ -15,6 +15,25 @@ namespace ProjectProceduralPlaytime.World
         private const float Tolerance = 0.001f;
         private const float AxisDot = 0.9998f;
 
+        /// <summary>
+        /// Bake uyarısı (hata değil): modülün bölge etiketi (katman, grup ya da departman kimliği, docs/LORE.md) yoksa
+        /// modül büyümeye girmez. Uyarı metni ya da null.
+        /// </summary>
+        public static string RegionWarning(ModuleAuthoring authoring, Core.Lore.LoreCatalog lore = null)
+        {
+            if (authoring == null) return null;
+
+            lore = lore ?? Core.Lore.LoreCatalog.Default;
+            foreach (string tag in authoring.Tags)
+            {
+                if (lore.IsRegionId(tag)) return null;
+            }
+
+            string who = string.IsNullOrEmpty(authoring.ModuleId) ? authoring.name : authoring.ModuleId;
+            return $"{who}: bölge etiketi yok (ör. 'kisitli', 'arastirma', 'laboratuvarlar'; liste docs/LORE.md). " +
+                   "Bu modül kapı arkasında büyümez.";
+        }
+
         /// <param name="prefab">Asset'in göstereceği prefab; null ise authoring'in kendi nesnesi.</param>
         public static List<string> Bake(ModuleAuthoring authoring, ModuleAsset target, GameObject prefab = null)
         {

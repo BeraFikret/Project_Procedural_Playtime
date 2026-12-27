@@ -260,6 +260,7 @@ MonoBehaviour:
     size: {x: 5.5, y: 3, z: 5.5}
   tags:
   - module-test
+  - eski_tesis
   depthCurve: []
   maxPerSite: 1
 --- !u!1 &8978560766555350924

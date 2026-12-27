@@ -48,6 +48,12 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             lastMessage = $"Bake tamam: {assetPath}. Şimdi bu asset'i Module Library'nin listesine ekle.";
             Debug.Log(lastMessage, AssetDatabase.LoadAssetAtPath<ModuleAsset>(assetPath));
+            string warning = ModuleBaker.RegionWarning(authoring);
+            if (warning != null)
+            {
+                lastMessage += "\nUyarı: " + warning;
+                Debug.LogWarning(warning, authoring);
+            }
         }
 
         /// <summary>Prefab'ın yanındaki &lt;ad&gt;_Module.asset'e bake eder (yoksa yaratır).</summary>

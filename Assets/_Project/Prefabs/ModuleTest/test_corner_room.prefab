@@ -169,6 +169,7 @@ MonoBehaviour:
     size: {x: 5.5, y: 3, z: 5.5}
   tags:
   - module-test
+  - kisitli
   depthCurve: []
   maxPerSite: 1
 --- !u!1 &4275345053294311628

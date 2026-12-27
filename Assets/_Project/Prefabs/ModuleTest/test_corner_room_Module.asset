@@ -35,6 +35,7 @@ MonoBehaviour:
     tags: []
   tags:
   - module-test
+  - kisitli
   depthCurve: []
   maxPerSite: 1
   aiNodes:

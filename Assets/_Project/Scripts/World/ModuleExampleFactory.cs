@@ -10,6 +10,11 @@ namespace ProjectProceduralPlaytime.World
     public static class ModuleExampleFactory
     {
         public const string Tag = "module-test";
+
+        // Bölge etiketleri (docs/LORE.md): yalnızca o bölgede büyürler. Deneme için üç katmana dağıtıldı.
+        public const string CorridorRegion = "yonetim";
+        public const string CornerRoomRegion = "kisitli";
+        public const string HatchRoomRegion = "eski_tesis";
         public const string CorridorId = "test_corridor_straight";
         public const string CornerRoomId = "test_corner_room";
         public const string HatchRoomId = "test_hatch_room";
@@ -17,7 +22,7 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>3.5 x 3 x 7.5 m koridor; kuzey ve güney ucunda kapı.</summary>
         public static GameObject CreateCorridor()
         {
-            GameObject root = Root(CorridorId, new Vector3(3.5f, 3f, 7.5f), 2);
+            GameObject root = Root(CorridorId, new Vector3(3.5f, 3f, 7.5f), 2, CorridorRegion);
             Socket(root, "Door_S", SocketTypeCatalog.Door, new Vector3(0f, 0f, -3.75f), Quaternion.Euler(0f, 180f, 0f));
             Socket(root, "Door_N", SocketTypeCatalog.Door, new Vector3(0f, 0f, 3.75f), Quaternion.identity);
             Prop(root, "Bench", new Vector3(1.3f, 0f, 0f), new Vector3(0.4f, 0.45f, 1.6f));
@@ -30,7 +35,7 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>5.5 x 3 x 5.5 m oda; güneyde kapı, doğu duvarında 1 m yükseklikte vent, köşede masa yuvası.</summary>
         public static GameObject CreateCornerRoom()
         {
-            GameObject root = Root(CornerRoomId, new Vector3(5.5f, 3f, 5.5f), 1);
+            GameObject root = Root(CornerRoomId, new Vector3(5.5f, 3f, 5.5f), 1, CornerRoomRegion);
             Socket(root, "Door_S", SocketTypeCatalog.Door, new Vector3(0f, 0f, -2.75f), Quaternion.Euler(0f, 180f, 0f));
             Socket(root, "Vent_E", SocketTypeCatalog.Vent, new Vector3(2.75f, 1f, 1f), Quaternion.Euler(0f, 90f, 0f));
             Prop(root, "Desk", new Vector3(-1.75f, 0f, 1.75f), new Vector3(1.4f, 0.75f, 0.7f));
@@ -46,7 +51,7 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>5.5 x 3 x 5.5 m oda; güneyde kapı, zeminde 1 x 1 m kapak.</summary>
         public static GameObject CreateHatchRoom()
         {
-            GameObject root = Root(HatchRoomId, new Vector3(5.5f, 3f, 5.5f), 1);
+            GameObject root = Root(HatchRoomId, new Vector3(5.5f, 3f, 5.5f), 1, HatchRoomRegion);
             Socket(root, "Door_S", SocketTypeCatalog.Door, new Vector3(0f, 0f, -2.75f), Quaternion.Euler(0f, 180f, 0f));
             Socket(root, "Hatch_Floor", SocketTypeCatalog.Hatch, new Vector3(1f, 0f, 1f), Quaternion.Euler(90f, 0f, 0f));
             Prop(root, "Crate", new Vector3(-1.5f, 0f, 1.5f), new Vector3(1f, 1f, 1f));
@@ -54,11 +59,11 @@ namespace ProjectProceduralPlaytime.World
             return root;
         }
 
-        private static GameObject Root(string id, Vector3 interior, int perSite)
+        private static GameObject Root(string id, Vector3 interior, int perSite, string region)
         {
             var root = new GameObject(id);
             root.AddComponent<ModuleAuthoring>().Configure(
-                id, new[] { new ModuleBoxAuthoring(new Vector3(0f, interior.y * 0.5f, 0f), interior) }, new[] { Tag }, perSite);
+                id, new[] { new ModuleBoxAuthoring(new Vector3(0f, interior.y * 0.5f, 0f), interior) }, new[] { Tag, region }, perSite);
             return root;
         }
 

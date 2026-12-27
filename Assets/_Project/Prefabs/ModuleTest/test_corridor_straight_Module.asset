@@ -35,6 +35,7 @@ MonoBehaviour:
     tags: []
   tags:
   - module-test
+  - yonetim
   depthCurve: []
   maxPerSite: 2
   aiNodes:

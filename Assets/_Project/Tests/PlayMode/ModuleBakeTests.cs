@@ -82,8 +82,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var root = new GameObject(NewRoomId);
             root.SetActive(false);
             created.Add(root);
+            // Bölge etiketi (docs/LORE.md): etiketsiz modül büyümeye girmez. Kök sitenin çevresi "yasal" katmandır.
             root.AddComponent<ModuleAuthoring>().Configure(
-                NewRoomId, new[] { new ModuleBoxAuthoring(new Vector3(0f, 1.5f, 0f), new Vector3(4.5f, 3f, 4.5f)) });
+                NewRoomId, new[] { new ModuleBoxAuthoring(new Vector3(0f, 1.5f, 0f), new Vector3(4.5f, 3f, 4.5f)) }, new[] { "yasal" });
 
             var socket = new GameObject("Door_S");
             socket.transform.SetParent(root.transform, false);
