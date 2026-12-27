@@ -228,11 +228,10 @@ namespace ProjectProceduralPlaytime.World
         private void AppendNoclip()
         {
             if (!Debug.isDebugBuild || noclip == null) return;
-            if (!noclip.IsActive)
-            {
-                builder.Append("\nV: noclip");
-                return;
-            }
+
+            // Tek satır tuş listesi (N ve Shift+N noclip kapalıyken de çalışır, noclip'i kendileri açar).
+            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci");
+            if (!noclip.IsActive) return;
 
             builder.Append("\nNoclip: temel hız ").Append(Mathf.RoundToInt(noclip.BaseSpeed)).Append(" m/sn (tekerlek)");
             builder.Append(", hız ").Append(Mathf.RoundToInt(noclip.CurrentSpeed)).Append(" m/sn");
