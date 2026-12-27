@@ -109,6 +109,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
             this.catalog = catalog ?? FacilityCatalog.Default;
             this.rules = rules;
             context = new FacilityContext(this.catalog.Areas.Count);
+
+            // Ucu açık ayağın asılı küpleri kataloğun verisidir; biçimler şablonda kurulur.
+            if (engine.Catalog.TryGet(FacilityTemplates.SupportShaft, out IGrowthTemplate legs) && legs is FacilitySupportTemplate support)
+            {
+                support.Use(this.catalog.Support.Open.Hanging);
+            }
         }
 
         public FacilityCatalog Catalog => catalog;
@@ -1858,7 +1864,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     FacilitySupportLayout layout;
                     try
                     {
-                        layout = new FacilitySupportLayout(size.DiameterMeters, size.Sides, size.IntervalMeters, above, below, 0);
+                        layout = new FacilitySupportLayout(size.DiameterMeters, size.Sides, size.IntervalMeters, above, below, 0,
+                            rule.Open.TopExtensionMeters, rule.Open.BottomExtensionMeters);
                         legs.Build(layout.Write());
                     }
                     catch (ArgumentException exception)
@@ -1972,7 +1979,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
 
             int seed = (int)(engine.Draw(socket.Id, HashChannel.FacilitySupport, 1) & 0x7FFFFFFF);
-            string text = FacilitySupportLayout.Unpack(door.Arg, seed).Write();
+            FacilitySupportOpening open = catalog.Support.Open;
+            string text = FacilitySupportLayout.Unpack(door.Arg, seed, open.TopExtensionMeters, open.BottomExtensionMeters).Write();
             FacilitySupportLayout layout;
             try
             {

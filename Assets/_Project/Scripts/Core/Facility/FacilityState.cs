@@ -468,7 +468,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
         {
             if (supportByEntry.ContainsKey(door)) return;
 
-            FacilitySupportLayout layout = FacilitySupportLayout.Unpack(arg, 0);
+            FacilitySupportOpening open = catalog.Support.Open;
+            FacilitySupportLayout layout = FacilitySupportLayout.Unpack(arg, 0, open.TopExtensionMeters, open.BottomExtensionMeters);
             FacilityPlacement p = FacilityPlacement.At(socket.LocalX, socket.LocalY, socket.LocalZ, socket.Facing);
             layout.CenterOf(p, out int cx, out int cz);
             var support = new FacilitySupport(supports.Count, door, sector, layout, cx, cz, p.Map(layout.Box));

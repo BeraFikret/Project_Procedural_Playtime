@@ -21,7 +21,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public FacilitySupportRule(string id, IReadOnlyList<string> areas, int minRooms, int loadHorizontalMeters, int loadVerticalMeters,
             int spacingMeters, IReadOnlyList<FacilitySupportSize> sizes, int aboveMin, int aboveMax, IReadOnlyList<int> belowSteps,
-            IReadOnlyList<int> approachMeters, int pullMeters, int areaGapMeters, int farDoorsMin, int farDoorsMax, string description = null)
+            IReadOnlyList<int> approachMeters, int pullMeters, int areaGapMeters, int farDoorsMin, int farDoorsMax, string description = null,
+            FacilitySupportOpening open = null)
         {
             Id = id ?? string.Empty;
             this.areas = Copy(areas);
@@ -39,6 +40,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             FarDoorsMin = farDoorsMin;
             FarDoorsMax = farDoorsMax;
             Description = description ?? string.Empty;
+            Open = open ?? FacilitySupportOpening.Default;
         }
 
         public string Id { get; }
@@ -68,6 +70,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public int FarDoorsMin { get; }
         public int FarDoorsMax { get; }
         public string Description { get; }
+
+        /// <summary>Ucu açık şaft, sonsuz düşüş ve asılı küpler (Closed ise eski kapaklı ayak).</summary>
+        public FacilitySupportOpening Open { get; }
 
         public bool Enabled => areas.Length > 0 && sizes.Length > 0 && belowSteps.Length > 0 && approachMeters.Length > 0;
 

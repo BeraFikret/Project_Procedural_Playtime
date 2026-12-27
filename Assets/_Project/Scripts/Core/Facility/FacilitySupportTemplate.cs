@@ -1,11 +1,13 @@
 using System.Collections.Generic;
 using ProjectProceduralPlaytime.Core.Growth;
+using ProjectProceduralPlaytime.Core.Interiors;
 
 namespace ProjectProceduralPlaytime.Core.Facility
 {
     /// <summary>
     /// Taşıyıcı ayağın şablonu: ölçüler kayıttaki metinden ("u=çap,kenar,aralık,üst,alt,seed"; FacilitySupportLayout).
-    /// Biçimler metne göre önbellektedir (metin ayağın seed'ini içerdiği için her ayak kendi biçimini alır).
+    /// Biçimler metne göre önbellektedir (metin ayağın seed'ini içerdiği için her ayak kendi biçimini alır). Asılı küplerin
+    /// kuralı metinde değil, tesis kataloğundadır (FacilityPlanner Use ile verir; değişirse önbellek boşalır).
     /// </summary>
     public sealed class FacilitySupportTemplate : ILayoutTemplate
     {
@@ -13,6 +15,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         private readonly Dictionary<string, GrowthShape> cache = new Dictionary<string, GrowthShape>();
         private readonly GrowthShape sample;
+        private HangingRule hanging = HangingRule.Default;
 
         public FacilitySupportTemplate(string id, string name, string tag)
         {
@@ -29,6 +32,21 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public GrowthShape GetVersion(int version) => sample;
 
+        /// <summary>Asılı küplerin kuralı (kataloğun verisi); değişince önbellek boşalır.</summary>
+        public HangingRule Hanging => hanging;
+
+        public void Use(HangingRule rule)
+        {
+            rule = rule ?? HangingRule.None;
+            lock (cache)
+            {
+                if (ReferenceEquals(rule, hanging)) return;
+
+                hanging = rule;
+                cache.Clear();
+            }
+        }
+
         public GrowthShape Build(string layout)
         {
             lock (cache)
@@ -36,7 +54,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 if (cache.TryGetValue(layout, out GrowthShape shape)) return shape;
             }
 
-            var created = new FacilitySupportShape(FacilitySupportLayout.Parse(layout));
+            HangingRule rule;
+            lock (cache) rule = hanging;
+            var created = new FacilitySupportShape(FacilitySupportLayout.Parse(layout), rule);
             lock (cache)
             {
                 if (cache.TryGetValue(layout, out GrowthShape shape)) return shape;

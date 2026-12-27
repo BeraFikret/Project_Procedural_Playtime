@@ -41,7 +41,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Yukarıdan aşağıya rampa dilimleri.</summary>
         public IReadOnlyList<RampSegment> Segments => segments;
 
-        /// <summary>Önce dilimler (Segments ile aynı sırada), sonra aynı sırada korkulukları, en son uç korkuluğu.</summary>
+        /// <summary>
+        /// Önce dilimler (Segments ile aynı sırada), sonra aynı sırada korkulukları, en son uç korkuluğu (tabansız
+        /// şaftta bir de alt uç korkuluğu: rampa en alttaki sahanlıkta biter).
+        /// </summary>
         public IReadOnlyList<ConvexSolid> Solids => solids;
 
         /// <param name="centerX">Merkez (metre); en yakın 1/65536 m'ye oturtulur.</param>
@@ -161,7 +164,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         private static PrismRoom CreateSection(ShaftSpec spec, int bottom, int top, double centerX, double centerZ)
         {
-            bool isLowest = bottom == spec.FloorY;
+            bool isLowest = bottom == spec.FloorY && spec.HasFloor;
             bool isHighest = top == spec.TopY;
             PrismRoom room = spec.Form == ShaftForm.Rectangle
                 ? PrismRoom.CreateRectangleShaft(spec.Id, 0, 0, spec.HalfWidth, spec.HalfDepth, spec.WallCentimeters,
@@ -334,6 +337,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             }
 
             result.Add(CreateEndRail(footprint, width - railThickness, railThickness, railHeight));
+            if (!Spec.HasFloor) result.Add(CreateBottomRail(footprint, width - railThickness, railThickness, railHeight));
             return result.ToArray();
         }
 
@@ -377,6 +381,18 @@ namespace ProjectProceduralPlaytime.Core.Structures
             Vec3 shift = along * (thickness / Math.Sqrt(Vec3.Dot(along, along)));
             return ConvexSolid.CreateSlab(At(outer, top.StartY), At(inner, top.StartY),
                 At(outer + shift, top.StartY), At(inner + shift, top.StartY), height, false);
+        }
+
+        // Tabansız şaft: rampanın en alttaki sahanlıkta biten ucunu kapatır (duvardan korkuluğun iç yüzüne kadar).
+        private ConvexSolid CreateBottomRail(RoomFootprint footprint, double width, double thickness, double height)
+        {
+            RampSegment last = segments[segments.Length - 1];
+            GetLine(footprint, last.Edge, 0.0, out Vec3 outerStart, out Vec3 outer);
+            GetLine(footprint, last.Edge, width, out _, out Vec3 inner);
+            Vec3 along = outer - outerStart;
+            Vec3 shift = along * (thickness / Math.Sqrt(Vec3.Dot(along, along)));
+            return ConvexSolid.CreateSlab(At(outer - shift, last.EndY), At(inner - shift, last.EndY),
+                At(outer, last.EndY), At(inner, last.EndY), height, false);
         }
 
         private void GetLine(RoomFootprint footprint, int pathEdge, double distance, out Vec3 start, out Vec3 end) =>

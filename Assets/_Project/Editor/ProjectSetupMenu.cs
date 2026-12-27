@@ -205,6 +205,14 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             AssignIfEmpty(hud, "noclip", noclip);
 
+            // Ucu açık ayakta sonsuz düşüş ve GEÇİCİ geri dönüş (bölüm 19); CharacterMovement'a dokunmaz.
+            if (!player.TryGetComponent(out EndlessFall fall))
+            {
+                fall = player.AddComponent<EndlessFall>();
+                fall.Configure(streamer, noclip, LayerMask.GetMask("Default", "Ground"));
+            }
+
+
             GameObject legacy = FindRequiredRoot(scene, "WorldStreamer");
             GameObject selectorObject = GetOrCreateRoot(scene, "WorldMode");
             if (!selectorObject.TryGetComponent(out WorldModeSelector selector))
