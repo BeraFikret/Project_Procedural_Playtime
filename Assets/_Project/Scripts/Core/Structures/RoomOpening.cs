@@ -36,10 +36,15 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Türün geometri kesimi; WithOpening türden yazar (sonradan katalog aranmaz).</summary>
         public EdgeState Cut { get; }
 
+        /// <summary>Türün kapak biçimi; WithOpening türden yazar.</summary>
+        public CoverStyle Cover { get; }
+
         private RoomOpening(
             OpeningSurface surface, string type, int edge, int offset, int sill, int u, int v, int width, int height,
-            SocketLock lockState, string lockReason, EdgeState cut)
+            SocketLock lockState, string lockReason, EdgeState cut, CoverStyle cover = CoverStyle.None, bool landing = false)
         {
+            Cover = cover;
+            IsLanding = landing;
             Surface = surface;
             Type = type;
             Edge = edge;
@@ -65,15 +70,25 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         /// <summary>Aynı açıklık, kilitli (kapağı görünür, açılmaz).</summary>
         public RoomOpening Locked(string reason) =>
-            new RoomOpening(Surface, Type, Edge, Offset, Sill, U, V, Width, Height, SocketLock.Locked, reason, Cut);
+            new RoomOpening(Surface, Type, Edge, Offset, Sill, U, V, Width, Height, SocketLock.Locked, reason, Cut, Cover, IsLanding);
 
-        internal RoomOpening WithCut(EdgeState cut) =>
-            new RoomOpening(Surface, Type, Edge, Offset, Sill, U, V, Width, Height, Lock, LockReason, cut);
+        /// <summary>
+        /// Aynı açıklık, eşiği yürünen döşeme (zeminden yukarıdaki kapı bir platformun hizasında; ör. taşıyıcı ayağın
+        /// büyük kapıları). Duvar kalınlığındaki eşik zemin sayılır.
+        /// </summary>
+        public RoomOpening AsLanding() =>
+            new RoomOpening(Surface, Type, Edge, Offset, Sill, U, V, Width, Height, Lock, LockReason, Cut, Cover, true);
+
+        internal RoomOpening WithType(SocketTypeDefinition type) =>
+            new RoomOpening(Surface, Type, Edge, Offset, Sill, U, V, Width, Height, Lock, LockReason, type.Cut, type.Cover, IsLanding);
 
         public bool IsHorizontal => Surface != OpeningSurface.Wall;
 
-        /// <summary>Altı yürünen döşeme mi? Yalnızca zemin hizasındaki kapı kesimi (vent'in eşiği duvardır).</summary>
-        public bool IsWalkable => Cut == EdgeState.Door && Sill == 0;
+        /// <summary>Altı yürünen döşeme mi? Zemin ya da platform hizasındaki kapı kesimi (vent'in eşiği duvardır).</summary>
+        public bool IsWalkable => Cut == EdgeState.Door && (Sill == 0 || IsLanding);
+
+        /// <summary>Eşiği bir platformun hizasında mı (AsLanding)?</summary>
+        public bool IsLanding { get; }
 
         public override string ToString() => Surface == OpeningSurface.Wall
             ? $"{Type} kenar {Edge} kayma {Offset} eşik {Sill} {Width}x{Height} cm"

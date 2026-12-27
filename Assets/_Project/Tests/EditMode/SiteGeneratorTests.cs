@@ -49,16 +49,28 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         Assert.That(room.FloorY, Is.InRange(end.Shape.MinPortalY, end.Shape.MaxPortalY), "iki şaftın derinliği içinde");
                     }
 
-                    Assert.That(trunk.Portals.Count, Is.EqualTo(2));
-                    for (int p = 0; p < 2; p++)
+                    // İki uç şafta bağlı; M8'in yan kapıları (ek açıklık, kuzey/güney duvarı) çözülmemiştir.
+                    int ends = 0;
+                    for (int p = 0; p < trunk.Portals.Count; p++)
                     {
                         CellPortal portal = trunk.Portals[p];
+                        if (portal.IsExtraOpening())
+                        {
+                            Assert.That(portal.HasLink, Is.False, "yan kapı bağlı");
+                            Assert.That(portal.Kind, Is.EqualTo(EdgeState.Door));
+                            // Büyüme soketinin 4 ana yöne baktığı GrowthTests'te sınanır (30 cm'lik duvarın kendi soketi ızgarada değildir).
+                            Assert.That(portal.IsLockedDoor(), Is.False, "yan kapı denenmeden kilitli");
+                            continue;
+                        }
+
+                        ends++;
                         CellPortal partner = SiteTestKit.Partner(source, seed, trunk, p, out StructureCell shaft);
                         Assert.That(shaft.Kind, Is.EqualTo(CellKind.Shaft));
                         Assert.That(shaft, Is.SameAs(portal.Edge == 3 ? site.ShaftCell : otherSite.ShaftCell), "batı ucu sahibin şaftı");
                         SiteTestKit.AssertAligned(trunk, portal, shaft, partner);
                     }
 
+                    Assert.That(ends, Is.EqualTo(2), "iki uç");
                     double length = 2.0 * room.HalfWidthMeters;
                     shortest = Math.Min(shortest, length);
                     longest = Math.Max(longest, length);
@@ -124,70 +136,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             }
         }
 
-        [TestCaseSource(nameof(Seeds))]
-        public void Chambers_DoNotCollide_StayInTheirSite_AndSitOnTheirPlatform(int seed)
-        {
-            var source = new SiteStructureSource();
-            var near = new List<StructureCell>();
-            int chains = 0, deep = 0, checkedPairs = 0;
-            double closest = double.MaxValue;
-            foreach (SiteCoord coord in SiteTestKit.Square(Range))
-            {
-                Site site = source.GetSite(seed, coord);
-                double cx = SiteMath.CenterX(Settings, coord), cz = SiteMath.CenterZ(Settings, coord);
-                double half = Settings.SiteCellSizeMeters / 2.0;
-                double bottom = -Settings.MaxWorldDepthMeters - 10.0;
-                source.Query(seed, new Aabb(new Vec3(cx - half, bottom, cz - half), new Vec3(cx + half, 100, cz + half)), near);
-
-                // Bir bölümde bir kenarda tek kapı: trunk, spawn ve kol kapılarının numaraları farklıdır.
-                var slots = new HashSet<int>(site.Shaft.PortalSlots);
-                Assert.That(slots.Count, Is.EqualTo(site.Shaft.PortalSlots.Count), $"{coord}: aynı bölümde aynı kenarda iki kapı");
-
-                foreach (ChamberChain chain in site.Chambers)
-                {
-                    chains++;
-                    Assert.That(chain.Depth, Is.InRange(1, 2));
-                    if (chain.Depth == 2) deep++;
-
-                    // Platform y = koridor ve oda zemini; rampada o kenarda tam o yükseklikte platform var.
-                    int edge = site.Shaft.Spec.PathEdgeOfRoomEdge(site.Shape.DoorEdge(chain.Direction8));
-                    Assert.That(chain.Corridor.FloorY, Is.EqualTo(chain.FloorY));
-                    Assert.That(chain.Room.FloorY, Is.EqualTo(chain.FloorY));
-                    if (chain.HasSecond) Assert.That((chain.SecondCorridor.FloorY, chain.SecondRoom.FloorY), Is.EqualTo((chain.FloorY, chain.FloorY)));
-                    bool landing = false;
-                    foreach (RampSegment s in site.Shaft.Segments) landing |= s.IsLanding && s.Edge == edge && s.StartY == chain.FloorY / 16.0;
-                    Assert.That(landing, $"{coord}: kolun platformu yok");
-                }
-
-                foreach (StructureCell a in site.Cells)
-                {
-                    if (a.Kind != CellKind.Room && a.Kind != CellKind.Corridor) continue;
-                    if (coord.IsRoot && IsFixed(a)) continue;
-
-                    foreach (Vec3 corner in SiteTestKit.OuterPolygon(a))
-                    {
-                        Assert.That(Math.Abs(corner.X - cx), Is.LessThanOrEqualTo(half - 1.9), $"{a}: site hücresinin içinde");
-                        Assert.That(Math.Abs(corner.Z - cz), Is.LessThanOrEqualTo(half - 1.9));
-                    }
-
-                    foreach (StructureCell b in near)
-                    {
-                        if (b == a || SiteTestKit.AreLinked(a, b)) continue;
-                        if (a.Bounds.Max.Y + 0.5 <= b.Bounds.Min.Y || b.Bounds.Max.Y + 0.5 <= a.Bounds.Min.Y) continue;
-
-                        checkedPairs++;
-                        double gap = SiteTestKit.Separation(SiteTestKit.OuterPolygon(a), SiteTestKit.OuterPolygon(b));
-                        closest = Math.Min(closest, gap);
-                        Assert.That(gap, Is.GreaterThanOrEqualTo(0.8), $"seed {seed} {coord}: {a} ile {b} çakışıyor");
-                    }
-                }
-            }
-
-            TestContext.WriteLine($"seed {seed}: {chains} kol ({deep} tanesi iki odalı), aynı yükseklikte {checkedPairs} çift, en yakın {closest:F2} m");
-            Assert.That(chains, Is.GreaterThan((2 * Range + 1) * (2 * Range + 1)), "site başına ortalama birden çok kol");
-            Assert.That(deep, Is.GreaterThan(0));
-        }
-
         private static bool IsFixed(StructureCell cell)
         {
             foreach (StructureCell f in TestComplex.FixedCells) if (f == cell) return true;
@@ -208,7 +156,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         CellPortal portal = a.Portals[p];
                         if (IsFixed(a) && !portal.HasLink) continue;
 
-                        Assert.That(portal.HasLink, $"{a}: portal {portal.Slot} boşluğa açılıyor");
+                        // M8: bağlantısız iskelet kapısı çözülmemiştir (kapı, kilitsiz); arkası açılınca büyür.
+                        if (!portal.HasLink)
+                        {
+                            Assert.That(portal.Kind, Is.EqualTo(EdgeState.Door), $"{a}: portal {portal.Slot} boşluğa açılıyor");
+                            Assert.That(portal.IsLockedDoor(), Is.False, $"{a}: portal {portal.Slot} denenmeden kilitli");
+                            continue;
+                        }
+
                         CellPortal partner = SiteTestKit.Partner(source, seed, a, p, out StructureCell b);
                         SiteTestKit.AssertAligned(a, portal, b, partner);
                         links++;
@@ -249,52 +204,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             }
 
             TestContext.WriteLine($"En derin yapı kutusu: {deepest:F1} m");
-        }
-
-        [Test]
-        public void ChamberRooms_AreValid_AndUseEveryShape()
-        {
-            var source = new SiteStructureSource();
-            var footprint = new RoomFootprint();
-            var kinds = new Dictionary<RoomShape, int>();
-            var heights = new int[3];
-            foreach (SiteCoord coord in SiteTestKit.Square(Range))
-            {
-                foreach (ChamberChain chain in source.GetSite(SiteTestKit.Seed, coord).Chambers)
-                {
-                    foreach (PrismRoom room in chain.HasSecond ? new[] { chain.Room, chain.SecondRoom } : new[] { chain.Room })
-                    {
-                        Assert.That(room.HeightMeters, Is.InRange(2.5, 40.0));
-                        Assert.That(room.FloorYMeters + room.HeightMeters, Is.LessThanOrEqualTo(3.5 - 0.2));
-                        Assert.That(room.HasFloor && room.HasCeiling);
-                        if (room.Shape == RoomShape.Round) Assert.That(new[] { 12, 18, 20, 24, 30 }, Does.Contain(room.SideCount));
-                        kinds.TryGetValue(room.Shape, out int seen);
-                        kinds[room.Shape] = seen + 1;
-                        heights[room.HeightMeters <= 3.0 ? 0 : room.HeightMeters <= 6.0 ? 1 : 2]++;
-
-                        footprint.Compute(room);
-                        for (int i = 0; i < footprint.Count; i++)
-                        {
-                            Vec3 a = footprint.Inner[i], b = footprint.Inner[footprint.Next(i)], c = footprint.Inner[footprint.Next(footprint.Next(i))];
-                            Assert.That((b.X - a.X) * (c.Z - b.Z) - (b.Z - a.Z) * (c.X - b.X), Is.GreaterThan(0.0), "dışbükey ve CCW");
-                        }
-
-                        for (int e = 0; e < room.SideCount; e++)
-                        {
-                            if (room.GetEdge(e) != EdgeState.Door) continue;
-
-                            footprint.GetOpening(e, 1.8, out Vec3 left, out Vec3 right, out _, out _);
-                            Assert.That(Length(left - footprint.Inner[e]), Is.GreaterThanOrEqualTo(0.5 - 1e-4));
-                            Assert.That(Length(footprint.Inner[footprint.Next(e)] - right), Is.GreaterThanOrEqualTo(0.5 - 1e-4));
-                        }
-                    }
-                }
-            }
-
-            foreach (KeyValuePair<RoomShape, int> pair in kinds) TestContext.WriteLine($"{pair.Key}: {pair.Value}");
-            TestContext.WriteLine($"Yükseklik: alçak {heights[0]}, normal {heights[1]}, yüksek salon {heights[2]}");
-            Assert.That(kinds.Count, Is.EqualTo(3), "üç biçim de görülmeli");
-            Assert.That(heights, Has.All.GreaterThan(0));
         }
 
         private static double Length(Vec3 v) => Math.Sqrt(Vec3.Dot(v, v));

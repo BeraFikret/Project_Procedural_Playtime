@@ -37,6 +37,7 @@ public class CharacterMovement : MonoBehaviour
     private float groundGap;
     private bool canFollow;
     private float followPausedUntil;
+    private bool followRaised;      // son takip adımı yukarı hız verdi mi (bir sonraki adımda takip yoksa silinir)
     private CapsuleCollider capsule;
 
     void Start()
@@ -146,8 +147,18 @@ public class CharacterMovement : MonoBehaviour
     // değmiyorsa normal fizik. Takip açıkken yerçekimi tamamen dengelenir (dururken kaymaz).
     void FollowSlope()
     {
+        bool raised = followRaised;
+        followRaised = false;
+
         // Zıplanan adımda takip yok: yerçekimi dengesi zıplamayı uzatmasın (her zıplama aynı yükseklikte).
-        if (!canFollow || capsule == null || isJumping || Time.time < followPausedUntil) return;
+        // Oyuncunun kendi zıplamasının hızına dokunulmaz.
+        if (isJumping || Time.time < followPausedUntil) return;
+
+        if (!canFollow || capsule == null)
+        {
+            DropFollowRise(raised);
+            return;
+        }
 
         Vector3 velocity = rb.linearVelocity;
         Vector3 step = new Vector3(velocity.x, 0f, velocity.z) * Time.fixedDeltaTime;
@@ -173,11 +184,26 @@ public class CharacterMovement : MonoBehaviour
         }
         else
         {
+            DropFollowRise(raised);
             return;
         }
 
         rb.linearVelocity = velocity;
         rb.AddForce(-Physics.gravity, ForceMode.Acceleration);
+        followRaised = velocity.y > 0f;
+    }
+
+    // Takipten gelen yukarı hız, takip bu adımda uygulanmadıysa silinir: çıkarken aniden durunca kapsül
+    // merdivenden fırlamasın.
+    void DropFollowRise(bool raised)
+    {
+        if (!raised) return;
+
+        Vector3 velocity = rb.linearVelocity;
+        if (velocity.y <= 0f) return;
+
+        velocity.y = 0f;
+        rb.linearVelocity = velocity;
     }
 
     void Jumping ()

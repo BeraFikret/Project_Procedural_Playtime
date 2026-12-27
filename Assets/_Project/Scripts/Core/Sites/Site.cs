@@ -6,8 +6,9 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Core.Sites
 {
     /// <summary>
-    /// Bir site: ortasında bir şaft, ona bağlı oda kolları ve sahibi olduğu (doğu, kuzey) trunk koridorları.
-    /// Kök sitede spawn kompleksi de vardır. Saf fonksiyonun sonucudur, değişmez.
+    /// Bir site: dünyanın iskeleti. Ortasında bir şaft ve sahibi olduğu (doğu, kuzey) trunk koridorları; kök
+    /// sitede spawn kompleksi de vardır. Saf fonksiyonun sonucudur, değişmez. Kapıların arkasındaki her şey
+    /// büyümedir (Growth, WorldLedger), sitede değildir.
     /// </summary>
     public sealed class Site
     {
@@ -23,12 +24,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly double maxLowHeight;
         private readonly int[] tallCells;
         private readonly SiteLink[] links;
-        private readonly ChamberChain[] chambers;
-        private readonly StairwellChain[] stairwells;
         private readonly StructureCell[] trunks;
-        private readonly Labs.LabEntrance[] labEntrances;
-        private readonly Labs.LabBlock[] labBlocks;
-        private readonly Dictionary<ulong, Labs.LabBlock> labByKey;
 
         public SiteCoord Coord { get; }
         public int Tier => Coord.Tier;
@@ -37,7 +33,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
         public StructureCell ShaftCell { get; }
 
         /// <summary>Şaftın iç dolgusu (bantlar istendikçe üretilir).</summary>
-        public Interiors.ShaftInterior Interior => (Interiors.ShaftInterior)ShaftCell.Interior;
+        public Interiors.ShaftInterior Interior => (Interiors.ShaftInterior)ShaftCell?.Interior;
+
+        /// <summary>Şaftı var mı (tesis yerleşiminde yoktur)?</summary>
+        public bool HasShaft => Shaft != null;
 
         public bool HasParent { get; }
 
@@ -47,43 +46,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Komşulara giden trunk'lar (doğu, kuzey, batı, güney sırasıyla, olanlar).</summary>
         public IReadOnlyList<SiteLink> Links => links;
 
-        public IReadOnlyList<ChamberChain> Chambers => chambers;
-
-        /// <summary>Oda yerine merdiven boşluğuna (insan ölçekli şafta) giden kollar.</summary>
-        public IReadOnlyList<StairwellChain> Stairwells => stairwells;
-
         /// <summary>Bu sitenin sahibi olduğu trunk hücreleri.</summary>
         public IReadOnlyList<StructureCell> Trunks => trunks;
 
-        /// <summary>Bütün hücreler, sorgu sırasıyla: sabit kök hücreleri, şaft, trunk'lar, oda kolları.</summary>
+        /// <summary>Bütün hücreler, sorgu sırasıyla: sabit kök hücreleri, şaft, trunk'lar.</summary>
         public IReadOnlyList<StructureCell> Cells => cells;
-
-        /// <summary>Lab blokları (M6b). Katları tembeldir: Cells'te yoktur, istendikçe üretilir.</summary>
-        public IReadOnlyList<Labs.LabBlock> LabBlocks => labBlocks;
-
-        /// <summary>Blokların şaft girişleri (L koridorları; hücreleri Cells'tedir).</summary>
-        public IReadOnlyList<Labs.LabEntrance> LabEntrances => labEntrances;
-
-        /// <summary>Blok yerleştirme sayıları (tanılama).</summary>
-        public Labs.LabPlanStats LabStats { get; }
 
         public Site(
             SiteCoord coord, ShaftShape shape, Shaft shaft, StructureCell shaftCell, bool hasParent,
-            SiteDirection parentDirection, SiteLink[] links, ChamberChain[] chambers, StairwellChain[] stairwells,
-            StructureCell[] trunks, StructureCell[] cells, Labs.LabEntrance[] labEntrances = null,
-            Labs.LabPlanStats labStats = null)
+            SiteDirection parentDirection, SiteLink[] links, StructureCell[] trunks, StructureCell[] cells)
         {
-            this.labEntrances = labEntrances ?? new Labs.LabEntrance[0];
-            labBlocks = new Labs.LabBlock[this.labEntrances.Length];
-            labByKey = new Dictionary<ulong, Labs.LabBlock>(labBlocks.Length);
-            for (int i = 0; i < labBlocks.Length; i++)
-            {
-                labBlocks[i] = this.labEntrances[i].Block;
-                labByKey[labBlocks[i].Key] = labBlocks[i];
-            }
-
-            LabStats = labStats ?? new Labs.LabPlanStats();
-            this.stairwells = stairwells;
             Coord = coord;
             Shape = shape;
             Shaft = shaft;
@@ -91,7 +63,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
             HasParent = hasParent;
             ParentDirection = parentDirection;
             this.links = links;
-            this.chambers = chambers;
             this.trunks = trunks;
             this.cells = cells;
 
@@ -133,8 +104,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 cell = cells[index];
                 return true;
             }
-
-            if (labByKey.TryGetValue(id & ~0xFFFFUL, out Labs.LabBlock block)) return block.TryGetCell(id, out cell);
 
             cell = null;
             return false;
@@ -182,14 +151,8 @@ namespace ProjectProceduralPlaytime.Core.Sites
             }
 
             for (int i = 0; i < scratch.Count; i++) output.Add(cells[scratch[i]]);
-
-            // Lab katları: blok sırası, kat sırası (tembel üretilir).
-            for (int i = 0; i < labBlocks.Length; i++) labBlocks[i].AddTouching(region, output);
         }
 
-        /// <summary>Hücre bu sitenin bir lab bloğundaysa o blok.</summary>
-        public bool TryGetLabBlock(ulong id, out Labs.LabBlock block) => labByKey.TryGetValue(id & ~0xFFFFUL, out block);
-
-        public override string ToString() => $"{Coord} tier {Tier} {Shape.Form} {Shape.Size} {Shape.DescribeSize()} {Shape.DepthMeters:F0} m";
+        public override string ToString() => !HasShaft ? $"{Coord} (şaftsız)" : $"{Coord} tier {Tier} {Shape.Form} {Shape.Size} {Shape.DescribeSize()} {Shape.DepthMeters:F0} m";
     }
 }

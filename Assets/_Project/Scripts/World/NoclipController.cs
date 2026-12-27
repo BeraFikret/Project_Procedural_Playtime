@@ -1,5 +1,7 @@
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
 using UnityEngine;
@@ -13,7 +15,10 @@ namespace ProjectProceduralPlaytime.World
     /// Açıkken çarpışma, yerçekimi ve düşme güvenliği kapalıdır; hareket bileşeni (CharacterMovement) geçici
     /// olarak devre dışıdır, bakış (PlayerLook) açık kalır. B, portal süzgecini açar/kapar (açılışta kapalıdır:
     /// yükleme kutusundaki bütün hücreler görünür). N, sıradaki dolgu tipinin (köprüler → merdiven labirenti →
-    /// merkez kule → boş) en yakın şaftının tepesine ışınlar. Kapanınca hız sıfırlanır, hepsi eski haline döner.
+    /// merkez kule → boş) en yakın şaftının tepesine ışınlar; tesis yerleşiminde en yakın taşıyıcı ayağa (kuruluysa en
+    /// üst kapısının sahanlığına, yalnızca planlıysa yaklaşma galerisinde büyük kapının önüne). Shift+N, kurulu ayak
+    /// yoksa kayıtta kapı açarak (oyuncu gezmiş gibi, 250'şer, en çok 2000) bir ayak kurulana kadar büyütür; bu dünyayı
+    /// değiştirir, yalnızca deneme içindir. Kapanınca hız sıfırlanır, hepsi eski haline döner.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -24,6 +29,10 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>N'nin aradığı en uzak site halkası.</summary>
         public const int LayoutSearchRadius = 12;
+
+        /// <summary>Shift+N'nin bir seferde ve en çok açtığı kapı.</summary>
+        public const int GrowBatch = 250;
+        public const int GrowLimit = 2000;
 
         [Tooltip("Bakış yönü (oyuncunun kamerası).")]
         [SerializeField] private Transform view;
@@ -74,6 +83,9 @@ namespace ProjectProceduralPlaytime.World
             reached = null;
             if (!IsActive || structureStreamer == null || structureStreamer.TargetSite == null) return false;
 
+            // Tesis yerleşiminde şaft yoktur; N en yakın taşıyıcı ayağa götürür.
+            if (!structureStreamer.TargetSite.HasShaft) return JumpToNearestSupport(false, out _);
+
             int seed = structureStreamer.WorldSeed;
             WorldSettings settings = WorldSettings.Default;
             Site current = structureStreamer.TargetSite;
@@ -98,6 +110,103 @@ namespace ProjectProceduralPlaytime.World
                 }
             }
 
+            return false;
+        }
+
+        /// <summary>
+        /// Tesis yerleşiminde en yakın taşıyıcı ayağa ışınlar (yalnızca noclip açıkken). Kuruluysa en üst kapının
+        /// sahanlığına, yalnızca planlıysa yaklaşma galerisinin ucuna (büyük kapı önde, E ile açılır). grow: kurulu ayak
+        /// yoksa kayıtta kapı açarak bir ayak kurulana kadar büyütür (dünyayı değiştirir).
+        /// </summary>
+        public bool JumpToNearestSupport(bool grow, out FacilitySupport reached)
+        {
+            reached = null;
+            if (!IsActive || structureStreamer == null || structureStreamer.Growth == null) return false;
+
+            GrowthEngine growth = structureStreamer.Growth;
+            if (grow) GrowUntilSupport(growth);
+
+            Vector3 here = transform.position;
+            float best = float.MaxValue;
+            Vector3 goal = Vector3.zero;
+            foreach (FacilitySupport support in growth.Ledger.Facility.Supports)
+            {
+                if (!TryStandPoint(growth, support, out Vector3 point)) continue;
+
+                float d = (point - here).sqrMagnitude;
+                if (d >= best) continue;
+
+                best = d;
+                goal = point;
+                reached = support;
+            }
+
+            if (reached == null)
+            {
+                Debug.Log("Henüz taşıyıcı ayak yok: kalabalık bir bölgede sektör bağlantı kapıları açın ya da Shift+N ile büyütün.", this);
+                return false;
+            }
+
+            MoveTo(goal);
+            Debug.Log($"Taşıyıcı ayak: {reached}", this);
+            return true;
+        }
+
+        // Kuruluysa en üst kapının iç yanı (sahanlık), değilse yaklaşma galerisinde büyük kapının 4 m önü; göz yüksekliği.
+        private static bool TryStandPoint(GrowthEngine growth, FacilitySupport support, out Vector3 point)
+        {
+            GrowthSocket door;
+            float inward;
+            if (support.IsBuilt)
+            {
+                door = growth.Ledger.Pieces[support.PieceIndex].Sockets[0];
+                inward = 3f;
+            }
+            else if (growth.Ledger.TryGetExit(support.EntryDoor, out door))
+            {
+                inward = -4f;
+            }
+            else
+            {
+                point = default;
+                return false;
+            }
+
+            point = new Vector3((float)door.X, door.Y / 16f + 1.1f, (float)door.Z) - Outward(door.Facing) * inward;
+            return true;
+        }
+
+        private static Vector3 Outward(Core.Structures.SocketFacing facing)
+        {
+            switch (facing)
+            {
+                case Core.Structures.SocketFacing.East: return Vector3.right;
+                case Core.Structures.SocketFacing.North: return Vector3.forward;
+                case Core.Structures.SocketFacing.West: return Vector3.left;
+                default: return Vector3.back;
+            }
+        }
+
+        // Kurulu ayak yoksa kayıtta kapı açar (karışık sıra; oyuncunun açtıkları gibi kalıcıdır).
+        private void GrowUntilSupport(GrowthEngine growth)
+        {
+            if (AnyBuilt(growth.Ledger.Facility)) return;
+
+            bool defer = growth.Ledger.DeferUnreadyCells;
+            growth.Ledger.DeferUnreadyCells = false;
+            var explorer = new FacilityExplorer(growth);
+            for (int opened = 0; opened < GrowLimit && !AnyBuilt(growth.Ledger.Facility); opened += GrowBatch)
+            {
+                explorer.Open(GrowBatch, false);
+            }
+
+            growth.Ledger.DeferUnreadyCells = defer;
+            Debug.LogWarning($"Shift+N: kayıtta {explorer.Decisions.Count} kapı açıldı (dünya değişti).", this);
+        }
+
+        private static bool AnyBuilt(FacilityState state)
+        {
+            foreach (FacilitySupport support in state.Supports) if (support.IsBuilt) return true;
             return false;
         }
 
@@ -180,7 +289,12 @@ namespace ProjectProceduralPlaytime.World
                 structureStreamer.ShowAllCells = !structureStreamer.ShowAllCells;
             }
 
-            if (Input.GetKeyDown(KeyCode.N)) JumpToNextLayout(out _);
+            if (Input.GetKeyDown(KeyCode.N))
+            {
+                bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+                if (shift) JumpToNearestSupport(true, out _);
+                else JumpToNextLayout(out _);
+            }
 
             float wheel = Input.mouseScrollDelta.y;
             if (wheel != 0f) SetBaseSpeed(baseSpeed * Mathf.Pow(wheelFactor, wheel));

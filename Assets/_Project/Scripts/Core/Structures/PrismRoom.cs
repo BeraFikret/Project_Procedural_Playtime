@@ -323,7 +323,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>
         /// Ek açıklık. Duvarda: kenarın köşelerinden 0.5 m, asıl açıklıktan ve diğerlerinden 0.25 m uzak, tavanın
         /// altında. Zeminde/tavanda: oda dikdörtgen ve 90°'nin katı dönük, delik iç yüzden 0.25 m içeride, diğer
-        /// deliklere değmiyor. Yalnızca zeminli ve tavanlı odada. Sığmazsa hata verir.
+        /// deliklere değmiyor; yalnızca zeminli ve tavanlı odada. Duvar açıklığı zeminsiz ya da tavansız şaft bölümünde de
+        /// olur (bölümün alt ve üst kesitine değmeden). Sığmazsa hata verir.
         /// </summary>
         public PrismRoom WithOpening(in RoomOpening opening, SocketTypeCatalog catalog = null)
         {
@@ -332,9 +333,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 throw new ArgumentException($"Bilinmeyen soket türü: {opening.Type}", nameof(opening));
             }
 
-            string problem = WhyNot(opening, type);
+            RoomOpening typed = opening.WithType(type);
+            string problem = WhyNot(typed, type);
             if (problem != null) throw new ArgumentException($"{opening}: {problem}", nameof(opening));
-            return Appended(opening.WithCut(type.Cut));
+            return Appended(typed);
         }
 
         private PrismRoom Appended(in RoomOpening opening)
@@ -350,12 +352,20 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public string WhyNotOpening(in RoomOpening opening, SocketTypeCatalog catalog = null)
         {
             if (!(catalog ?? SocketTypeCatalog.Default).TryGet(opening.Type, out SocketTypeDefinition type)) return "bilinmeyen soket türü";
-            return WhyNot(opening, type);
+            return WhyNot(opening.WithType(type), type);
         }
 
         private string WhyNot(in RoomOpening opening, SocketTypeDefinition type)
         {
-            if (!HasFloor || !HasCeiling) return "oda zeminsiz ya da tavansız";
+            // Zemin/tavan deliği yalnızca plakalı odada; duvar açıklığı üst üste konan şaft bölümlerinde de olur
+            // (açıklık bölümün alt ve üst kesitine değmemeli).
+            if (opening.IsHorizontal && (!HasFloor || !HasCeiling)) return "oda zeminsiz ya da tavansız";
+            if (!opening.IsHorizontal && !HasFloor && opening.Sill <= 0) return "zeminsiz bölümde açıklık bölümün altına değiyor";
+            if (!opening.IsHorizontal && !HasCeiling && (long)opening.Sill * FineScale + (long)opening.Height * CmScale >= (long)Height * FineScale)
+            {
+                return "tavansız bölümde açıklık bölümün üstüne değiyor";
+            }
+
             if (type.IsHorizontal != opening.IsHorizontal) return "tür yüzeyle uyuşmuyor";
             if (opening.Width <= 0 || opening.Height <= 0) return "ölçüler pozitif olmalı";
             if ((openings?.Length ?? 0) >= CellPortal.MaxExtraOpenings) return "odada çok fazla ek açıklık";
@@ -396,12 +406,28 @@ namespace ProjectProceduralPlaytime.Core.Structures
             SpanOf(opening, out long low, out long high);
             if (low < -half + CornerMargin || high > half - CornerMargin) return "açıklık kenarın köşelerine çok yakın";
 
+            // Kayar kapak açıkken duvarın içinde kalmalı: köşede (dikdörtgende dış yüz duvar kadar uzar) ve öbür
+            // açıklıklara karşı. Tek kapak için iki yana da pay ayrılır (kayma yönüne bağlı kalmasın).
+            SlideOf(opening, out long slideLow, out long slideHigh);
+            long cornerAllowance = Shape == RoomShape.Rectangle ? (long)WallCentimeters * CmScale : 0;
+            if (low - slideLow < -half - cornerAllowance || high + slideHigh > half + cornerAllowance)
+            {
+                return "açık kapak duvarın köşesinden taşıyor";
+            }
+
             EdgeState primary = GetEdge(opening.Edge);
             if (primary == EdgeState.Open) return "kenar tamamen açık";
             if (primary != EdgeState.Solid)
             {
                 long primaryHalf = (long)Math.Round(OpeningWidth(primary) * 100.0) * CmScale / 2;
-                if (high > -primaryHalf - Spacing && low < primaryHalf + Spacing) return "kenarın asıl açıklığına değiyor";
+
+                // Asıl kapının kanatları da iki yana 0.8 m kayar; pencerenin kapağı yok.
+                long primarySlide = primary == EdgeState.Door ? primaryHalf - 10 * CmScale : 0;
+                SlideOf(opening, out long ownLow, out long ownHigh);
+                // İkisi de açıkken kanatlar aradaki duvara yan yana girer: pay toplamdır.
+                bool above = low >= 0;
+                long gap = Math.Max(Spacing, primarySlide + (above ? ownLow : ownHigh));
+                if (high > -primaryHalf - gap && low < primaryHalf + gap) return "kenarın asıl açıklığına değiyor (kanatların kayma payı dahil)";
             }
 
             foreach (RoomOpening other in ExtraOpenings)
@@ -409,10 +435,28 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 if (other.Surface != OpeningSurface.Wall || other.Edge != opening.Edge) continue;
 
                 SpanOf(other, out long otherLow, out long otherHigh);
-                if (high > otherLow - Spacing && low < otherHigh + Spacing) return "aynı duvardaki başka bir açıklığa değiyor";
+                SlideOf(other, out long otherSlideLow, out long otherSlideHigh);
+                bool otherBelow = otherHigh <= low;
+                long gap = otherBelow
+                    ? Math.Max(Spacing, slideLow + otherSlideHigh)
+                    : Math.Max(Spacing, slideHigh + otherSlideLow);
+                if (high > otherLow - gap && low < otherHigh + gap) return "aynı duvardaki başka bir açıklığa değiyor (kapakların kayma payı dahil)";
             }
 
             return null;
+        }
+
+        // Kapağın kenar boyunca düşük ve yüksek taraftaki kayma payı (1/1600 m). Çift kanat iki yana kayar; tek
+        // kapak bir yana kayar ama iki yana da pay ayrılır.
+        private static void SlideOf(in RoomOpening opening, out long slideLow, out long slideHigh)
+        {
+            long width = (long)opening.Width * CmScale;
+            long post = opening.Cover == CoverStyle.SlidingPair ? 10 * CmScale : 6 * CmScale;
+            long slide = opening.Cover == CoverStyle.SlidingPair ? width / 2 - post
+                : opening.Cover == CoverStyle.SlidingSingle ? width - 2 * post
+                : 0;
+            slideLow = slide;
+            slideHigh = slide;
         }
 
         private static void SpanOf(in RoomOpening opening, out long low, out long high)
@@ -426,9 +470,19 @@ namespace ProjectProceduralPlaytime.Core.Structures
         {
             const int Margin = 4 * FineScale; // 0.25 m
             if (Shape != RoomShape.Rectangle || YawDegrees % 90 != 0) return "delik yalnızca eksenlere hizalı dikdörtgen odada olur";
-            if (fineX != 0 || fineZ != 0 || fineHalfWidth != 0) return "delik ince konumlu odada olmaz (merkez tam 1/16 m olmalı)";
+            // İnce konum (merkez ve uzunluk 1/65536 m) denetimi değiştirmez: delik merkeze göre tamsayıdır,
+            // ince yarı genişlik yalnızca büyütür (>= 0), yani tamsayı yarı genişlikle denetlemek güvenli taraftadır.
             long u = (long)opening.U * FineScale, v = (long)opening.V * FineScale;
             long w = (long)opening.Width * CmScale, d = (long)opening.Height * CmScale;
+
+            // Kapak U boyunca (dünya X) plakanın içine kayar; açıkken odanın iç yüzünü geçmemeli.
+            SlideOf(opening, out long slide, out _);
+            if (Math.Abs(u) * 2 + w + 2 * Math.Max(Margin, slide) > (long)HalfWidth * FineScale * 2 ||
+                Math.Abs(v) * 2 + d > ((long)HalfDepth * FineScale - Margin) * 2)
+            {
+                return "açık kapak odanın iç yüzünü geçiyor";
+            }
+
             if (Math.Abs(u) * 2 + w > ((long)HalfWidth * FineScale - Margin) * 2 ||
                 Math.Abs(v) * 2 + d > ((long)HalfDepth * FineScale - Margin) * 2)
             {
@@ -440,7 +494,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 if (other.Surface != opening.Surface) continue;
 
                 long ou = (long)other.U * FineScale, ov = (long)other.V * FineScale;
-                bool apartU = Math.Abs(ou - u) * 2 >= (long)other.Width * CmScale + w + 2 * Margin;
+                SlideOf(other, out long otherSlide, out _);
+                bool apartU = Math.Abs(ou - u) * 2 >= (long)other.Width * CmScale + w + 2 * Math.Max(Margin, slide + otherSlide);
                 bool apartV = Math.Abs(ov - v) * 2 >= (long)other.Height * CmScale + d + 2 * Margin;
                 if (!apartU && !apartV) return "aynı yüzdeki başka bir deliğe değiyor";
             }

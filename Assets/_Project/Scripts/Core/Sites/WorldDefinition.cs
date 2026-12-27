@@ -14,16 +14,32 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly ISiteLayer[] layers;
         private readonly ReadOnlyCollection<ISiteLayer> view;
 
-        /// <summary>Bugünkü dünya: şaft, trunk'lar, spawn kompleksi, oda kolları, lab blokları.</summary>
+        /// <summary>
+        /// Dünyanın iskeleti (M8): şaft, trunk'lar (yan kapılarıyla), spawn kompleksi ve şaftın sahanlık kapıları.
+        /// Gerisi kapılar açıldıkça büyür.
+        /// </summary>
         public static WorldDefinition Default { get; } = new WorldDefinition(new ISiteLayer[]
         {
-            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(), new ChamberLayer(), new LabLayer(),
+            new ShaftLayer(), new TrunkLayer(), new SpawnLayer(), new LandingLayer(),
         });
+
+        /// <summary>Eski iskelet (şaft ve trunk ağacı); Default ile aynı nesne. Eski testler bunu kullanır.</summary>
+        public static WorldDefinition ShaftSites => Default;
+
+        /// <summary>
+        /// Tesis yerleşimi (DESIGN.md bölüm 18; sahnenin varsayılanı): iskelet yalnızca başlangıç sektörünün giriş holüdür.
+        /// İlk ana koridor oyun başında kayda yazılır (hazırdır); gerisi kapılar açıldıkça büyür. Şaft yoktur.
+        /// </summary>
+        public static WorldDefinition Facility { get; } = new WorldDefinition(new ISiteLayer[] { new FacilityEntranceLayer() }, true);
+
+        /// <summary>Tesis yerleşimi mi (büyüme FacilityPlanner ile, şaft yok)?</summary>
+        public bool IsFacility { get; }
 
         public IReadOnlyList<ISiteLayer> Layers => view;
 
-        public WorldDefinition(IEnumerable<ISiteLayer> layers)
+        public WorldDefinition(IEnumerable<ISiteLayer> layers, bool facility = false)
         {
+            IsFacility = facility;
             if (layers == null) throw new ArgumentNullException(nameof(layers));
 
             var list = new List<ISiteLayer>(layers);
@@ -50,11 +66,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
         {
             var list = new List<ISiteLayer>(layers);
             list.AddRange(extra);
-            return new WorldDefinition(list);
+            return new WorldDefinition(list, IsFacility);
         }
 
         /// <summary>Verilen kimlikteki katman çıkarılmış tanım.</summary>
         public WorldDefinition Without(string id) =>
-            new WorldDefinition(Array.FindAll(layers, layer => layer.Id != id));
+            new WorldDefinition(Array.FindAll(layers, layer => layer.Id != id), IsFacility);
     }
 }

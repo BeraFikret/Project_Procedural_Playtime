@@ -19,8 +19,11 @@ namespace ProjectProceduralPlaytime.Core.Sites
         /// <summary>Platform duvar üstünün ya da kapağın en az 3.5 m altındadır.</summary>
         public const int TopClearance = 56;
 
-        /// <summary>Şaft borusunun sabit bölüm yüksekliği: 84 m (1/16 m). Bir bölümde bir kenarda tek kapı olur.</summary>
-        public const int SectionHeight = 1344;
+        /// <summary>
+        /// Şaft borusunun sabit bölüm yüksekliği: 28 m (1/16 m). Bir bölümde bir kenarda tek kapı olur; M8'de orta
+        /// şaftta ~14 m'de bir sahanlık kapısı olduğu için 84 m'den indi.
+        /// </summary>
+        public const int SectionHeight = 448;
 
         public ulong Id { get; }
         public ShaftForm Form { get; }

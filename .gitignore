@@ -48,3 +48,6 @@ mono_crash.*
 Thumbs.db
 
 # NOT: .meta dosyaları ASLA ignore edilmez.
+
+# Tesis yerleşim haritaları (Editor menüsü "Yerleşim Haritası Çıkar")
+Haritalar/

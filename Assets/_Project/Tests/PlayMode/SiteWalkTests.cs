@@ -147,57 +147,6 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         [UnityTest]
         [Timeout(600000)]
-        public IEnumerator OdayaGir_HerKapidanCikVeGeriGir()
-        {
-            CreateStreamer(true);
-            Time.timeScale = 4f;
-            StructureCell room = TwoDoorRoom();
-            PrismRoom shape = room.Rooms[0];
-            int doors = 0;
-            for (int edge = 0; edge < shape.SideCount; edge++)
-            {
-                if (shape.GetEdge(edge) != EdgeState.Door) continue;
-
-                MiddleOf(shape, edge, out Vector3 middle, out Vector3 outward);
-                streamer.TeleportTarget(middle - outward * 2f + Vector3.up * Eye);
-                yield return new WaitForFixedUpdate();
-                Assert.AreEqual(room.Id, streamer.TargetCell.Id);
-                CellPortal portal = PortalAt(room, edge);
-                yield return SetDoor(DoorAt(room, edge), true);
-
-                var walk = new WalkStats();
-                yield return WalkTo(middle + outward * 2.5f, 5f, walk);
-                // timeScale 4'te yürüyüş tek karenin fizik adımlarında bitebilir: hedef hücre bir sonraki Update'te güncellenir.
-                yield return null;
-                Assert.AreEqual(portal.LinkedCellId, streamer.TargetCell.Id, $"kenar {edge}: kapının arkasındaki koridor");
-                yield return WalkTo(middle - outward * 2f, 5f, walk);
-                yield return null;
-                Assert.AreEqual(room.Id, streamer.TargetCell.Id, $"kenar {edge}: odaya geri girildi");
-                Assert.AreEqual(0, walk.Airborne, "eşikte basamak yok");
-                doors++;
-            }
-
-            TestContext.WriteLine($"{room}: {doors} kapıdan çıkıp girildi");
-            Assert.AreEqual(2, doors);
-        }
-
-        // Kökün ya da komşularının iki odalı kolundaki ilk oda (iki kapılı).
-        private StructureCell TwoDoorRoom()
-        {
-            foreach (SiteCoord coord in new[] { SiteCoord.Root, new SiteCoord(1, 0), new SiteCoord(0, 1), new SiteCoord(-1, 0), new SiteCoord(0, -1) })
-            {
-                Site site = streamer.Source.GetSite(Seed, coord);
-                foreach (ChamberChain chain in site.Chambers)
-                {
-                    if (chain.HasSecond && site.TryGetCell(chain.Room.Id, out StructureCell room)) return room;
-                }
-            }
-
-            throw new AssertionException("Köke yakın iki kapılı oda yok.");
-        }
-
-        [UnityTest]
-        [Timeout(600000)]
         public IEnumerator UzunTrunkBoyunca_ParcaVeObjeSayisiSinirli_HavuzSabitlenir()
         {
             CreateStreamer(false, 0f);
@@ -256,7 +205,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Dictionary<CellPart, Vector3[]> before = Snapshot(cells);
             Assert.Greater(before.Count, 5);
 
-            streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(FarRoom().Rooms[0]));
+            streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(FarCell().Rooms[0]));
             yield return null;
             yield return WaitUntilIdle();
             Assert.AreEqual(0, Snapshot(cells).Count);

@@ -13,66 +13,84 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     {
         private static readonly WorldSettings Settings = WorldSettings.Default;
 
-        private static IEnumerable<(Site Site, StairwellChain Chain)> Chains(int radius)
+        // M8'e kadar merdiven boşlukları oda kollarından gelirdi; artık büyüme parçasıdır. Sınıfın kendisi burada
+        // doğrudan kurulur: uzunluk 8-24 m, genişlik 5-16 m, 2-8 kol, dönüklük 45°'nin katı, 1-3 alt kapı.
+        private static IEnumerable<(string Site, Stairwell Well)> Wells(int count)
         {
-            foreach (SiteCoord coord in SiteTestKit.Square(radius))
+            int made = 0;
+            for (int i = 0; made < count; i++)
             {
-                Site site = SiteGenerator.Generate(SiteTestKit.Seed, Settings, coord);
-                foreach (StairwellChain chain in site.Stairwells) yield return (site, chain);
+                ulong h = Core.Hashing.WorldHash.Mix64((ulong)i * 0x9E3779B97F4A7C15UL + 12345UL);
+                int length = 128 + 32 * (int)(h % 9);                  // 8-24 m, 2 m adım
+                int width = 80 + 16 * (int)((h >> 8) % 12);            // 5-16 m, 1 m adım
+                if (width > length || !Stairwell.AreValid(length, width)) continue;
+
+                int flights = 2 + (int)((h >> 16) % 7);
+                var doors = new List<int> { 0 };
+                for (int landing = 2; landing <= flights && doors.Count < 4; landing += 1 + (int)((h >> (24 + landing)) % 2))
+                {
+                    doors.Add(landing);
+                }
+
+                int yaw = 45 * (int)((h >> 40) % 8);
+                Stairwell well;
+                try
+                {
+                    well = new Stairwell(h | (1UL << 63), (int)(h >> 44) % 200 - 100.0, (int)(h >> 52) % 200 - 100.0, yaw,
+                        length, width, -16 * (int)((h >> 32) % 64), flights, ((h >> 60) & 1) == 1, doors);
+                }
+                catch (System.ArgumentException)
+                {
+                    // Dikeyde birbirine çok yakın kapılar geçersiz birleşimdir (sınıf reddeder); üretici atlar.
+                    continue;
+                }
+
+                made++;
+                yield return ($"boşluk {made} ({length / 16.0}x{width / 16.0} m, {flights} kol, yaw {yaw})", well);
             }
         }
 
         [Test]
-        public void Stairwells_HaveTheAgreedSizes_AndEveryDoorIsLinked()
+        public void Stairwells_HaveTheAgreedSizes_AndAPortalForEveryDoor()
         {
-            int wells = 0, branches = 0;
+            int wells = 0, doors = 0;
             double depth = 0.0;
-            foreach ((Site site, StairwellChain chain) in Chains(3))
+            foreach ((string site, Stairwell well) in Wells(60))
             {
-                Stairwell well = chain.Stairwell;
                 wells++;
-                branches += chain.BranchRooms.Count;
+                doors += well.DoorLandings.Count;
                 double meters = (well.TopY - well.FloorY) / 16.0;
                 depth += meters;
-                Assert.That(well.Width / 16.0, Is.InRange(8.0, 16.0), $"{site}");
-                Assert.That(well.Length / 16.0, Is.InRange(well.Width / 16.0, 24.0), $"{site}");
-                Assert.That(meters, Is.InRange(20.0, 120.0 + well.Rise / 16.0), $"{site}: 20-120 m derin");
-                Assert.That(chain.BranchRooms.Count, Is.InRange(0, 3));
-                Assert.That(well.DoorLandings.Count, Is.EqualTo(chain.BranchRooms.Count + 1));
-                Assert.That(chain.Corridor.FloorY, Is.EqualTo(well.TopY), "giriş koridoru en üst sahanlık hizasında");
+                Assert.That(well.Width / 16.0, Is.InRange(5.0, 16.0), site);
+                Assert.That(well.Length / 16.0, Is.InRange(well.Width / 16.0, 24.0), site);
+                Assert.That(well.FloorY, Is.EqualTo(well.TopY - well.Flights * well.Rise), site);
 
-                // Kol koridoru ve odası kapının sahanlığı hizasında; her kapının bir bağlantısı var.
-                Assert.That(site.TryGetCell(well.Id, out StructureCell cell), $"{site}: boşluğun hücresi yok");
+                // Her kapının bir portalı var, numarası PortalSlots'ta; fazladan kapı yok.
+                StructureCell cell = well.ToCell(null);
                 var slots = new HashSet<int>();
                 foreach (CellPortal portal in cell.Portals)
                 {
-                    Assert.That(portal.HasLink, $"{site}: boşluğun {portal.Slot} kapısı bağlantısız");
+                    Assert.That(portal.Kind, Is.EqualTo(EdgeState.Door), site);
                     slots.Add(portal.Slot);
                 }
 
                 for (int i = 0; i < well.DoorLandings.Count; i++)
                 {
-                    Assert.That(slots.Contains(well.PortalSlots[i]), $"{site}: kapı {i} bağlantısız");
-                    if (i == 0) continue;
-                    int y = well.LandingY(well.DoorLandings[i]);
-                    Assert.That((chain.BranchCorridors[i - 1].FloorY, chain.BranchRooms[i - 1].FloorY), Is.EqualTo((y, y)));
+                    Assert.That(slots.Contains(well.PortalSlots[i]), $"{site}: kapı {i} portalsız");
                 }
 
                 Assert.That(cell.Portals.Count, Is.EqualTo(well.DoorLandings.Count), $"{site}: fazladan kapı yok");
             }
 
-            TestContext.WriteLine($"{wells} merdiven boşluğu, {branches} kol, ortalama derinlik {depth / Math.Max(1, wells):F0} m");
-            Assert.That(wells, Is.GreaterThan(20));
-            Assert.That(branches, Is.GreaterThan(wells / 2));
+            TestContext.WriteLine($"{wells} merdiven boşluğu, {doors} kapı, ortalama derinlik {depth / Math.Max(1, wells):F0} m");
         }
 
         [Test]
         public void Zigzag_IsWalkable_WithinSlope_AndHasHeadroom()
         {
             int checkedWells = 0;
-            foreach ((Site site, StairwellChain chain) in Chains(2))
+            foreach ((string site, Stairwell well) in Wells(40))
             {
-                Stairwell well = chain.Stairwell;
                 checkedWells++;
                 int walkable = 0, flights = 0;
                 foreach (InteriorPiece p in well.Pieces)
@@ -141,9 +159,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void LocalFrame_MatchesTheBuiltTube()
         {
-            foreach ((Site site, StairwellChain chain) in Chains(1))
+            foreach ((string site, Stairwell well) in Wells(20))
             {
-                Stairwell well = chain.Stairwell;
                 var footprint = new RoomFootprint();
                 footprint.Compute(well.Rooms[0]);
                 Vec3 along = footprint.Inner[1] - footprint.Inner[0];
@@ -154,7 +171,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 Assert.That(across.X, Is.EqualTo(-well.AxisZ * well.Width / 16.0).Within(1e-4), "+b, +a'nın saat yönü tersine dönmüşü");
                 Assert.That(across.Z, Is.EqualTo(well.AxisX * well.Width / 16.0).Within(1e-4));
 
-                // Giriş kapısı batı kenarında, koridorun doğu ucu oraya değer.
+                // Giriş kapısı batı kenarında.
                 Assert.That(well.Rooms[0].GetEdge(Stairwell.West), Is.EqualTo(EdgeState.Door));
                 foreach (PrismRoom room in well.Rooms)
                 {
@@ -167,10 +184,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void Ascii_ZigzagSection()
         {
-            foreach ((Site site, StairwellChain chain) in Chains(2))
+            foreach ((string site, Stairwell well) in Wells(40))
             {
-                Stairwell well = chain.Stairwell;
-                if (well.Flights < 6 || chain.BranchRooms.Count == 0) continue;
+                if (well.Flights < 6 || well.DoorLandings.Count < 2) continue;
 
                 int bottom = Math.Max(well.FloorY, well.TopY - 6 * well.Rise - 16);
                 TestContext.WriteLine($"{site}: merdiven boşluğu {well.Length / 16.0}x{well.Width / 16.0} m, kat {well.Rise / 16.0} m, " +

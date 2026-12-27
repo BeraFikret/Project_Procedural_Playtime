@@ -54,7 +54,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             PrismRoom box = PrismRoom.CreateRectangle(7, 32, -48, 80, 64, 0, 160, 48);
             yield return new TestCaseData(box.WithEdge(0, EdgeState.Door)
-                .WithOpening(RoomOpening.InWall("door", 0, -48, 0, 150, 225))
+                .WithOpening(RoomOpening.InWall("door", 0, -52, 0, 150, 225))
                 .WithOpening(RoomOpening.InWall("vent", 0, 52, 8, 100, 100))).SetName("Açıklık: kapı + iki ek, aynı duvar");
             yield return new TestCaseData(box.WithEdge(1, EdgeState.Window)
                 .WithOpening(RoomOpening.InWall("window", 1, 40, 16, 100, 100))
@@ -63,12 +63,21 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 .WithOpening(RoomOpening.InFloor("hatch", -32, 16, 100, 150))
                 .WithOpening(RoomOpening.InFloor("hatch", 40, -24, 100, 100))
                 .WithOpening(RoomOpening.InCeiling("hatch", 0, 0, 200, 100))).SetName("Açıklık: iki zemin kapağı + tavan kapağı");
-            yield return new TestCaseData(PrismRoom.CreateRectangle(9, 0, 0, 64, 40, 90, 0, 48).WithEdge(2, EdgeState.Door)
+            yield return new TestCaseData(PrismRoom.CreateRectangle(9, 0, 0, 80, 40, 90, 0, 48).WithEdge(2, EdgeState.Door)
                 .WithOpening(RoomOpening.InFloor("hatch", 20, -8, 150, 100))
-                .WithOpening(RoomOpening.InWall("vent", 2, 40, 4, 100, 100))).SetName("Açıklık: yaw 90, kapak ve vent");
+                .WithOpening(RoomOpening.InWall("vent", 2, 52, 4, 100, 100))).SetName("Açıklık: yaw 90, kapak ve vent");
             yield return new TestCaseData(PrismRoom.CreateRectangle(11, 0, 0, 64, 40, 270, 0, 48)
                 .WithOpening(RoomOpening.InCeiling("hatch", -24, 12, 100, 100))).SetName("Açıklık: yaw 270, tavan kapağı");
             yield return new TestCaseData(SocketTestCells.RoomA).SetName("Açıklık: soket test odası A");
+
+            // İnce konumlu (hizalama için 1/65536 m) ama eksene hizalı dikdörtgen: hazır modül odaları böyle kurulur.
+            yield return new TestCaseData(box
+                .WithOpening(RoomOpening.InFloor("hatch", -32, 16, 100, 150))
+                .WithOpening(RoomOpening.InCeiling("hatch", 0, 0, 200, 100))
+                .MovedToExact(2.0123, -3.0071).WithExactHalfWidth(5.0371)).SetName("Açıklık: ince konumlu oda, zemin + tavan kapağı");
+            yield return new TestCaseData(PrismRoom.CreateRectangle(13, 0, 0, 80, 40, 90, 0, 48)
+                .WithOpening(RoomOpening.InFloor("hatch", 20, -8, 150, 100))
+                .MovedToExact(-7.00003, 11.4567)).SetName("Açıklık: ince konumlu oda, yaw 90, zemin kapağı");
         }
 
         [TestCaseSource(nameof(OpeningRooms))]
@@ -114,9 +123,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(box.WhyNotOpening(RoomOpening.InFloor("hatch", 56, 0, 100, 100)), Is.Not.Null, "duvara taşıyor");
             Assert.That(box.WhyNotOpening(RoomOpening.InWall("teleporter", 1, 0, 0, 100, 100)), Is.Not.Null, "bilinmeyen tür");
 
-            PrismRoom once = box.WithOpening(RoomOpening.InWall("door", 1, -20, 0, 180, 240));
+            // Kapılar arasında iki kanadın kayma payı kadar duvar kalmalı (0.8 + 0.65 m).
+            PrismRoom once = box.WithOpening(RoomOpening.InWall("door", 1, -24, 0, 180, 240));
             Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 10, 0, 180, 240)), Is.Not.Null, "öbür ek kapıya değiyor");
-            Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 20, 0, 150, 240)), Is.Null);
+            Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 20, 0, 150, 240)), Is.Not.Null, "kanatlara yer yok");
+            Assert.That(once.WhyNotOpening(RoomOpening.InWall("door", 1, 28, 0, 150, 240)), Is.Null);
 
             PrismRoom holed = box.WithOpening(RoomOpening.InFloor("hatch", 0, 0, 100, 100));
             Assert.That(holed.WhyNotOpening(RoomOpening.InFloor("hatch", 16, 0, 100, 100)), Is.Not.Null, "deliğe değiyor");
@@ -132,7 +143,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             PrismRoom side = box.WithOpening(RoomOpening.InWall("door", 1, 0, 0, 180, 240));
             Assert.That(() => side.WithEdge(1, EdgeState.Door), Throws.InvalidOperationException, "asıl kapı ek kapının üstüne geldi");
             Assert.That(() => side.WithEdge(1, EdgeState.Open), Throws.InvalidOperationException, "kenar açıldı");
-            Assert.That(() => box.WithOpening(RoomOpening.InFloor("hatch", 0, 0, 100, 100)).MovedToExact(0.01, 0), Throws.InvalidOperationException, "ince konumlu oda");
+            // İnce konumlu eksen hizalı odada delik olur; deliğin merkezi odanın tam merkezini izler.
+            PrismRoom fine = box.WithOpening(RoomOpening.InFloor("hatch", 16, 0, 100, 100)).MovedToExact(0.01, 0);
+            var fineCell = new StructureCell(14, CellKind.Room, fine);
+            int hatch = fineCell.IndexOfSlot(CellPortal.ExtraSlotOf(0, 0));
+            DoorPlacement.Get(fineCell, fineCell.Portals[hatch], out Vec3 hatchOrigin, out _, out _, out double hatchWidth, out _);
+            Assert.That(hatchOrigin.X, Is.EqualTo(0.01 + 1.0).Within(1e-4), "kapak deliğin ortasında");
+            Assert.That(hatchWidth, Is.EqualTo(1.0).Within(1e-9));
+            Assert.That(fineCell.Portals[hatch].Socket.X, Is.EqualTo(16), "soket en yakın 1/16 m'de");
 
             // Özel katalogdaki tür kesimiyle birlikte saklanır; hücre kurulurken varsayılan kataloğa bakılmaz.
             var catalog = new SocketTypeCatalog();
@@ -146,7 +164,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
-        public void ExtraOpenings_BecomePortals_WithAlignedSockets_AndDanglingDoorsLock()
+        public void ExtraOpenings_BecomePortals_WithAlignedSockets_AndDanglingDoorsAreUnresolved()
         {
             StructureCell a = SocketTestCells.CellA, b = SocketTestCells.CellB;
             Assert.That(a.Portals.Count, Is.EqualTo(4));
@@ -158,15 +176,17 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(linked.Socket.IsOnGrid && other.Socket.IsOnGrid);
             Assert.That(linked.Socket.Matches(other.Socket), $"{linked.Socket} / {other.Socket}");
             Assert.That(linked.Socket.X, Is.EqualTo(68));
-            Assert.That(linked.Socket.Z, Is.EqualTo(-16));
+            Assert.That(linked.Socket.Z, Is.EqualTo(-28));
             Assert.That(linked.IsLockedDoor(), Is.False);
 
-            // Boşa açılan kapı, vent ve kapak kilitlidir; nedeni yazılıdır.
+            // M8: boşa açılan kapı, vent ve kapak kilitli DEĞİL, çözülmemiştir (bağlantısız, kapalı); kilit ancak
+            // açma denemesinde doğar.
             for (int i = 1; i < 4; i++)
             {
                 CellPortal portal = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, i))];
-                Assert.That(portal.IsLockedDoor(), $"{portal.Socket}");
-                Assert.That(portal.Socket.LockReason, Is.Not.Empty);
+                Assert.That(portal.IsLockedDoor(), Is.False, $"{portal.Socket}");
+                Assert.That(portal.HasLink, Is.False);
+                Assert.That(portal.Socket.LockReason, Is.Null.Or.Empty);
             }
 
             Socket hatch = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 3))].Socket;
@@ -176,7 +196,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Socket vent = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 2))].Socket;
             Assert.That(vent.Facing, Is.EqualTo(SocketFacing.North));
             Assert.That(vent.Y, Is.EqualTo(SocketTestCells.FloorY + 8));
-            Assert.That(vent.Z, Is.EqualTo(52));
+            Assert.That(vent.Z, Is.EqualTo(60));
 
             // Kapağın yeri (DoorView bunu kullanır) iki tarafta aynı nokta, zıt yön.
             DoorPlacement.Get(a, linked, out Vec3 originA, out Vec3 forwardA, out _, out double widthA, out _);
@@ -190,8 +210,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void LockedDoors_NeverOpen_AndHideWhatIsBehind()
         {
-            StructureCell a = SocketTestCells.CellA;
-            CellPortal locked = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 1))];
+            // Sabit kilitli açıklık (Locked("test")): hiç açılmaz.
+            StructureCell a = new StructureCell(SocketTestCells.IdA, CellKind.Room, new[]
+            {
+                PrismRoom.CreateRectangle(SocketTestCells.IdA, 0, 0, 64, 56, 0, SocketTestCells.FloorY, 48, wallCentimeters: 25)
+                    .WithOpening(RoomOpening.InWall("door", 1, -16, 0, 180, 240).Locked("test"))
+            });
+            CellPortal locked = a.Portals[a.IndexOfSlot(CellPortal.ExtraSlotOf(0, 0))];
+            Assert.That(locked.IsLockedDoor());
             var store = new DoorStateStore();
             store.Set(locked, DoorState.Open);
             Assert.That(store.Get(locked), Is.EqualTo(DoorState.Closed));
@@ -200,7 +226,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
             // Kilit iki ucu birden bağlamalı: kilitli açıklık bağlanamaz (öbür taraf görüşü geçirirdi).
             var lockedLink = new PortalLink(SocketTestCells.IdA, CellPortal.ExtraSlotOf(0, 0), SocketTestCells.IdB, CellPortal.ExtraSlotOf(0, 0), DoorState.Open);
-            PrismRoom roomA = PrismRoom.CreateRectangle(SocketTestCells.IdA, 0, 0, 64, 48, 0, SocketTestCells.FloorY, 48, wallCentimeters: 25)
+            PrismRoom roomA = PrismRoom.CreateRectangle(SocketTestCells.IdA, 0, 0, 64, 56, 0, SocketTestCells.FloorY, 48, wallCentimeters: 25)
                 .WithOpening(RoomOpening.InWall("door", 1, -16, 0, 180, 240).Locked("test"));
             Assert.That(() => new StructureCell(SocketTestCells.IdA, CellKind.Room, new[] { roomA }, links: new[] { lockedLink }),
                 Throws.ArgumentException);
@@ -213,7 +239,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var prepared = new List<StructureCell>();
             visibility.Compute(cellA, new Vec3(0, 201, 0), store, rendered, prepared);
             Assert.That(rendered, Is.EqualTo(new[] { cellA }));
-            Assert.That(prepared.Count, Is.EqualTo(1), "yalnızca bağlı kapalı kapının arkası");
+            Assert.That(prepared.Count, Is.EqualTo(1), "yalnızca bağlı kapalı kapının arkası (çözülmemişin arkası yok)");
 
             // Kilitsiz hali (bağlantı varsayılanı açık): B görünür.
             StructureCell freeA = SocketTestCells.CellA;

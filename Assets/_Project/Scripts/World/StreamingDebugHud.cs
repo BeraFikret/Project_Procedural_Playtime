@@ -1,6 +1,7 @@
 using System.Text;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -17,7 +18,7 @@ namespace ProjectProceduralPlaytime.World
         private const float TextUpdateInterval = 0.25f;
         private const float FpsSmoothing = 0.05f;
 
-        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 325f);
+        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 400f);
 
         [Tooltip("Eski hat (LegacyGrid). Yapı hattında boş bırakılır.")]
         [SerializeField] private ChunkStreamer streamer;
@@ -117,7 +118,6 @@ namespace ProjectProceduralPlaytime.World
             AppendSite(s.TargetSite);
             builder.Append("\nHücre: ");
             AppendCell(s.TargetCell);
-            AppendLab(s.TargetSite, s.TargetCell);
             builder.Append("\nRendered: ").Append(s.RenderedCellCount).Append(" hücre");
             builder.Append("   Prepared: ").Append(s.PreparedCellCount).Append(" hücre");
             builder.Append("\nYüklü parça: ").Append(s.FilledPartCount).Append(" dolu / ");
@@ -145,6 +145,84 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Bake (arka plan): ").Append(bakeMs.ToString("F2")).Append(" ms/parça, ");
             builder.Append(s.BakedPartCount).Append(" parça");
             builder.Append("\nBakılan kapı: ").Append(DoorName(doorInteractor != null ? doorInteractor.LookedDoor : null));
+            if (s.Growth == null) return;
+
+            // M8: kapı açılınca üretim.
+            builder.Append("\nBüyüme: son karar ").Append(s.Growth.LastDecision);
+            builder.Append(" (").Append(s.Growth.LastDecisionMilliseconds.ToString("F2")).Append(" ms)");
+            builder.Append("   Parça: ").Append(s.Growth.Ledger.Pieces.Count);
+            builder.Append("   Kayıt: ").Append(s.Growth.Ledger.Count);
+            builder.Append("\nKapı: E'den kıpırdamaya son ").Append(s.LastDoorOpenDelayMs.ToString("F0"));
+            builder.Append(" ms, en uzun ").Append(s.LongestDoorOpenDelayMs.ToString("F0")).Append(" ms");
+            builder.Append("   Bekleyen kapı: ").Append(s.PendingDoorCount);
+            AppendLore(s);
+        }
+
+        // Bağlam: oyuncunun alanı, sektörü ve katı; son kapının rolü, ne geldiği ve şartı tutan kurallar (neden geldi).
+        private void AppendLore(ChunkStreamer3D s)
+        {
+            FacilityPlanner facility = s.Growth.Facility;
+            if (facility != null)
+            {
+                Vector3 p = s.TargetPosition;
+                FacilityState state = s.Growth.Ledger.Facility;
+                int u = StructureUnits.PerMeter;
+                FacilitySector here = state.SectorAt(Mathf.RoundToInt(p.x * u), Mathf.RoundToInt(p.y * u), Mathf.RoundToInt(p.z * u));
+                builder.Append("\nAlan: ");
+                if (here == null) builder.Append("sektör dışı (bağlantı)");
+                else builder.Append(here.Area.Name).Append(" (erişim ").Append(here.Area.Access).Append(")   Sektör: ").Append(here.ToString());
+                builder.Append("\nSon kapı: rol ").Append(RoleName(facility.LastRole));
+                if (facility.LastSector != null) builder.Append(", ").Append(facility.LastSector.Area.Name);
+                if (facility.LastNote.Length > 0) builder.Append(" → ").Append(facility.LastNote);
+                if (facility.LastRole == DoorRole.SectorLink)
+                {
+                    // Bağlantı kapısında okunan çevre: alan başına oda, doluluk, açık bağlantı kapısı.
+                    FacilityContext c = facility.LastContext;
+                    builder.Append("\n  çevre: doluluk %").Append(c.DensityPerMille / 10).Append(", açık bağlantı ").Append(c.OpenLinks);
+                    for (int i = 0; i < state.Catalog.Areas.Count; i++)
+                    {
+                        if (c.Rooms(i) > 0) builder.Append(", ").Append(state.Catalog.Areas[i].Name).Append(' ').Append(c.Rooms(i));
+                    }
+                }
+            }
+            else
+            {
+                builder.Append("\nSon kapı:");
+            }
+
+            builder.Append(" (").Append(s.Growth.LastStage).Append(')');
+            var rules = s.Growth.LastAppliedRules;
+            if (rules.Count == 0) builder.Append("\n  kural yok");
+            for (int i = 0; i < rules.Count && i < 4; i++)
+            {
+                builder.Append("\n  ").Append(rules[i].Id).Append(": ").Append(rules[i].Reason);
+                if (rules[i].Mark != null) builder.Append(" [").Append(rules[i].Mark).Append(']');
+            }
+
+            var relaxed = s.Growth.LastRelaxedRules;
+            for (int i = 0; i < relaxed.Count; i++) builder.Append("\n  gevşetildi: ").Append(relaxed[i].Id);
+        }
+
+        private static string RoleName(DoorRole role)
+        {
+            switch (role)
+            {
+                case DoorRole.SectorEntrance: return "sektör girişi";
+                case DoorRole.FloorStart: return "kat başı";
+                case DoorRole.SideCorridor: return "yan koridor";
+                case DoorRole.Room: return "oda";
+                case DoorRole.RoomWithSupport: return "destekli oda";
+                case DoorRole.Support: return "ikinci kapı";
+                case DoorRole.CorridorEnd: return "koridor ucu";
+                case DoorRole.Hub: return "merkez";
+                case DoorRole.Landing: return "iniş";
+                case DoorRole.Stair: return "merdiven";
+                case DoorRole.LowerHall: return "alt kat holü";
+                case DoorRole.SectorLink: return "sektör bağlantısı";
+                case DoorRole.LinkStair: return "dikey bağlantı";
+                case DoorRole.Passage: return "geçit";
+                default: return "yok";
+            }
         }
 
         private void AppendNoclip()
@@ -177,6 +255,8 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(site.Coord.X).Append(", ").Append(site.Coord.Z);
             builder.Append("   Tier: ").Append(site.Tier);
             builder.Append("   Ebeveyn: ").Append(site.HasParent ? SiteDirectionName(site.ParentDirection) : "yok (kök)");
+            if (!site.HasShaft) return;
+
             ShaftShape shape = site.Shape;
             builder.Append("\nŞaft: ").Append(shape.Size == ShaftSize.Giant ? "dev " : "orta ");
             if (shape.Form == ShaftForm.Polygon)
@@ -193,7 +273,6 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(", derinlik ").Append(Mathf.RoundToInt((float)shape.DepthMeters)).Append(" m");
             builder.Append(shape.HasCeiling ? ", kapaklı" : ", üstü açık");
             builder.Append("   Bağlantı: ").Append(site.Links.Count);
-            builder.Append("   Oda kolu: ").Append(site.Chambers.Count);
         }
 
         private static string LayoutName(InteriorLayout layout)
@@ -232,40 +311,6 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(", yükseklik ").Append(room.HeightMeters.ToString("F2")).Append(" m");
         }
 
-        // Lab bloğundaysa: blok, iskelet, kat, bölüm, oda tipi, derinlik puanı; sitenin kat üretim sayaçları.
-        private void AppendLab(Site site, StructureCell cell)
-        {
-            if (site == null || site.LabBlocks.Count == 0) return;
-
-            int generated = 0, prefetched = 0, pending = 0;
-            for (int i = 0; i < site.LabBlocks.Count; i++)
-            {
-                generated += site.LabBlocks[i].GeneratedFloorCount;
-                prefetched += site.LabBlocks[i].PrefetchedFloorCount;
-                pending += site.LabBlocks[i].PendingFloorCount;
-            }
-
-            builder.Append("\nLab: ").Append(site.LabBlocks.Count).Append(" blok, üretilen kat ").Append(generated);
-            builder.Append(" (arka plan ").Append(prefetched).Append(", bekleyen ").Append(pending).Append(')');
-            if (cell == null || !site.TryGetLabBlock(cell.Id, out Core.Labs.LabBlock block)) return;
-
-            int low = (int)(cell.Id & 0xFFFFUL);
-            builder.Append("\nBlok ").Append(block.Index).Append(": ").Append(LabNames.Skeleton(block.Skeleton));
-            builder.Append(' ').Append(block.Nx).Append('x').Append(block.Nz).Append(", ").Append(block.FloorCount).Append(" kat");
-            if (low / Core.Labs.LabBlock.PerFloor == Core.Labs.LabBlock.StairFloorField)
-            {
-                builder.Append(", merdiven çekirdeği");
-                return;
-            }
-
-            int floor = low / Core.Labs.LabBlock.PerFloor;
-            int floorMeters = block.FloorY(floor) / StructureUnits.PerMeter; // üretimdeki tamsayı bölmeyle aynı
-            builder.Append("\nKat ").Append(floor + 1).Append('/').Append(block.FloorCount);
-            builder.Append(", bölüm ").Append(LabNames.Department(block.DepartmentOf(floor)));
-            if (block.TryDescribe(cell.Id, out _, out Core.Labs.LabRoomKind kind)) builder.Append(", oda ").Append(LabNames.Room(kind));
-            builder.Append(", derinlik puanı ").Append(Core.Labs.LabDepthScore.Score(floorMeters, site.Tier));
-        }
-
         private static string KindName(CellKind kind)
         {
             switch (kind)
@@ -273,10 +318,8 @@ namespace ProjectProceduralPlaytime.World
                 case CellKind.Corridor: return "koridor";
                 case CellKind.Shaft: return "şaft";
                 case CellKind.Trunk: return "trunk";
-                case CellKind.Lab: return "lab odası";
-                case CellKind.LabCorridor: return "lab koridoru";
-                case CellKind.StairCore: return "merdiven çekirdeği";
                 case CellKind.Junction: return "kavşak";
+                case CellKind.Stairwell: return "merdiven boşluğu";
                 default: return "oda";
             }
         }

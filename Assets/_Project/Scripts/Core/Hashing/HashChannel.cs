@@ -32,12 +32,38 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         SiteShaft = 18,
         TrunkEast = 19,
         TrunkNorth = 20,
-        SiteChambers = 21,
+
+        // 21 (oda kolları) ve 23 (lab blokları) M8'de kaldırıldı; değerler yeniden kullanılmaz.
+
+        // M8 iskelet kapıları: şaft sahanlıkları ve trunk'ın iki yanı.
+        SkeletonDoors = 24,
+
+        // M8 büyüme: kapı açılınca seçilen tür ve versiyon. Girdi: soket kimliğinin iki yarısı.
+        GrowthType = 25,
+        GrowthVersion = 26,
+
+        // 27-29 (bölge etiketi, DepartmentMap) tesis yerleşiminde kaldırıldı; değerler yeniden kullanılmaz.
+
+        // Tesis yerleşimi (bölüm 18). Girdi: sektörü ya da parçayı açan soketin kimliği.
+        FacilityArea = 30,
+        FacilitySize = 31,
+        FacilityRooms = 32,
+        FacilityLink = 33,
+        FacilityLength = 34,
+        FacilityChoice = 35,
+        // 36 (eski derin iniş) kullanılmaz.
+        FacilityDeadEnd = 37,
+        FacilityDirection = 38,
+        FacilitySubSection = 39,
+        FacilityLanding = 40,
+
+        /// <summary>Taşıyıcı ayak: üst kapı sayısı ve iç dolgu (DESIGN.md bölüm 19).</summary>
+        FacilitySupport = 41,
+
+        /// <summary>Büyük galeri: boy, yan bağlantı kapıları ve alan seçimi.</summary>
+        FacilityGallery = 42,
 
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
-
-        // M6b lab blokları (site başına; bölüm numarası SiteRandom.Draw ile karışır).
-        LabBlocks = 23,
     }
 }

@@ -313,7 +313,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             map.Append("Ağaç haritası, seed ").Append(seed).Append(" ([-6,6]², kuzey üstte)\n");
             map.Append("Hücre: ok = ebeveyn yönü (@ kök), harf = şaft (G dev çokgen, R dev dikdörtgen, m orta çokgen, r orta dikdörtgen), sayı = tier\n");
             map.Append("Bağlar: - | ağaç, = : ek bağlantı\n\n");
-            int sites = 0, chambers = 0, deep = 0, extra = 0, cells = 0;
+            int sites = 0, extra = 0, cells = 0, doors = 0;
             var lengths = new List<double>();
             var kinds = new int[4];
             double depth = 0.0;
@@ -327,8 +327,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     Site site = source.GetSite(seed, c);
                     sites++;
                     cells += site.Cells.Count;
-                    chambers += site.Chambers.Count;
-                    foreach (ChamberChain chain in site.Chambers) if (chain.HasSecond) deep++;
+                    foreach (StructureCell cell in site.Cells) doors += cell.Portals.Count;
                     foreach (StructureCell trunk in site.Trunks) lengths.Add(2 * trunk.Rooms[0].HalfWidthMeters);
                     int kind = (int)site.Shape.Size * 2 + (int)site.Shape.Form;
                     kinds[kind]++;
@@ -351,7 +350,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             map.Append('\n');
             map.Append($"Site {sites}, hücre {cells} (site başına {cells / (double)sites:F1})\n");
             map.Append($"Şaft: dev çokgen (G) {kinds[0]}, dev dikdörtgen (R) {kinds[1]}, orta çokgen (m) {kinds[2]}, orta dikdörtgen (r) {kinds[3]}; ortalama derinlik {depth / sites:F0} m\n");
-            map.Append($"Oda kolu: site başına {chambers / (double)sites:F2}, iki odalı {deep} (%{100.0 * deep / Math.Max(1, chambers):F0})\n");
+            map.Append($"İskelet kapısı (portal): site başına {doors / (double)sites:F1}\n");
             map.Append($"Trunk: {lengths.Count} (ek bağlantı {extra}), iç uzunluk en kısa {lengths[0]:F1} m, " +
                        $"ortalama {sum / lengths.Count:F1} m, en uzun {lengths[lengths.Count - 1]:F1} m\n");
             TestContext.WriteLine(map.ToString());

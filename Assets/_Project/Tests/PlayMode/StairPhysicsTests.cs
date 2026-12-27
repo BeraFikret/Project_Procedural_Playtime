@@ -5,6 +5,7 @@ using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
@@ -109,6 +110,94 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.AreEqual(flatJump, stairJump, flatJump * JumpTolerance, "merdivende zıplama yüksekliği");
 
             ReportColliderTriangles(stair);
+        }
+
+        // Çıkarken tuş aniden bırakılınca kapsül yükselmemeli (takipten kalan yukarı hız). 30° merdivenin
+        // boyunca ve üst ucunda, duvar rampasında; 5 ve 7.5 m/sn.
+        private const float MaxStopRise = 0.02f;
+
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator CikarkenAnidenDurunca_Yukselmez()
+        {
+            CreateStreamer(true);
+            Time.timeScale = 4f;
+            var results = new List<(string Where, float Rise)>();
+
+            // 30° merdiven: alttan üste; 0.1-0.9 arası 9 nokta, üst uçta 4 nokta (son basamak ve sahanlık).
+            StairLine stair = FindStairwellFlight();
+            Vector3 below = stair.Bottom + stair.Down * 1.0f;
+            Vector3 above = stair.Top - stair.Down * 1.5f;
+            float length = Horizontal(above - below);
+            float bottomEnd = Horizontal(stair.Bottom - below), topEnd = Horizontal(stair.Top - below);
+            var stairStops = new List<float>();
+            for (int i = 1; i <= 9; i++) stairStops.Add(bottomEnd + (topEnd - bottomEnd) * i / 10f);
+            foreach (float d in new[] { -0.3f, -0.1f, 0.1f, 0.4f }) stairStops.Add(Mathf.Min(topEnd + d, length - 0.2f));
+
+            // Duvar rampası: en çok yükselen düz parça, aşağıdan yukarı; 5 nokta.
+            Shaft shaft = RootSite.Shaft;
+            List<Vector3> path = RampPath(shaft, 0, 2);
+            int best = 0;
+            for (int i = 0; i + 1 < path.Count; i++)
+            {
+                if (path[i].y - path[i + 1].y > path[best].y - path[best + 1].y) best = i;
+            }
+
+            Vector3 rampLow = path[best + 1], rampHigh = path[best];
+            float rampLength = Horizontal(rampHigh - rampLow);
+
+            foreach (float speed in new[] { 5f, 7.5f })
+            {
+                foreach (float stop in stairStops)
+                {
+                    float rise = 0f;
+                    yield return RunAndStop(below, above, stop, speed, r => rise = r);
+                    results.Add(($"merdiven {stop:F1}/{length:F1} m {speed} m/sn", rise));
+                }
+
+                for (int i = 1; i <= 5; i++)
+                {
+                    float rise = 0f;
+                    yield return RunAndStop(rampLow, rampHigh, rampLength * i / 6f, speed, r => rise = r);
+                    results.Add(($"duvar rampası {rampLength * i / 6f:F1}/{rampLength:F1} m {speed} m/sn", rise));
+                }
+            }
+
+            float worst = 0f;
+            foreach ((string where, float rise) in results)
+            {
+                worst = Mathf.Max(worst, rise);
+                if (rise > MaxStopRise) TestContext.WriteLine($"  yükseldi: {where}: {rise:F3} m");
+            }
+
+            TestContext.WriteLine($"{results.Count} ani duruş ({stair.Name}): en çok yükselme {worst:F3} m");
+            Assert.That(results.Count, Is.GreaterThanOrEqualTo(20));
+            Assert.LessOrEqual(worst, MaxStopRise, "ani duruşta yükseldi");
+        }
+
+        // from'dan to'ya tam hızla yürür, yatayda stopAt metre gidince tuş bırakılır; sonraki 1.5 sn'de duruş
+        // anındaki yüksekliğin en çok ne kadar üstüne çıkıldığı.
+        private IEnumerator RunAndStop(Vector3 from, Vector3 to, float stopAt, float speed, Action<float> rise)
+        {
+            yield return Place(from);
+            var wait = new WaitForFixedUpdate();
+            Vector3 direction = to - from;
+            direction.y = 0f;
+            direction.Normalize();
+            for (int guard = 0; guard < 2000 && Vector3.Dot(body.position - from, direction) < stopAt; guard++)
+            {
+                motor.Step(direction, speed, speed > 5f);
+                yield return wait;
+            }
+
+            float stopY = body.position.y, highest = stopY;
+            for (int i = 0; i < Mathf.RoundToInt(1.5f / Time.fixedDeltaTime); i++)
+            {
+                yield return Stand();
+                highest = Mathf.Max(highest, body.position.y);
+            }
+
+            rise(highest - stopY);
         }
 
         [UnityTest]
@@ -456,23 +545,21 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.Greater(split, 0, "merdivenli parça ayrışmalı");
         }
 
+        // M8: merdiven boşluğu kapı açılınca büyür. Akışın kendi büyüme motoruyla kök sitenin kapılarından
+        // (ve büyüyen parçaların çıkışlarından) sırayla açılır, ilk merdiven boşluğunun ilk kolu kullanılır.
         private StairLine FindStairwellFlight()
         {
-            foreach (SiteCoord coord in Square(3))
+            GrowthPiece piece = GrowUntil(p => p.CreateStairwell() != null, out int openings);
+            Stairwell well = piece.CreateStairwell();
+            foreach (InteriorPiece flight in well.Pieces)
             {
-                Site site = streamer.Source.GetSite(Seed, coord);
-                foreach (StairwellChain chain in site.Stairwells)
-                {
-                    Stairwell well = chain.Stairwell;
-                    foreach (InteriorPiece piece in well.Pieces)
-                    {
-                        if (piece.Kind != InteriorPieceKind.Stair) continue;
-                        return Line(piece, well.OriginX, well.OriginZ, well.AxisX, well.AxisZ, well.Id, $"{site} merdiven boşluğu {well.Id}");
-                    }
-                }
+                if (flight.Kind != InteriorPieceKind.Stair) continue;
+
+                return Line(flight, well.OriginX, well.OriginZ, well.AxisX, well.AxisZ, well.Id,
+                    $"büyüyen merdiven boşluğu {well.Id:X} ({openings}. açılış)");
             }
 
-            Assert.Fail("Merdiven boşluğu bulunamadı.");
+            Assert.Fail("Merdiven boşluğunun kolu yok.");
             return default;
         }
 

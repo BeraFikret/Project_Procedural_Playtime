@@ -29,6 +29,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private readonly RaycastHit[] groundHits = new RaycastHit[16];
         private float followPausedUntil;
         private bool canFollow;
+        private bool followRaised;
 
         public bool IsGrounded { get; private set; }
         public bool CanFollow => canFollow;
@@ -64,6 +65,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             if (!isJumping) FollowSlope();
+            else followRaised = false;
             Jumped = isJumping;
             if (isJumping)
             {
@@ -111,7 +113,15 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         private void FollowSlope()
         {
-            if (!canFollow || Time.time < followPausedUntil) return;
+            bool raised = followRaised;
+            followRaised = false;
+            if (Time.time < followPausedUntil) return;
+
+            if (!canFollow)
+            {
+                DropFollowRise(raised);
+                return;
+            }
 
             Vector3 velocity = body.linearVelocity;
             Vector3 step = new Vector3(velocity.x, 0f, velocity.z) * Time.fixedDeltaTime;
@@ -137,11 +147,25 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
             else
             {
+                DropFollowRise(raised);
                 return;
             }
 
             body.linearVelocity = velocity;
             body.AddForce(-Physics.gravity, ForceMode.Acceleration);
+            followRaised = velocity.y > 0f;
+        }
+
+        // CharacterMovement ile aynı: takipten gelen yukarı hız, takip bu adımda uygulanmadıysa silinir.
+        private void DropFollowRise(bool raised)
+        {
+            if (!raised) return;
+
+            Vector3 velocity = body.linearVelocity;
+            if (velocity.y <= 0f) return;
+
+            velocity.y = 0f;
+            body.linearVelocity = velocity;
         }
     }
 }

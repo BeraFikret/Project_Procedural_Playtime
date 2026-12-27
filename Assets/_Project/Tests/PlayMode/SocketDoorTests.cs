@@ -10,8 +10,8 @@ using UnityEngine.TestTools;
 namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
     /// <summary>
-    /// M7 aşama 2: bir duvarda birden çok kapı, zeminde kapak, kilitli kapı/vent/kapak. Görünürlük, çarpışma,
-    /// kapı durumu ve "Kilitli" ipucu sahnede sınanır (SocketTestLayer).
+    /// Bir duvarda birden çok kapı, zeminde kapak; bağlantısız kapı/vent/kapak çözülmemiştir (M8): kilitli
+    /// görünmez, vent ve kapak aşama 1'de açılmaz. Görünürlük, çarpışma ve ipucu sahnede sınanır (SocketTestLayer).
     /// </summary>
     public class SocketDoorTests : StructureTestBase
     {
@@ -49,18 +49,24 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             DoorView vent = DoorAtSlot(a, CellPortal.ExtraSlotOf(0, 2));
             DoorView hatch = DoorAtSlot(a, CellPortal.ExtraSlotOf(0, 3));
             Assert.IsFalse(linked.IsLocked);
-            foreach (DoorView locked in new[] { spare, vent, hatch })
+            foreach (DoorView unresolved in new[] { spare, vent, hatch })
             {
-                Assert.IsTrue(locked.IsLocked, locked.Portal.Socket.ToString());
-                Assert.IsFalse(streamer.TryToggleDoor(locked), "kilitli kapı açıldı");
-                Assert.AreEqual(DoorState.Closed, locked.State);
+                Assert.IsFalse(unresolved.IsLocked, $"denenmemiş açıklık kilitli: {unresolved.Portal.Socket}");
             }
 
-            // Kapılar arasındaki duvar parçası çarpışır; kilitli kapının kanadı da.
+            // Vent ve kapak aşama 1'de büyümez: açılmaz, karar da verilmez.
+            foreach (DoorView notYet in new[] { vent, hatch })
+            {
+                Assert.IsFalse(streamer.TryToggleDoor(notYet), "vent/kapak açıldı");
+                Assert.AreEqual(DoorState.Closed, notYet.State);
+                Assert.IsTrue(streamer.Growth.IsUnresolved(notYet.Portal));
+            }
+
+            // Kapılar arasındaki duvar parçası çarpışır; kilitli kapının kanatları da (kapı standardı: iki kanat).
             Assert.IsTrue(Hit(new Vector3(2f, Floor + 1f, 0.25f), Vector3.right, out RaycastHit wall));
             Assert.Less(wall.point.x, 4.05f, "iki kapı arasındaki duvar yok");
             Assert.IsTrue(Hit(new Vector3(2f, Floor + 1f, 1.5f), Vector3.right, out RaycastHit leaf));
-            Assert.AreEqual(spare.LeafCollider, leaf.collider, "kilitli kapının kanadı yok");
+            Assert.That(leaf.collider == spare.LeafCollider || leaf.collider == spare.SecondLeafCollider, "kapalı kapının kanadı yok");
 
             // Zemindeki delik: aşağı bakan ışın kapağa (döşemenin altına) değer, yanında döşemeye.
             Assert.IsTrue(Hit(new Vector3(-2f, Floor + 1f, 0f), Vector3.down, out RaycastHit cover));
@@ -76,7 +82,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.IsTrue(Hit(new Vector3(2f, Floor + 1f, -1f), Vector3.right, out RaycastHit through));
             Assert.Greater(through.point.x, 8f, "açık kapıdan geçilemiyor");
 
-            // Bakılan kilitli kapı: ipucu "Kilitli", E bir şey yapmaz.
+            // Bakılan denenmemiş kapı: ipucu "Kilitli" değil, açma ipucu.
             cameraObject = new GameObject("Camera");
             cameraObject.transform.SetPositionAndRotation(new Vector3(2.5f, Floor + 1.2f, 1.5f), Quaternion.LookRotation(Vector3.right));
             interactorObject = new GameObject("Interactor");
@@ -87,9 +93,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return null;
             yield return null;
             Assert.AreEqual(spare, interactor.LookedDoor);
-            Assert.IsTrue(interactor.LookedDoor.IsLocked);
-            Assert.IsFalse(interactor.TryInteract());
+            Assert.IsFalse(interactor.LookedDoor.IsLocked);
+            StringAssert.DoesNotContain("Kilitli", interactor.HintText);
+            Assert.AreEqual("E: kapıyı aç", interactor.HintText);
             Assert.AreEqual(DoorState.Closed, spare.State);
+            Assert.IsTrue(streamer.Growth.IsUnresolved(spare.Portal), "bakmak karar verdirmez");
         }
     }
 }

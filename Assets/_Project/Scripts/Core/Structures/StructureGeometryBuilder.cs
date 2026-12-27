@@ -387,10 +387,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Deliğin dünya sınırları (metre).</summary>
         internal static void GetHole(in PrismRoom room, in RoomOpening opening, out double x0, out double x1, out double z0, out double z1)
         {
-            PortalSockets.HoleCenter(room, opening, out int x, out int z, out int sizeX, out int sizeZ);
-            x0 = StructureUnits.ToMeters(x) - sizeX / 200.0;
+            // Tam merkez (ince konum dahil): delik plakayla, çerçeve ve kanat da delikle tam hizalı kalır.
+            PortalSockets.HoleOffset(room, opening, out int u, out int v, out int sizeX, out int sizeZ);
+            x0 = room.CenterXMeters + StructureUnits.ToMeters(u) - sizeX / 200.0;
             x1 = x0 + sizeX / 100.0;
-            z0 = StructureUnits.ToMeters(z) - sizeZ / 200.0;
+            z0 = room.CenterZMeters + StructureUnits.ToMeters(v) - sizeZ / 200.0;
             z1 = z0 + sizeZ / 100.0;
         }
 
@@ -415,7 +416,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         // Birden çok açıklıklı duvar (M7): asıl açıklık ve ek açıklıklar kenar boyunca sıralanır; aralarında tam
         // boy duvar, her açıklığın altında ve üstünde parça, yanlarda, üstte ve altta kalınlık yüzleri.
-        // Ek açıklık yalnızca zeminli ve tavanlı odada olur (PrismRoom.WithOpening denetler).
+        // Zeminsiz ya da tavansız bölümde açıklık kesite değmez (PrismRoom.WithOpening denetler).
         private void AddMultiOpeningEdge(
             in PrismRoom room, int edge, EdgeState state, double bottom, double floor, double ceiling, double top)
         {
@@ -466,6 +467,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             AddVertical(innerFrom, footprint.Inner[next], floor, ceiling, outward * -1.0);
             AddVertical(outerFrom, footprint.Outer[next], bottom, top, outward);
+
+            // Üst üste konan şaft bölümünde plaka yoksa duvarın altı / üstü açıkta kalır (açıklıklar kesite değmez).
+            if (!room.HasFloor) AddWholeSection(output.Walls, edge, floor, Down);
+            if (!room.HasCeiling) AddWholeSection(output.Walls, edge, ceiling, Up);
         }
 
         // Kenarın duvar kalınlığı kadarlık yatay kesiti (iç kenardan dış kenara).

@@ -205,7 +205,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return SetDoor(DoorAt(TestComplex.Spawn, ToNorth), false);
 
             // Kompleksin yükleme alanının dışındaki bir odaya git: spawn bütünüyle boşalır.
-            StructureCell far = FarRoom();
+            StructureCell far = FarCell();
             streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(far.Rooms[0]));
             yield return null;
             yield return WaitUntilIdle();
@@ -263,7 +263,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Dictionary<CellPart, Vector3[]> before = Snapshot();
             Assert.Greater(before.Count, 20);
 
-            StructureCell far = FarRoom();
+            StructureCell far = FarCell();
             streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(far.Rooms[0]));
             yield return null;
             yield return WaitUntilIdle();

@@ -52,6 +52,9 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
         public ulong Id { get; }
 
+        /// <summary>Borunun duvar kalınlığı (cm).</summary>
+        public int WallThicknessCentimeters { get; }
+
         /// <summary>İç uzunluk (yerel X, giriş duvarından karşı uca) ve iç genişlik (yerel Z).</summary>
         public int Length { get; }
         public int Width { get; }
@@ -95,15 +98,17 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
         /// <param name="centerX">Borunun merkezi (metre), yaw yerel +X'in açısı (derece).</param>
         /// <param name="doors">Kapılı sahanlıklar; 0 (giriş) olmalı, artan sırada, aralarında en az 2.75 m.</param>
+        /// <param name="wallCentimeters">Borunun duvarı; büyüme parçalarında 25 cm (0.25 m ızgarası).</param>
         public Stairwell(
             ulong id, double centerX, double centerZ, int yawDegrees, int length, int width, int topY, int flights,
-            bool lanesNorth, IReadOnlyList<int> doors)
+            bool lanesNorth, IReadOnlyList<int> doors, int wallCentimeters = WallCentimeters)
         {
             if (!AreValid(length, width)) throw new ArgumentException($"{length}x{width}: zikzağa uygun değil.");
             if (flights < 2) throw new ArgumentOutOfRangeException(nameof(flights), flights, "En az 2 kol olmalı.");
             if (doors == null || doors.Count == 0 || doors[0] != 0) throw new ArgumentException("İlk kapı giriş (0) olmalı.", nameof(doors));
 
             Id = id;
+            WallThicknessCentimeters = wallCentimeters;
             Length = length;
             Width = width;
             TopY = topY;
@@ -143,7 +148,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             solids = InteriorSolids.Create(pieces, openings, OriginX, OriginZ, AxisX, AxisZ, RailCentimeters);
         }
 
-        public StructureCell ToCell(PortalLink[] links) => new StructureCell(Id, CellKind.Shaft, rooms, solids, links);
+        public StructureCell ToCell(PortalLink[] links) => new StructureCell(Id, CellKind.Stairwell, rooms, solids, links);
 
         /// <summary>Kapının bulunduğu bölüm (borunun o kısmı).</summary>
         public PrismRoom DoorRoom(int door) => rooms[door];
@@ -167,7 +172,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                 }
 
                 PrismRoom room = PrismRoom.CreateRectangleShaft(
-                        Id, 0, 0, Length / 2, Width / 2, WallCentimeters, bottom, top - bottom, s + 1 == count, s == 0,
+                        Id, 0, 0, Length / 2, Width / 2, WallThicknessCentimeters, bottom, top - bottom, s + 1 == count, s == 0,
                         yawDegrees)
                     .MovedToExact(centerX, centerZ);
                 int landing = doorLandings[s];

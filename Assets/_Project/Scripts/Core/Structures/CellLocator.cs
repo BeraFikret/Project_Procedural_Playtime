@@ -26,7 +26,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <param name="current">Son bilinen hücre. Nokta hâlâ onun içindeyse sorgu yapılmaz.</param>
         public StructureCell Find(Vec3 point, StructureCell current = null)
         {
-            // Odaların içleri kesişmez; hâlâ içerideysek cevap değişmemiştir.
+            // Odaların içleri kesişmez; hâlâ içerideysek cevap aynı hücredir (güncel nesnesiyle).
+            current = source.Current(worldSeed, current);
             if (current != null && current.ContainsInner(point)) return current;
 
             source.Query(worldSeed, new Aabb(point, point).Expanded(PointSize), candidates);

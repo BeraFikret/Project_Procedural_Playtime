@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 131ecf1d7b3ac24448bb7a9e415a7915, type: 3}
+  m_Name: Alan
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.AreaAsset
+  areaId: eski_tesis
+  displayName: Eski Tesis
+  access: 4
+  color: {r: 0.6392157, g: 0.28627452, b: 0.6431373, a: 1}
+  minRooms: 3
+  maxRooms: 20
+  supportPerMille: 100
+  neighbours:
+  - areaId: eski_tesis
+    direction: 115
+    weight: 4
+  - areaId: eski_tesis
+    direction: 100
+    weight: 1
+  forbidden:
+  - halka_acik
+  - personel
+  verticalPerMille: 250
+  subSections: []
+  dataVersion: 2

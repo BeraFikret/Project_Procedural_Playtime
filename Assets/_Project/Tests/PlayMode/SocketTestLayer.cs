@@ -22,13 +22,13 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             if (!context.Coord.Equals(SiteCoord.Root)) return;
 
-            PrismRoom a = PrismRoom.CreateRectangle(IdA, 0, 0, 64, 48, 0, FloorY, 48, wallCentimeters: 25)
-                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, -16, 0, 180, 240))
-                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, 24, 0, 180, 240))
+            PrismRoom a = PrismRoom.CreateRectangle(IdA, 0, 0, 64, 56, 0, FloorY, 48, wallCentimeters: 25)
+                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, -28, 0, 180, 240))
+                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 1, 28, 0, 180, 240))
                 .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Vent, 2, 0, 8, 100, 100))
                 .WithOpening(RoomOpening.InFloor(SocketTypeCatalog.Hatch, -32, 0, 100, 100));
-            PrismRoom b = PrismRoom.CreateRectangle(IdB, 104, 0, 32, 48, 0, FloorY, 48, wallCentimeters: 25)
-                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 3, 16, 0, 180, 240));
+            PrismRoom b = PrismRoom.CreateRectangle(IdB, 104, 0, 32, 56, 0, FloorY, 48, wallCentimeters: 25)
+                .WithOpening(RoomOpening.InWall(SocketTypeCatalog.Door, 3, 28, 0, 180, 240));
             var link = new PortalLink(IdA, CellPortal.ExtraSlotOf(0, 0), IdB, CellPortal.ExtraSlotOf(0, 0));
             context.Cells.Add(new StructureCell(IdA, CellKind.Room, new[] { a }, links: new[] { link }));
             context.Cells.Add(new StructureCell(IdB, CellKind.Room, new[] { b }, links: new[] { link }));

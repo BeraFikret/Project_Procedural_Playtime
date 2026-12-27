@@ -5,16 +5,16 @@ using System.Text;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
-using ProjectProceduralPlaytime.Core.Labs;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
     /// <summary>
-    /// Motor refactor'ünün (M7) altın değerleri: 3 seed'de [-3, 3]² sitenin tam çıktısı (hücreler, odalar, portallar,
-    /// katılar, şaft rampası, iç dolgu bantları, bütün lab katları ve mobilya) tek bir 64 bit özete iner. Değerler
-    /// refactor'den ÖNCE kaydedildi; değişirse dünya değişmiştir. Beklenen değeri asla güncelleme, kodu düzelt.
+    /// İskeletin (M8) altın değerleri: 3 seed'de [-3, 3]² sitenin tam çıktısı (hücreler, odalar, portallar, katılar,
+    /// şaft rampası, iç dolgu bantları) tek bir 64 bit özete iner. M8'de lab blokları ve oda kolları kalkınca
+    /// kullanıcının isteğiyle bir kez yeniden kaydedildi (eski değerler `pre-growth` etiketinde). Değişirse iskelet
+    /// değişmiştir; beklenen değeri asla güncelleme, kodu düzelt.
     /// </summary>
     public sealed class EngineGoldenTests
     {
@@ -27,9 +27,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
         private static readonly (int Seed, ulong Digest)[] Golden =
         {
-            (12345, 0x882457F03F648C24UL),
-            (0, 0x801DC58079F257D8UL),
-            (-7, 0xFA824C2D9801CDBBUL),
+            (12345, 0xCDD549103DE8AA5EUL),
+            (0, 0x2C6135E98856AF0FUL),
+            (-7, 0x54F1E4606A099560UL),
         };
 
         private static IEnumerable<int> Seeds()
@@ -42,32 +42,30 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             var text = new StringBuilder(1 << 20);
             ulong digest = Fnv.Offset;
-            int cells = 0, floors = 0;
+            int cells = 0;
             for (int z = -Range; z <= Range; z++)
             {
                 for (int x = -Range; x <= Range; x++)
                 {
                     Site site = SiteGenerator.Generate(seed, Settings, new SiteCoord(x, z));
                     text.Clear();
-                    DescribeSite(site, text, ref cells, ref floors);
+                    DescribeSite(site, text, ref cells);
                     digest = Fnv.Add(digest, text);
                 }
             }
 
             ulong expected = Array.Find(Golden, g => g.Seed == seed).Digest;
-            TestContext.Out.WriteLine($"seed {seed}: özet 0x{digest:X16}UL, {cells} hücre, {floors} lab katı");
+            TestContext.Out.WriteLine($"seed {seed}: özet 0x{digest:X16}UL, {cells} hücre");
             Assert.That(digest, Is.EqualTo(expected), $"seed {seed}: site çıktısı altın değerden farklı");
         }
 
-        private static void DescribeSite(Site site, StringBuilder text, ref int cells, ref int floors)
+        private static void DescribeSite(Site site, StringBuilder text, ref int cells)
         {
             text.Append("site ").Append(site.Coord.X).Append(',').Append(site.Coord.Z);
             Props(site.Shape, text);
             text.Append(" parent ").Append(site.HasParent).Append((int)site.ParentDirection);
             foreach (SiteLink link in site.Links) Props(link, text);
-            text.Append(" chambers ").Append(site.Chambers.Count).Append(" stairwells ").Append(site.Stairwells.Count);
-            text.Append(" trunks ").Append(site.Trunks.Count).Append(" labs ").Append(site.LabEntrances.Count);
-            Props(site.LabStats, text);
+            text.Append(" trunks ").Append(site.Trunks.Count);
             text.Append('\n');
 
             foreach (int slot in site.Shaft.PortalSlots) text.Append(slot).Append(',');
@@ -89,19 +87,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             interior.AddSolids(region, solids);
             foreach (ConvexSolid solid in solids) DescribeSolid(solid, text);
             text.Append('\n');
-
-            foreach (LabBlock block in site.LabBlocks)
-            {
-                text.Append("block ").Append(block).Append('\n');
-                for (int f = 0; f < block.FloorCount; f++)
-                {
-                    floors++;
-                    LabFloor floor = block.GetFloor(f);
-                    foreach (StructureCell cell in floor.Cells) DescribeCell(cell, text);
-                    foreach (FurnitureSlot slot in floor.Furniture) Props(slot, text);
-                    text.Append('\n');
-                }
-            }
         }
 
         private static void DescribeCell(StructureCell cell, StringBuilder text)
@@ -114,7 +99,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 for (int edge = 0; edge < room.SideCount; edge++) text.Append((int)room.GetEdge(edge));
             }
 
-            foreach (CellPortal portal in cell.Portals) Props(portal, text);
+            foreach (CellPortal portal in cell.Portals)
+            {
+                Props(portal, text);
+                Props(portal.Socket, text);
+            }
             foreach (ConvexSolid solid in cell.Solids) DescribeSolid(solid, text);
             text.Append('\n');
         }

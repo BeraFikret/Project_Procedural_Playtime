@@ -57,7 +57,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private static SocketTypeCatalog CreateDefault()
         {
             var catalog = new SocketTypeCatalog();
-            catalog.Register(new SocketTypeDefinition(Door, true, false, true, false, 180, 240, EdgeState.Door));
+            catalog.Register(new SocketTypeDefinition(Door, true, false, true, false, 180, 240, EdgeState.Door, CoverStyle.SlidingPair));
             catalog.Register(new SocketTypeDefinition(Vent, true, false, true, false, 100, 100, EdgeState.Door));
             catalog.Register(new SocketTypeDefinition(Hatch, true, false, true, true, 100, 100, EdgeState.Door));
             catalog.Register(new SocketTypeDefinition(Window, false, true, false, false, 200, 120, EdgeState.Window));

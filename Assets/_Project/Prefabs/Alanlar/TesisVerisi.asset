@@ -1,0 +1,416 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 396543d75ef85f84f802cf6aeda13671, type: 3}
+  m_Name: TesisVerisi
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.LoreAsset
+  moduleWeightPerMille: 3000
+  startArea: halka_acik
+  areas:
+  - {fileID: 11400000, guid: 6592d6d5d246d2b4bb28caf6ccfdbc76, type: 2}
+  - {fileID: 11400000, guid: 550a0448925112b44a40ad27c0ccc1dc, type: 2}
+  - {fileID: 11400000, guid: 66c8ad90ae87b4c4193746bde9f16240, type: 2}
+  - {fileID: 11400000, guid: 8977513d72e7ead41a99f32d349e855d, type: 2}
+  - {fileID: 11400000, guid: 23c536ae9e6b1df4b8e978dc160a52a5, type: 2}
+  - {fileID: 11400000, guid: 919edd02f07e9234a842b12849805f38, type: 2}
+  linkTypes:
+  - id: koridor
+    name: "ba\u011Flant\u0131 koridoru"
+    kind: 0
+    min: 8
+    max: 40
+    innerWidthMeters: 4
+    innerHeightMeters: 3
+    areas: []
+    weight: 1
+  - id: lojistik_kanal
+    name: "lojistik kanal\u0131"
+    kind: 0
+    min: 60
+    max: 120
+    innerWidthMeters: 5
+    innerHeightMeters: 4
+    areas:
+    - lojistik
+    weight: 3
+  - id: merdiven
+    name: merdiven
+    kind: 1
+    min: 1
+    max: 3
+    innerWidthMeters: 4
+    innerHeightMeters: 3
+    areas: []
+    weight: 3
+  - id: kare_saft
+    name: "kare \u015Faft"
+    kind: 2
+    min: 4
+    max: 8
+    innerWidthMeters: 4
+    innerHeightMeters: 3
+    areas: []
+    weight: 1
+  landingRules:
+  - id: tek-kat
+    areas: []
+    minRooms: 0
+    maxRooms: 12
+    kind: 0
+    minFloor: 0
+    maxFloor: -1
+    reason: "12 ve daha az oda: sekt\xF6r tek katt\u0131r."
+  - id: iki-kat
+    areas: []
+    minRooms: 13
+    maxRooms: 0
+    kind: 1
+    minFloor: 0
+    maxFloor: -1
+    reason: "13+ oda: iki kat, aralar\u0131nda merdiven."
+  contextRules:
+  - id: yalnizlik
+    kind: 0
+    min: 0
+    max: 11
+    factorPerMille: 3000
+    otherFactorPerMille: 250
+    areas: []
+    reason: "Ayn\u0131 alandan 12'den az oda: b\xF6l\xFCm \xF6nce kendini kurar."
+  - id: kalabalik
+    kind: 0
+    min: 36
+    max: -1
+    factorPerMille: 150
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Ayn\u0131 alandan 35'ten \xE7ok oda: b\xFCy\xFCyen b\xF6l\xFCm bir yerde biter."
+  - id: katilma
+    kind: 1
+    min: 1
+    max: 20
+    factorPerMille: 2000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Kom\u015Fu alandan 1-20 oda: yak\u0131ndaki b\xF6l\xFCme kat\u0131l\u0131n\u0131r."
+  - id: katilma-siniri
+    kind: 1
+    min: 36
+    max: -1
+    factorPerMille: 200
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Kom\u015Fu alandan 35'ten \xE7ok oda: kalabal\u0131k b\xF6l\xFCm daha da b\xFCy\xFCmez."
+  - id: lojistik-yok
+    kind: 2
+    min: 0
+    max: 0
+    factorPerMille: 2000
+    otherFactorPerMille: 1000
+    areas:
+    - lojistik
+    reason: "\xC7evrede hi\xE7 Lojistik yok: her yere mal ta\u015F\u0131nmal\u0131."
+  - id: alt-bolum
+    kind: 3
+    min: 1
+    max: -1
+    factorPerMille: 3000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Yak\u0131nda ayn\u0131 alt b\xF6l\xFCm var: benzer yerler k\xFCmelenir."
+  - id: cikmaz-seyrek
+    kind: 4
+    min: 0
+    max: 119
+    factorPerMille: 40
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Doluluk %12'nin alt\u0131nda: \xE7\u0131kmaz seyrek."
+  - id: cikmaz-orta
+    kind: 4
+    min: 120
+    max: 279
+    factorPerMille: 150
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Doluluk %12-28: ara s\u0131ra \xE7\u0131kmaz."
+  - id: cikmaz-dolu
+    kind: 4
+    min: 280
+    max: 1000
+    factorPerMille: 400
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Doluluk %28'in \xFCst\xFCnde: yer azald\u0131, \xE7\u0131kmaz s\u0131k."
+  - id: saft-kalabalik
+    kind: 5
+    min: 280
+    max: -1
+    factorPerMille: 1000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "\xC7evre kalabal\u0131k: merdiven yerine kare \u015Faft (kalabal\u0131\u011F\u0131n \xFCst\xFCnden ya da alt\u0131ndan ge\xE7er)."
+  - id: saft-lojistik
+    kind: 6
+    min: 0
+    max: 0
+    factorPerMille: 1000
+    otherFactorPerMille: 1000
+    areas:
+    - lojistik
+    - eski_tesis
+    reason: "Lojistik ve Eski Tesis'e dikey ini\u015F \u015Faftla olur."
+  - id: derin-giris
+    kind: 8
+    min: 0
+    max: 0
+    factorPerMille: 1000
+    otherFactorPerMille: 1000
+    areas:
+    - eski_tesis
+    reason: "Eski Tesis m\xFCh\xFCrl\xFCd\xFCr: ba\u015Fka alandan ona en derin \u015Faftla inilir."
+  - id: tikanmama
+    kind: 7
+    min: 3
+    max: -1
+    factorPerMille: 2000
+    otherFactorPerMille: 1000
+    areas: []
+    reason: "Yak\u0131nda 3'ten az a\xE7\u0131lmam\u0131\u015F ba\u011Flant\u0131 kap\u0131s\u0131: \xE7\u0131kmaz yok, yeni sekt\xF6r en az 2 ba\u011Flant\u0131 kap\u0131s\u0131 a\xE7ar."
+  contextHorizontalMeters: 100
+  contextVerticalMeters: 48
+  reconnectMeters: 120
+  reconnectMaxFloors: 4
+  roomReachMeters: 40
+  landingDoorPerMille: 400
+  areaChangeSidePerMille: 300
+  roomLinkPerMille: 500
+  dataVersion: 3
+  rules:
+  - id: 4-buyuk-alan
+    reason: "B\xFCy\xFCk alan \xF6zel hissettirsin."
+    effect: 1
+    targets:
+    - large_room
+    factorPerMille: 1000
+    priority: 30
+    mark: 
+    areas: []
+    parentAreas: []
+    roles: []
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny:
+    - large_room
+    pathWindow: 4
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 0
+  - id: 3-ritim
+    reason: "Ritim: art arda \xFC\xE7 ge\xE7itten sonra bir yere var\u0131lmal\u0131."
+    effect: 1
+    targets:
+    - tag:corridor
+    - tag:junction
+    factorPerMille: 1000
+    priority: 20
+    mark: 
+    areas: []
+    parentAreas: []
+    roles: []
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny: []
+    pathWindow: 0
+    pathStreak:
+    - tag:corridor
+    - tag:junction
+    streakLength: 3
+    targetInPathWindow: 0
+  - id: 2-kontrollu
+    reason: "Eri\u015Fim art\u0131yor: yaln\u0131zca belli personel girer, ba\u015Fta kontrol noktas\u0131."
+    effect: 3
+    targets: []
+    factorPerMille: 1000
+    priority: 0
+    mark: "kontrol noktas\u0131"
+    areas: []
+    parentAreas: []
+    roles: []
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: 1
+    pathAny: []
+    pathWindow: 0
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 0
+  - id: 5-ofis
+    reason: "Halka a\xE7\u0131k fabrika ve personel: k\xFC\xE7\xFCk ofis odalar\u0131."
+    effect: 0
+    targets:
+    - f_room
+    factorPerMille: 3000
+    priority: 0
+    mark: 
+    areas:
+    - halka_acik
+    - personel
+    parentAreas: []
+    roles:
+    - R
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny: []
+    pathWindow: 0
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 0
+  - id: 6-deney
+    reason: "Gizli b\xF6l\xFCm (laboratuvar, yetimhane): odalar haz\u0131r d\xFCzende kurulur."
+    effect: 0
+    targets:
+    - tag:module
+    factorPerMille: 2000
+    priority: 0
+    mark: 
+    areas:
+    - gizli
+    parentAreas: []
+    roles:
+    - R
+    - T
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny: []
+    pathWindow: 0
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 0
+  - id: 7-eski
+    reason: "Eski Tesis: \xFCst\xFC \xF6rt\xFClm\xFC\u015F; odalar\u0131n \xE7o\u011Fu bo\u015F ve gri."
+    effect: 0
+    targets:
+    - tag:module
+    factorPerMille: 300
+    priority: 0
+    mark: 
+    areas:
+    - eski_tesis
+    parentAreas: []
+    roles: []
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny: []
+    pathWindow: 0
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 0
+  - id: 8-tekrar
+    reason: "Tekrar hissini \xF6nlemek."
+    effect: 0
+    targets:
+    - tag:module
+    factorPerMille: 100
+    priority: 0
+    mark: 
+    areas: []
+    parentAreas: []
+    roles: []
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny:
+    - tag:module
+    pathWindow: 3
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 3
+  - id: 9-gizli
+    reason: "Gizli b\xF6l\xFCm: kay\u0131tlarda yok."
+    effect: 3
+    targets: []
+    factorPerMille: 1000
+    priority: 0
+    mark: gizli
+    areas:
+    - gizli
+    parentAreas: []
+    roles: []
+    socketTypes: []
+    parentTags: []
+    minDepthMeters: 0
+    maxDepthMeters: 0
+    minFloor: 0
+    maxFloor: 0
+    minSectorRooms: 0
+    maxSectorRooms: 0
+    areaChanges: -1
+    accessIncreases: -1
+    pathAny: []
+    pathWindow: 0
+    pathStreak: []
+    streakLength: 0
+    targetInPathWindow: 0

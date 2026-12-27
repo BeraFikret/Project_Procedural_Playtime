@@ -58,36 +58,33 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             var plain = new SiteStructureSource();
             var withBeacon = new SiteStructureSource(definition: WorldDefinition.Default.With(new BeaconLayer()));
-            var withoutLabs = new SiteStructureSource(definition: WorldDefinition.Default.Without("labs"));
-            int labCells = 0;
+            var withoutSpawn = new SiteStructureSource(definition: WorldDefinition.Default.Without("spawn"));
+            int spawnCells = 0;
             foreach (SiteCoord coord in SiteTestKit.Square(Range))
             {
                 Site a = plain.GetSite(SiteTestKit.Seed, coord);
                 Site b = withBeacon.GetSite(SiteTestKit.Seed, coord);
                 Assert.That(b.Cells.Count, Is.EqualTo(a.Cells.Count + 1));
                 for (int i = 0; i < a.Cells.Count; i++) AssertSameCell(a.Cells[i], b.Cells[i]);
-                Assert.That(b.LabBlocks.Count, Is.EqualTo(a.LabBlocks.Count));
 
-                // Lab katmanı yokken: kollar ve trunk'lar aynı, lab girişleri yok.
-                Site c = withoutLabs.GetSite(SiteTestKit.Seed, coord);
-                Assert.That(c.LabEntrances.Count, Is.Zero);
-                Assert.That(c.Chambers.Count, Is.EqualTo(a.Chambers.Count));
-                Assert.That(c.Stairwells.Count, Is.EqualTo(a.Stairwells.Count));
+                // Spawn katmanı yokken: kökte spawn hücreleri yok, şaft dışındaki hücreler (trunk'lar) aynı;
+                // diğer sitelerde her şey aynı.
+                Site c = withoutSpawn.GetSite(SiteTestKit.Seed, coord);
                 var rest = new List<StructureCell>();
-                foreach (StructureCell cell in a.Cells) if (!IsLabEntrance(a, cell)) rest.Add(cell);
-                labCells += a.Cells.Count - rest.Count;
+                foreach (StructureCell cell in a.Cells) if (!IsSpawnCell(cell)) rest.Add(cell);
+                spawnCells += a.Cells.Count - rest.Count;
                 Assert.That(c.Cells.Count, Is.EqualTo(rest.Count));
                 for (int i = 0; i < rest.Count; i++)
                 {
-                    if (rest[i].Kind != CellKind.Shaft) AssertSameCell(rest[i], c.Cells[i]);
+                    if (!coord.IsRoot || rest[i].Kind != CellKind.Shaft) AssertSameCell(rest[i], c.Cells[i]);
                 }
             }
 
-            TestContext.Out.WriteLine($"lab katmanı olmadan {labCells} giriş hücresi eksik, diğer hücreler aynı");
-            Assert.That(labCells, Is.GreaterThan(0));
+            TestContext.Out.WriteLine($"spawn katmanı olmadan {spawnCells} hücre eksik, diğer hücreler aynı");
+            Assert.That(spawnCells, Is.EqualTo(TestComplex.FixedCells.Count));
         }
 
-        // Şafttan önce sıralanan ve yer ayıran katman: kollar ve lab girişleri yine şafta bağlanabilmeli.
+        // Şafttan önce sıralanan ve yer ayıran katman: Reserved[0] yine şafttır, site değişmez.
         private sealed class EarlyReserveLayer : SiteLayer
         {
             public override string Id => "aaa-early";
@@ -121,8 +118,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void LayerChannels_KeepTheOldNumbers_AndDeriveNewOnesFromTheId()
         {
-            Assert.That(new ChamberLayer().Channel, Is.EqualTo((int)HashChannel.SiteChambers));
-            Assert.That(new LabLayer().Channel, Is.EqualTo((int)HashChannel.LabBlocks));
+            Assert.That(new ShaftLayer().Channel, Is.EqualTo((int)HashChannel.ShaftInterior));
             Assert.That(new TrunkLayer().Channel, Is.EqualTo((int)HashChannel.TrunkEast));
 
             int beacon = new BeaconLayer().Channel;
@@ -134,17 +130,17 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         [Test]
         public void WorldDefinition_RejectsDuplicateIds_AndSortsByOrder()
         {
-            Assert.That(() => WorldDefinition.Default.With(new ChamberLayer()), Throws.ArgumentException);
-            var definition = new WorldDefinition(new ISiteLayer[] { new LabLayer(), new BeaconLayer(), new ShaftLayer() });
+            Assert.That(() => WorldDefinition.Default.With(new TrunkLayer()), Throws.ArgumentException);
+            var definition = new WorldDefinition(new ISiteLayer[] { new SpawnLayer(), new BeaconLayer(), new ShaftLayer() });
             Assert.That(definition.Layers[0].Id, Is.EqualTo("shaft"));
             Assert.That(definition.Layers[2].Id, Is.EqualTo("test-beacon"));
         }
 
-        private static bool IsLabEntrance(Site site, StructureCell cell)
+        private static bool IsSpawnCell(StructureCell cell)
         {
-            foreach (Core.Labs.LabEntrance entrance in site.LabEntrances)
+            foreach (StructureCell fixedCell in TestComplex.FixedCells)
             {
-                if (cell.Id == entrance.First.Id || cell.Id == entrance.Corner.Id || cell.Id == entrance.Second.Id) return true;
+                if (cell.Id == fixedCell.Id) return true;
             }
 
             return false;

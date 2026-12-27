@@ -43,8 +43,14 @@ namespace ProjectProceduralPlaytime.Core.Generation
         /// <summary>Kök dışındaki şaftların en az derinliği (metre); en çok MaxWorldDepthMeters.</summary>
         public int MinShaftDepthMeters { get; }
 
-        /// <summary>Şaftta ortalama her bu kadar metrede bir oda kolu kapısı (platform kapısı) denenir.</summary>
-        public int ChamberDoorSpacingMeters { get; }
+        /// <summary>Dev şaftta sahanlık kapıları arası ortalama iniş (metre, dikey). Kapıların arkası boştur (M8).</summary>
+        public int GiantShaftDoorSpacingMeters { get; }
+
+        /// <summary>Orta şaftta sahanlık kapıları arası ortalama iniş (metre, dikey).</summary>
+        public int MediumShaftDoorSpacingMeters { get; }
+
+        /// <summary>Trunk'ın iki yanında kapılar arası ortalama uzaklık (metre).</summary>
+        public int TrunkDoorSpacingMeters { get; }
 
         /// <summary>Şaft içi dolgunun bant yüksekliği (metre): her bant (seed, şaft, bant)'tan bağımsız üretilir.</summary>
         public int InteriorBandMeters { get; }
@@ -128,7 +134,9 @@ namespace ProjectProceduralPlaytime.Core.Generation
             int maxWorldDepthMeters = 3000,
             int rootShaftDepthMeters = 900,
             int minShaftDepthMeters = 300,
-            int chamberDoorSpacingMeters = 80,
+            int giantShaftDoorSpacingMeters = 28,
+            int mediumShaftDoorSpacingMeters = 14,
+            int trunkDoorSpacingMeters = 24,
             int interiorBandMeters = 28)
         {
             // Bant en az iki kat (2 × 14 m) olmalı ki içinde her zaman bir rampa sahanlığı bulunsun.
@@ -173,11 +181,24 @@ namespace ProjectProceduralPlaytime.Core.Generation
                     nameof(rootShaftDepthMeters), rootShaftDepthMeters, "60 ile maxWorldDepthMeters arasında olmalı.");
             }
 
-            // İki kapı arasında en az 7 m vardır; daha sık kapı istenemez.
-            if (chamberDoorSpacingMeters < 7)
+            // Şaftta iki kapı arasında en az 7 m vardır (rampa tur boşluğu); daha sık kapı istenemez.
+            if (giantShaftDoorSpacingMeters < 7)
             {
                 throw new ArgumentOutOfRangeException(
-                    nameof(chamberDoorSpacingMeters), chamberDoorSpacingMeters, "En az 7 m olmalı.");
+                    nameof(giantShaftDoorSpacingMeters), giantShaftDoorSpacingMeters, "En az 7 m olmalı.");
+            }
+
+            if (mediumShaftDoorSpacingMeters < 7)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(mediumShaftDoorSpacingMeters), mediumShaftDoorSpacingMeters, "En az 7 m olmalı.");
+            }
+
+            // Kapı 1.8 m, iki yana 0.8 m kayar: trunk kapıları arasında en az 6 m.
+            if (trunkDoorSpacingMeters < 6)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(trunkDoorSpacingMeters), trunkDoorSpacingMeters, "En az 6 m olmalı.");
             }
 
             ThrowIfNotPositiveFinite(cellSizeMeters, nameof(cellSizeMeters));
@@ -246,7 +267,9 @@ namespace ProjectProceduralPlaytime.Core.Generation
             MaxWorldDepthMeters = maxWorldDepthMeters;
             RootShaftDepthMeters = rootShaftDepthMeters;
             MinShaftDepthMeters = minShaftDepthMeters;
-            ChamberDoorSpacingMeters = chamberDoorSpacingMeters;
+            GiantShaftDoorSpacingMeters = giantShaftDoorSpacingMeters;
+            MediumShaftDoorSpacingMeters = mediumShaftDoorSpacingMeters;
+            TrunkDoorSpacingMeters = trunkDoorSpacingMeters;
             InteriorBandMeters = interiorBandMeters;
             CellSizeMeters = cellSizeMeters;
             ChunkSizeInCells = chunkSizeInCells;

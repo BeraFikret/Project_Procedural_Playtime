@@ -1,10 +1,11 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -43,8 +44,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <param name="farRange">Uzak halka mesafesi (metre); 0 ise kapalı (yalnızca yakın halka sınanır).</param>
-        /// <param name="definition">Dünya tanımı (test katmanları için); null ise varsayılan.</param>
-        protected void CreateStreamer(bool withBody = false, float grace = 3f, float farRange = 0f, WorldDefinition definition = null)
+        /// <param name="definition">Dünya tanımı (test katmanları için); null ise eski şaft iskeleti (ShaftSites).</param>
+        protected void CreateStreamer(
+            bool withBody = false, float grace = 3f, float farRange = 0f, WorldDefinition definition = null, ModuleLibrary modules = null,
+            int seed = Seed, int maxPortalHops = -1)
         {
             targetObject = new GameObject("Target");
             targetObject.transform.position = ChunkStreamer3D.SpawnPosition;
@@ -65,8 +68,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject = new GameObject("Streamer");
             streamerObject.SetActive(false);
             streamer = streamerObject.AddComponent<ChunkStreamer3D>();
-            streamer.Configure(targetObject.transform, Seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange);
-            if (definition != null) streamer.UseDefinition(definition);
+            streamer.Configure(targetObject.transform, seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange, maxPortalHops);
+            // Eski testler eski iskelet dünyasında çalışır; tesis testleri WorldDefinition.Facility verir.
+            streamer.UseDefinition(definition ?? WorldDefinition.ShaftSites);
+            if (modules != null) streamer.UseModules(modules);
             streamerObject.SetActive(true);
         }
 
@@ -80,29 +85,37 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
-        // Site üreticisinin oda kollarındaki odalar (sabit kompleks hariç), orijine yakından uzağa. Siteler
-        // seyrek olduğu için (640 m'de bir şaft) kutu ±2 km'dir: ~6×6 site, yaklaşık 80 oda.
-        protected static List<StructureCell> RandomCells(Predicate<PrismRoom> match)
+        /// <summary>
+        /// M8: odalar kapı açılınca büyür. Akışın büyüme motoruyla kök sitenin kapılarından count oda büyütülür
+        /// (merdiven boşluğu hariç, tek odalı parçalar), orijine yakından uzağa.
+        /// </summary>
+        protected List<StructureCell> GrownCells(Predicate<PrismRoom> match, int count)
         {
             var cells = new List<StructureCell>();
-            new SiteStructureSource().Query(
-                Seed, new Aabb(new Vec3(-2000, -WorldSettings.Default.MaxWorldDepthMeters - 10, -2000), new Vec3(2000, 100, 2000)), cells);
-            cells.RemoveAll(c => c.Kind != CellKind.Room || TestComplex.TryGetCell(c.Id, out _) || !match(c.Rooms[0]));
+            GrowUntil(piece =>
+            {
+                foreach (StructureCell cell in piece.Cells)
+                {
+                    if (cell.Kind != CellKind.Stairwell && cell.Rooms.Count == 1 && match(cell.Rooms[0])) cells.Add(cell);
+                }
+
+                return cells.Count >= count;
+            }, out _, 4000);
             cells.Sort((a, b) => Distance(a).CompareTo(Distance(b)));
             return cells;
         }
 
-        /// <summary>Kök sitenin hiçbir hücresinin görülemeyeceği kadar uzak (tier 3) bir oda.</summary>
-        protected static StructureCell FarRoom()
+        /// <summary>Kök sitenin hiçbir hücresinin görülemeyeceği kadar uzak (tier 3) bir trunk (M8'e kadar bir odaydı).</summary>
+        protected static StructureCell FarCell()
         {
             var source = new SiteStructureSource();
             foreach (SiteCoord coord in new[] { new SiteCoord(3, 0), new SiteCoord(2, 1), new SiteCoord(1, 2), new SiteCoord(0, 3), new SiteCoord(-3, 0) })
             {
                 Site site = source.GetSite(Seed, coord);
-                if (site.Chambers.Count > 0 && site.TryGetCell(site.Chambers[0].Room.Id, out StructureCell room)) return room;
+                if (site.Trunks.Count > 0) return site.Trunks[0];
             }
 
-            throw new AssertionException("Tier 3'te oda yok.");
+            throw new AssertionException("Tier 3'te trunk yok.");
         }
 
         /// <summary>Köke en yakın, haritanın dibine (-MaxWorldDepth, 3000 m) inen şaftın en alt platformu (zemin noktası).</summary>
@@ -131,7 +144,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <summary>Uğrak noktaları (zemin; sıra SiteTour'da). İlk istekte akışın kaynağından hesaplanır.</summary>
-        protected IReadOnlyList<Vec3> TourStops => tourStops ?? (tourStops = SiteTour.Build(streamer.Source, Seed));
+        protected IReadOnlyList<Vec3> TourStops => tourStops ?? (tourStops = SiteTour.Build(streamer.Source, streamer.WorldSeed));
 
         /// <summary>Hedefi sıradaki uğrak noktasına ışınlar (eski F5 sırası: kök şaft, trunk ortası, ..., spawn).</summary>
         protected void TeleportToNextStop()
@@ -142,7 +155,51 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <summary>Akışın kendi kaynağından kök site (aynı nesneler).</summary>
-        protected Site RootSite => streamer.Source.GetSite(Seed, SiteCoord.Root);
+        protected Site RootSite => streamer.Source.GetSite(streamer.WorldSeed, SiteCoord.Root);
+
+        /// <summary>
+        /// M8: akışın büyüme motoruyla kök sitenin çözülmemiş kapılarını (ve büyüyen parçaların çıkışlarını) sırayla
+        /// açar; istenen ilk parçayı döndürür. Akış kaydın sürümünü görüp sahneyi yeniler.
+        /// </summary>
+        protected GrowthPiece GrowUntil(Predicate<GrowthPiece> match, out int openings, int maxOpenings = 600)
+        {
+            GrowthEngine growth = streamer.Growth;
+            var queue = new Queue<(ulong Cell, int Slot, StructureCell Skeleton)>();
+            foreach (StructureCell cell in RootSite.Cells) EnqueueDoors(growth, cell, cell, queue);
+
+            for (openings = 0; openings < maxOpenings && queue.Count > 0;)
+            {
+                (ulong id, int slot, StructureCell skeleton) = queue.Dequeue();
+                StructureCell cell = skeleton;
+                if (cell == null && !growth.Ledger.TryGetCell(id, out cell)) continue;
+
+                int index = cell.IndexOfSlot(slot);
+                if (!growth.IsUnresolved(cell.Portals[index])) continue;
+
+                int before = growth.Ledger.Pieces.Count;
+                growth.Open(cell, index);
+                openings++;
+                for (int i = before; i < growth.Ledger.Pieces.Count; i++)
+                {
+                    GrowthPiece piece = growth.Ledger.Pieces[i];
+                    if (match(piece)) return piece;
+
+                    foreach (StructureCell grown in piece.Cells) EnqueueDoors(growth, grown, null, queue);
+                }
+            }
+
+            Assert.Fail($"{openings} açılışta istenen parça büyümedi.");
+            return null;
+        }
+
+        private static void EnqueueDoors(GrowthEngine growth, StructureCell cell, StructureCell skeleton,
+            Queue<(ulong Cell, int Slot, StructureCell Skeleton)> queue)
+        {
+            foreach (CellPortal portal in cell.Portals)
+            {
+                if (growth.IsUnresolved(portal) && GrowthEngine.CanGrow(portal)) queue.Enqueue((cell.Id, portal.Slot, skeleton));
+            }
+        }
 
         protected static CellPortal PortalAtSlot(StructureCell cell, int slot)
         {
@@ -314,6 +371,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Vector3 origin = middle - outward * 1f + Vector3.up * 1.7f;
                 bool hit = Physics.Raycast(origin, outward, out RaycastHit wall, 1.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
                 EdgeState state = room.GetEdge(edge);
+
+                // M8: büyüyen parçaların kapıları duvar ortasındaki ek açıklıklardır; ışın kapalı kanadına değer.
+                if (hit && state == EdgeState.Solid && streamer.TryGetDoor(wall.collider, out DoorView extra))
+                {
+                    Assert.AreEqual(DoorState.Closed, extra.State, $"{room} kenar {edge}: ek kapı");
+                    // 25 cm'lik duvar: sahibin içinden 0.15 m, karşı taraftan 0.25 m geride.
+                    bool atLeaf = Mathf.Abs(wall.distance - 1.15f) < 0.002f || Mathf.Abs(wall.distance - 1.25f) < 0.002f;
+                    Assert.IsTrue(atLeaf, $"{room} kenar {edge}: ek kapının kanadı duvarda değil ({wall.distance:F3} m)");
+                    continue;
+                }
+
                 bool isClosedDoor = state == EdgeState.Door && DoorAt(cell, edge).State == DoorState.Closed;
                 Assert.AreEqual(state == EdgeState.Solid || isClosedDoor, hit, $"{room} kenar {edge} {state}");
 

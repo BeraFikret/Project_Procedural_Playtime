@@ -22,19 +22,18 @@ namespace ProjectProceduralPlaytime.Core.Sites
                 context.Stage = stage;
                 for (int i = 0; i < definition.Layers.Count; i++) definition.Layers[i].Generate(context);
 
-                // Şaft Connect'te kurulur; kuran katman yoksa sonraki aşama anlamsızdır.
-                if (stage == SiteStage.Connect && !context.HasShaft)
+                // Şaft Connect'te kurulur; kuran katman yoksa sonraki aşama anlamsızdır (tesis yerleşiminde şaft yoktur).
+                if (stage == SiteStage.Connect && !context.HasShaft && !definition.IsFacility)
                 {
                     throw new InvalidOperationException($"{coord}: dünya tanımında şaftı kuran katman yok.");
                 }
             }
 
-            if (!context.HasShaftCell) throw new InvalidOperationException($"{coord}: dünya tanımında şaft hücresini kuran katman yok.");
+            if (!context.HasShaftCell && !definition.IsFacility) throw new InvalidOperationException($"{coord}: dünya tanımında şaft hücresini kuran katman yok.");
 
             bool hasParent = SiteTree.TryGetParent(worldSeed, coord, out SiteDirection parent);
-            return new Site(coord, context.Shape, context.Shaft, context.ShaftCell, hasParent, parent, context.Links.ToArray(),
-                context.Chambers.ToArray(), context.Stairwells.ToArray(), context.Trunks.ToArray(), context.Cells.ToArray(),
-                context.LabEntrances.ToArray(), context.LabStats);
+            return new Site(coord, context.Shape, context.HasShaft ? context.Shaft : null, context.HasShaftCell ? context.ShaftCell : null, hasParent, parent, context.Links.ToArray(),
+                context.Trunks.ToArray(), context.Cells.ToArray());
         }
     }
 }

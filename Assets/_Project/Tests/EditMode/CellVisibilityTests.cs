@@ -68,8 +68,10 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var links = new (int, int, int, int, EdgeState, DoorState)[6];
             for (int i = 0; i < 6; i++) links[i] = (i + 1, 1, i + 2, 3, EdgeState.Open, Closed);
             var source = new FakeStructureSource(7, links);
-            Assert.That(See(source, 1), Is.EqualTo("1 2 3 4 5|"));
-            Assert.That(See(source, 4), Is.EqualTo("4 5 3 6 2 7 1|"));
+            Assert.That(See(source, 1, hops: 4), Is.EqualTo("1 2 3 4 5|"));
+            Assert.That(See(source, 4, hops: 4), Is.EqualTo("4 5 3 6 2 7 1|"));
+            Assert.That(See(source, 1), Is.EqualTo("1 2 3 4 5 6 7|"), "varsayılan sınır (8) zincirin tamamını görür");
+            Assert.That(See(source, 1, hops: 5), Is.EqualTo("1 2 3 4 5 6|"));
             Assert.That(See(source, 1, hops: 1), Is.EqualTo("1 2|"));
             Assert.That(See(source, 1, hops: 0), Is.EqualTo("1|"));
         }
