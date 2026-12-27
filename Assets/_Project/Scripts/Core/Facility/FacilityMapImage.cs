@@ -57,7 +57,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
         }
 
-        public void Text(int x, int y, string text, int rgb)
+        public void Text(int x, int y, string text, int rgb) => Text(x, y, text, rgb, 1);
+
+        /// <summary>Yazı; size: piksel büyütmesi (1 = 5 × 7).</summary>
+        public void Text(int x, int y, string text, int rgb, int size)
         {
             for (int i = 0; i < text.Length; i++)
             {
@@ -65,10 +68,52 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 {
                     for (int gx = 0; gx < PixelFont.Width; gx++)
                     {
-                        if (PixelFont.Pixel(text[i], gx, gy)) Set(x + i * (PixelFont.Width + 1) + gx, y + gy, rgb);
+                        if (!PixelFont.Pixel(text[i], gx, gy)) continue;
+
+                        int px = x + (i * (PixelFont.Width + 1) + gx) * size, py = y + gy * size;
+                        Fill(px, py, px + size, py + size, rgb);
                     }
                 }
             }
+        }
+
+        /// <summary>Dikdörtgeni yarı saydam boyar (alpha: binde; üst üste binenler koyulaşır).</summary>
+        public void Blend(int x0, int y0, int x1, int y1, int rgb, int alphaPerMille)
+        {
+            x0 = Math.Max(0, x0);
+            y0 = Math.Max(0, y0);
+            x1 = Math.Min(Width, Math.Max(x1, x0 + 1));
+            y1 = Math.Min(Height, Math.Max(y1, y0 + 1));
+            int r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255, a = alphaPerMille, k = 1000 - alphaPerMille;
+            for (int y = y0; y < y1; y++)
+            {
+                for (int x = x0; x < x1; x++)
+                {
+                    int i = (y * Width + x) * 4;
+                    Rgba[i] = (byte)((Rgba[i] * k + r * a) / 1000);
+                    Rgba[i + 1] = (byte)((Rgba[i + 1] * k + g * a) / 1000);
+                    Rgba[i + 2] = (byte)((Rgba[i + 2] * k + b * a) / 1000);
+                    Rgba[i + 3] = 255;
+                }
+            }
+        }
+
+        /// <summary>Dolu daire (kapı noktası).</summary>
+        public void Disc(int cx, int cy, int radius, int rgb)
+        {
+            for (int y = -radius; y <= radius; y++)
+            {
+                for (int x = -radius; x <= radius; x++)
+                {
+                    if (x * x + y * y <= radius * radius) Set(cx + x, cy + y, rgb);
+                }
+            }
+        }
+
+        /// <summary>Kalın çerçeve (thickness piksel, içe doğru).</summary>
+        public void Frame(int x0, int y0, int x1, int y1, int rgb, int thickness)
+        {
+            for (int t = 0; t < thickness && x1 - x0 > 2 * t && y1 - y0 > 2 * t; t++) Frame(x0 + t, y0 + t, x1 - t, y1 - t, rgb);
         }
 
         private void Set(int x, int y, int rgb)

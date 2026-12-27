@@ -16,7 +16,7 @@ namespace ProjectProceduralPlaytime.World
     public sealed class LoreAsset : ScriptableObject
     {
         /// <summary>Verinin biçimi: daha eski asset'i alan menüsü başlangıç verisiyle yeniler.</summary>
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
 
         [Tooltip("Alana uyan modülün ağırlığı gri odalara göre (binde; 3000 = x3).")]
         [SerializeField] private int moduleWeightPerMille = 3000;

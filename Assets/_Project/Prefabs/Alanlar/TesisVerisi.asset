@@ -168,6 +168,15 @@ MonoBehaviour:
     - lojistik
     - eski_tesis
     reason: "Lojistik ve Eski Tesis'e dikey ini\u015F \u015Faftla olur."
+  - id: derin-giris
+    kind: 8
+    min: 0
+    max: 0
+    factorPerMille: 1000
+    otherFactorPerMille: 1000
+    areas:
+    - eski_tesis
+    reason: "Eski Tesis m\xFCh\xFCrl\xFCd\xFCr: ba\u015Fka alandan ona en derin \u015Faftla inilir."
   - id: tikanmama
     kind: 7
     min: 3
@@ -184,7 +193,7 @@ MonoBehaviour:
   landingDoorPerMille: 400
   areaChangeSidePerMille: 300
   roomLinkPerMille: 500
-  dataVersion: 2
+  dataVersion: 3
   rules:
   - id: 4-buyuk-alan
     reason: "B\xFCy\xFCk alan \xF6zel hissettirsin."

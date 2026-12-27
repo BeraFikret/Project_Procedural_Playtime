@@ -9,7 +9,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 {
     /// <summary>
     /// "Yerleşim Haritası Çıkar": verilen seed için spawn'dan başlayıp en yakın açılmamış kapıyı açar (varsayılan 400
-    /// kez) ve her kat için üstten bir PNG yazar (proje kökünde Haritalar/, git dışı). Alan renkleri, ölçek çubuğu ve
+    /// kez); güneyden ve batıdan birer yandan kesit ile her kat için üstten bir PNG yazar (proje kökünde Haritalar/, git dışı). Alan renkleri, ölçek çubuğu ve
     /// açıklama haritadadır. Batchmode: -executeMethod ProjectProceduralPlaytime.EditorTools.FacilityMapMenu.ExportDefaultMaps
     /// </summary>
     public sealed class FacilityMapMenu : EditorWindow
@@ -39,6 +39,8 @@ namespace ProjectProceduralPlaytime.EditorTools
         public static void ExportDefaultMaps()
         {
             foreach (int s in DefaultSeeds) Debug.Log(Export(s, 400));
+            Debug.Log(Export(DefaultSeeds[0], 100));
+            Debug.Log(Export(DefaultSeeds[0], 200));
         }
 
         /// <summary>Haritayı yazar; ölçüm özetini döndürür. Sahneye ve asset'lere dokunmaz.</summary>
@@ -49,29 +51,36 @@ namespace ProjectProceduralPlaytime.EditorTools
             var explorer = new FacilityExplorer(engine);
             explorer.Open(count, true);
             Directory.CreateDirectory(OutputFolder);
+            string title = $"SEED {worldSeed}, {count} ACILIS";
+            WritePng(FacilitySection.Render(engine.Ledger, title, true), $"seed{worldSeed}_{count}_guney.png");
+            WritePng(FacilitySection.Render(engine.Ledger, title, false), $"seed{worldSeed}_{count}_bati.png");
             int floor = 0;
-            foreach (FacilityMapImage image in FacilityMap.Render(engine.Ledger, $"SEED {worldSeed}, {count} ACILIS"))
+            foreach (FacilityMapImage image in FacilityMap.Render(engine.Ledger, title))
             {
-                var texture = new Texture2D(image.Width, image.Height, TextureFormat.RGBA32, false);
-                try
-                {
-                    // Unity'de satır 0 alttadır: resim dikey çevrilir.
-                    var flipped = new byte[image.Rgba.Length];
-                    int row = image.Width * 4;
-                    for (int y = 0; y < image.Height; y++) System.Array.Copy(image.Rgba, y * row, flipped, (image.Height - 1 - y) * row, row);
-                    texture.LoadRawTextureData(flipped);
-                    texture.Apply();
-                    string path = Path.Combine(OutputFolder, $"seed{worldSeed}_kat{floor++}_{image.FloorMeters:0.#}m.png");
-                    File.WriteAllBytes(path, texture.EncodeToPNG());
-                }
-                finally
-                {
-                    DestroyImmediate(texture);
-                }
+                WritePng(image, $"seed{worldSeed}_{count}_kat{floor++}_{image.FloorMeters:0.#}m.png");
             }
 
             FacilityMetrics m = FacilityMetrics.Measure(engine.Ledger, explorer.Decisions, false);
-            return $"Harita (seed {worldSeed}): {floor} kat, {Path.GetFullPath(OutputFolder)}. {m}";
+            return $"Harita (seed {worldSeed}, {count} açılış): 2 kesit, {floor} kat, {Path.GetFullPath(OutputFolder)}. {m}";
+        }
+
+        private static void WritePng(FacilityMapImage image, string name)
+        {
+            var texture = new Texture2D(image.Width, image.Height, TextureFormat.RGBA32, false);
+            try
+            {
+                // Unity'de satır 0 alttadır: resim dikey çevrilir.
+                var flipped = new byte[image.Rgba.Length];
+                int row = image.Width * 4;
+                for (int y = 0; y < image.Height; y++) System.Array.Copy(image.Rgba, y * row, flipped, (image.Height - 1 - y) * row, row);
+                texture.LoadRawTextureData(flipped);
+                texture.Apply();
+                File.WriteAllBytes(Path.Combine(OutputFolder, name), texture.EncodeToPNG());
+            }
+            finally
+            {
+                DestroyImmediate(texture);
+            }
         }
     }
 }

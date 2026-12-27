@@ -169,8 +169,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
                         if (state.Catalog.AreForbidden(from.Area.Id, to.Area.Id)) m.ForbiddenLinks++;
 
-                        // Yön: iki sektörün giriş katlarından (geri bağlanmada hedef kapının katı da aynı farktır).
-                        int dy = to.Plan.Level - from.Plan.Level;
+                        // Yön: bağlantının açıldığı kapının katından yeni sektörün giriş katına.
+                        int dy = to.Plan.Level - FacilitySectorPlan.FloorOf(piece.Sockets[piece.Entry.EntrySocket].LocalY);
                         if (reconnect) dy = info.Link == FacilityLinkKind.Horizontal ? 0 : dy;
                         FacilityDirection d = dy == 0 ? FacilityDirection.Side : dy < 0 ? FacilityDirection.Down : FacilityDirection.Up;
                         if (!reconnect && !state.Catalog.IsTransition(from.Area.Id, to.Area.Id, d)) m.TransitionsNotInTable++;

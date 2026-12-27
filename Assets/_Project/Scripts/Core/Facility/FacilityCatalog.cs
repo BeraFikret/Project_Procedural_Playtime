@@ -330,6 +330,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 "Çevre kalabalık: merdiven yerine kare şaft (kalabalığın üstünden ya da altından geçer)."),
             new FacilityContextRule("saft-lojistik", FacilityContextRuleKind.ShaftForArea, 0, 0, 1000, 1000, new[] { Lojistik, EskiTesis },
                 "Lojistik ve Eski Tesis'e dikey iniş şaftla olur."),
+            new FacilityContextRule("derin-giris", FacilityContextRuleKind.DeepEntry, 0, 0, 1000, 1000, new[] { EskiTesis },
+                "Eski Tesis mühürlüdür: başka alandan ona en derin şaftla inilir."),
             new FacilityContextRule("tikanmama", FacilityContextRuleKind.OpenLinks, 3, int.MaxValue, 2000, 1000, null,
                 "Yakında 3'ten az açılmamış bağlantı kapısı: çıkmaz yok, yeni sektör en az 2 bağlantı kapısı açar."),
         };

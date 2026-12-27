@@ -26,5 +26,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>Çevrede Min'den az açılmamış bağlantı kapısı: çıkmaz yok ve yeni sektör en az Factor bağlantı kapısı açar.</summary>
         OpenLinks = 7,
+
+        /// <summary>Başka alandan Areas'taki alana dikey girişte bağlantı türünün en çok kat sayısı kullanılır (derin giriş).</summary>
+        DeepEntry = 8,
     }
 }

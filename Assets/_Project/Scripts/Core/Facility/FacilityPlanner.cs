@@ -1305,7 +1305,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return null;
         }
 
-        // Komşuluk tablosundan ağırlıklı seçim; ağırlıkları çevre kuralları çarpar, yasak komşu yakındaysa o alan gelemez.
+        // Komşuluk tablosundan ağırlıklı seçim; ağırlıkları çevre kuralları çarpar, yasak komşu yakındaysa o alan gelemez
+        // (kendi alanı hariç).
         private bool Select(FacilityArea from, ulong id, int k, out FacilityArea to, out FacilityDirection direction)
         {
             choices.Clear();
@@ -1314,7 +1315,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             foreach (FacilityAreaLink link in from.Neighbours)
             {
                 FacilityArea b = catalog.Area(link.AreaId);
-                if (b == null || link.Weight <= 0 || ForbiddenNearby(b)) continue;
+                // Referans gibi: kendi alanında devam etmeyi yakındaki yasak komşu engellemez.
+                if (b == null || link.Weight <= 0 || b != from && ForbiddenNearby(b)) continue;
 
                 int bi = catalog.IndexOf(b.Id);
                 long w = link.Weight * 1000L;
@@ -1475,21 +1477,26 @@ namespace ProjectProceduralPlaytime.Core.Facility
             in FacilityPlacement p, int laneDepth, bool checkpoint, int minLinks, int k, ref string reason)
         {
             FacilityLinkType type = VerticalType(to.Id, socket.Id, k);
-            FacilityLinkType corridor = PickType(null, false, 0, 0);
+            FacilityLinkType corridor = PickType(to.Id, false, socket.Id, 40 + k) ?? PickType(null, false, 0, 0);
             if (type == null || corridor == null) return null;
 
+            // Merdivenin önünde yatay türün boyunda bir koridor (referanstaki gibi: önce koridor, ucunda merdiven/şaft);
+            // sığmazsa en kısa boyu, sonra kısa bir ön koridor denenir.
             int half = HalfOf(corridor), top = TopOf(corridor);
             int width = type.Kind == FacilityLinkKind.Shaft ? StairSquare : StairNarrow;
-            int lead = Math.Max(VerticalLead, laneDepth + 32) / 4 * 4;
+            int span = (corridor.Max - corridor.Min) / 4 + 1;
+            int meters = corridor.Min + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, 60 + k) % (ulong)span) * 4;
             int floors = type.Min + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, 20 + k) % (ulong)(type.Max - type.Min + 1));
-            for (int attempt = 0; attempt < 2; attempt++)
+            bool deep = DeepEntry(source.Area.Id, to.Id);
+            if (deep) floors = type.Max;
+            // Derin girişte en çok kattan başlanır ve yer bulunana kadar birer kat azaltılır.
+            int attempts = deep ? 2 + type.Max - type.Min : 3;
+            for (int attempt = 0; attempt < attempts; attempt++)
             {
-                if (attempt == 1)
-                {
-                    if (floors == type.Min) break;
-
-                    floors = type.Min;
-                }
+                int lead = attempt == 0 ? laneDepth + meters * 16 : attempt == 1 || deep ? laneDepth + corridor.Min * 16 : laneDepth + 32;
+                lead = Math.Max(VerticalLead, lead) / 4 * 4;
+                if (deep) floors = type.Max - Math.Max(0, attempt - 1);
+                else if (attempt == 2) floors = type.Min;
 
                 int flights = 2 * floors;
                 int entryLanding = up ? flights : 0;
@@ -1507,7 +1514,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     if (!Free(p.Map(b), null, source.Id, 0, socket.Id, 0, out reason)) ok = false;
                 }
 
-                if (!ok) return null;
+                if (!ok) continue;
 
                 foreach (GridBox b in path) pending.Add(p.Map(b));
                 GridBox stairBox = p.Map(StairBox(lead, width, flights, entryLanding * Rise));
@@ -1686,6 +1693,19 @@ namespace ProjectProceduralPlaytime.Core.Facility
             reconnect = (arg & (1 << 8)) != 0;
             reverse = (arg & (1 << 30)) != 0;
             mask = (arg >> 9) & 0xFFFFF;
+        }
+
+        // Derin giriş kuralı: başka alandan bu alana dikey bağlantı en çok kat iner.
+        private bool DeepEntry(string from, string to)
+        {
+            if (from == to) return false;
+
+            foreach (FacilityContextRule rule in catalog.ContextRules)
+            {
+                if (rule.Kind == FacilityContextRuleKind.DeepEntry && rule.Areas.Count > 0 && rule.AppliesTo(to)) return true;
+            }
+
+            return false;
         }
 
         private FacilityLinkType VerticalType(string to, ulong id, int k)
