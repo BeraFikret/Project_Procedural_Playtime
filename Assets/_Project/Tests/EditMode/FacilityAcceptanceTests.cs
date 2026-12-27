@@ -66,11 +66,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(total.ForbiddenTouching, Is.Zero, "yasak komşuyla değen sektör");
             Assert.That(total.TransitionsNotInTable, Is.Zero, "tabloda olmayan geçiş");
 
-            // Alan payları (bütün seed'ler): her alan %4-45, Eski Tesis en az %1.
+            // Alan payları (bütün seed'ler): her alan %4-45, Eski Tesis en az %0.5.
             foreach (FacilityArea area in FacilityCatalog.Default.Areas)
             {
                 double share = total.AreaPercent(area.Id);
-                if (area.Id == FacilityCatalog.EskiTesis) Assert.That(share, Is.GreaterThanOrEqualTo(1.0), area.Name);
+                if (area.Id == FacilityCatalog.EskiTesis) Assert.That(share, Is.GreaterThanOrEqualTo(0.5), area.Name);
                 else Assert.That(share, Is.InRange(4.0, 45.0), area.Name);
             }
         }

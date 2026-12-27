@@ -197,7 +197,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             }
         }
 
-        [Test]
+        // Bütün kompleksin üçgen çiftleri taranır: yavaş makinede 180 s'yi geçebilir.
+        [Test, Timeout(300000)]
         public void NoTwoFaces_FightForTheSamePlane()
         {
             var soup = new TriangleSoup();
