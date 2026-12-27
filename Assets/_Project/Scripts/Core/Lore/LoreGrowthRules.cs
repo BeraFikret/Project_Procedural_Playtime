@@ -11,8 +11,8 @@ namespace ProjectProceduralPlaytime.Core.Lore
     /// başına alır; "not" yalnızca bilgidir. Bütün seçenekler yasaklanırsa en düşük öncelikli yasaktan başlayarak
     /// gevşetilir, liste hiç boş kalmaz.
     /// <para>
-    /// Hazır modül yalnızca bölge etiketi (katman, grup ya da departman kimliği) kapının bölgesine uyuyorsa aday olur;
-    /// ağırlığı satırın ağırlığı × ModuleWeightPerMille × derinlik eğrisi. Bölge etiketi olmayan modül büyümeye girmez.
+    /// Hazır modülün ağırlığı satırın ağırlığı × ModuleWeightPerMille × derinlik eğrisidir. Tesiste adaylar (alanı ve rolü
+    /// uyan modüller ve gri şablonlar) FacilityPlanner tarafından verilir ve yalnızca Apply ile kurallardan geçer.
     /// </para>
     /// Saf fonksiyondur (sorgunun alanlarından); son çağrının açıklaması Applied / Relaxed'dadır. Bellek ayırmaz
     /// (tamponlar ısınınca). Thread-safe değildir.
@@ -68,31 +68,15 @@ namespace ProjectProceduralPlaytime.Core.Lore
         public static ModuleDefinition ModuleOf(IGrowthTemplate template) =>
             template.Tag == GrowthTemplates.ModuleTag && template.GetVersion(0) is ModuleGrowthShape shape ? shape.Module : null;
 
-        /// <summary>Modülün bölge etiketi var mı (yoksa büyümeye girmez)?</summary>
-        public static bool HasRegionTag(ModuleDefinition module, LoreCatalog lore)
-        {
-            foreach (string tag in module.Tags)
-            {
-                if (lore.IsRegionId(tag)) return true;
-            }
-
-            return false;
-        }
-
-        /// <summary>Modülün bölge etiketlerinden biri bu bölgede mi?</summary>
-        public static bool FitsRegion(ModuleDefinition module, in RegionLabel region, LoreCatalog lore)
-        {
-            foreach (string tag in module.Tags)
-            {
-                if (lore.IsRegionId(tag) && region.Has(tag)) return true;
-            }
-
-            return false;
-        }
-
         public void GetWeights(in GrowthQuery query, List<GrowthWeight> output)
         {
             baseRules.GetWeights(query, output);
+            Apply(query, output);
+        }
+
+        /// <summary>Verilen ağırlık listesine kural satırlarını uygular (tesis adayları için; temel tablo okunmaz).</summary>
+        public void Apply(in GrowthQuery query, List<GrowthWeight> output)
+        {
             applied.Clear();
             relaxed.Clear();
             weights.Clear();
@@ -175,8 +159,7 @@ namespace ProjectProceduralPlaytime.Core.Lore
             ModuleDefinition module = t >= 0 ? modules[t] : null;
             if (module != null)
             {
-                if (!FitsRegion(module, query.Region, Lore)) isExcluded = true;
-                else w = w * Lore.ModuleWeightPerMille / LoreRule.PerMille * module.DepthCurve.WeightAt(query.DepthMeters);
+                w = w * Lore.ModuleWeightPerMille / LoreRule.PerMille * module.DepthCurve.WeightAt(query.DepthMeters);
             }
 
             weights.Add(isExcluded ? 0 : w);

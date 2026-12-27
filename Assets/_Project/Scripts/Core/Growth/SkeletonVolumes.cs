@@ -11,7 +11,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
     /// güney komşularıyla) seed'den hesaplanır, önbellekte tutulur. Henüz üretilmemiş siteler de ayrılmış sayılır:
     /// sonradan üretilen iskelet büyümüş bir odanın içine düşmez. Dünyanın tabanının altı da doludur.
     /// </summary>
-    public sealed class SkeletonVolumes
+    public sealed class SkeletonVolumes : ISkeletonSpace
     {
         private const int CacheLimit = 4096;
 

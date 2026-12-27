@@ -57,7 +57,9 @@ namespace ProjectProceduralPlaytime.World
 
         [Tooltip("Hazır oda modülleri (prefab + Bake). Kapılar açıldıkça büyüme şablonu olarak da seçilir. Boşsa modül yok.")]
         [SerializeField] private ModuleLibrary moduleLibrary;
-        [Tooltip("Lore verisi (katman, grup, departman, kurallar; docs/LORE.md). Boşsa başlangıç verisi.")]
+        [Tooltip("Dünyanın yerleşimi: tesis (varsayılan) ya da eski şaft iskeleti.")]
+        [SerializeField] private WorldLayout layout = WorldLayout.Facility;
+        [Tooltip("Tesis verisi (alanlar, bağlantı türleri, iniş kuralları, kural satırları; docs/LORE.md). Boşsa başlangıç verisi.")]
         [SerializeField] private LoreAsset lore;
         [Tooltip("En çok bu kadar portal ötedeki hücre görünür.")]
         [SerializeField] private int maxPortalHops = CellVisibility.DefaultMaxPortalHops;
@@ -358,7 +360,13 @@ namespace ProjectProceduralPlaytime.World
             }
 
             source = new SiteStructureSource(definition: definition);
+            definitionSet = true;
         }
+
+        private bool definitionSet;
+
+        /// <summary>Tesis yerleşiminin planlayıcısı (eski dünyada null; Awake'ten sonra).</summary>
+        public Core.Facility.FacilityPlanner Facility => growth?.Facility;
 
         /// <summary>Kapı açılınca üretim ve kaydı (Awake'ten sonra).</summary>
         public GrowthEngine Growth => growth;
@@ -743,6 +751,11 @@ namespace ProjectProceduralPlaytime.World
             }
 
             ClampSettings();
+            if (!definitionSet)
+            {
+                source = new SiteStructureSource(definition: layout == WorldLayout.Facility ? WorldDefinition.Facility : WorldDefinition.ShaftSites);
+            }
+
             locator = new CellLocator(source, worldSeed);
             double nearRange = loadRadius * settings.ChunkWorldSizeMeters;
             visibility = new CellVisibility(
@@ -765,8 +778,15 @@ namespace ProjectProceduralPlaytime.World
         {
             if (source.TryGetGrowth(worldSeed, out _)) return;
 
+            Core.Facility.FacilityCatalog facility = null;
+            if (lore != null && !lore.TryBuildFacility(out facility, out List<string> facilityErrors))
+            {
+                Debug.LogError("ChunkStreamer3D: tesis verisi geçersiz, başlangıç alanları kullanılıyor:\n" + string.Join("\n", facilityErrors), this);
+                facility = null;
+            }
+
             Core.Lore.LoreCatalog loreCatalog = null;
-            if (lore != null && !lore.TryBuildCatalog(out loreCatalog, out List<string> loreErrors))
+            if (lore != null && !lore.TryBuildCatalog(out loreCatalog, out List<string> loreErrors, facility))
             {
                 Debug.LogError("ChunkStreamer3D: lore verisi geçersiz, başlangıç verisi kullanılıyor:\n" + string.Join("\n", loreErrors), this);
                 loreCatalog = null;
@@ -777,7 +797,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 if (moduleLibrary.TryBuildCatalog(out Core.Modules.ModuleCatalog catalog, out List<string> errors))
                 {
-                    growthCatalog = GrowthCatalog.CreateDefault(catalog);
+                    growthCatalog = GrowthCatalog.CreateFor(source.Definition, catalog);
                 }
                 else
                 {
@@ -786,7 +806,7 @@ namespace ProjectProceduralPlaytime.World
                 }
             }
 
-            if (growthCatalog != null || loreCatalog != null) source.UseGrowth(growthCatalog, null, loreCatalog);
+            if (growthCatalog != null || loreCatalog != null || facility != null) source.UseGrowth(growthCatalog, null, loreCatalog, facility);
         }
 
         /// <summary>Lore verisini koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>

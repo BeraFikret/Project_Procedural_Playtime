@@ -167,9 +167,10 @@ MonoBehaviour:
   boxes:
   - center: {x: 0, y: 1.5, z: 0}
     size: {x: 5.5, y: 3, z: 5.5}
+  role: 0
   tags:
   - module-test
-  - kisitli
+  - alan:laboratuvar
   depthCurve: []
   maxPerSite: 1
 --- !u!1 &4275345053294311628

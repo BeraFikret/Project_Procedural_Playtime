@@ -48,7 +48,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             Object.DestroyImmediate(hierarchy);
             List<string> errors = ModuleAuthoringEditor.BakeAtPath(prefab.GetComponent<ModuleAuthoring>(), prefabPath, out string assetPath);
             foreach (string error in errors) Debug.LogError(error, prefab);
-            string warning = ModuleBaker.RegionWarning(prefab.GetComponent<ModuleAuthoring>());
+            string warning = ModuleBaker.AreaWarning(prefab.GetComponent<ModuleAuthoring>(), FacilityAreasMenu.AreaIdOf(prefabPath));
             if (warning != null) Debug.LogWarning(warning, prefab);
             return errors.Count == 0 ? AssetDatabase.LoadAssetAtPath<ModuleAsset>(assetPath) : null;
         }

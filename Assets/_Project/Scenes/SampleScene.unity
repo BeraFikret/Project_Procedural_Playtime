@@ -458,6 +458,8 @@ MonoBehaviour:
   doorMaterial: {fileID: 2100000, guid: bb6168aa21a365a4389889794449249a, type: 2}
   doorModels: {fileID: 0}
   moduleLibrary: {fileID: 11400000, guid: 4b59e6ab32e46fa4f8a3e8ee993f01b9, type: 2}
+  layout: 0
+  lore: {fileID: 11400000, guid: d4410b421cc92f74f8065c6134fa8491, type: 2}
   maxPortalHops: 8
   visibilityGraceSeconds: 3
   farRangeMeters: 512

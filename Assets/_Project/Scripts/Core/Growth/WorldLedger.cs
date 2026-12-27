@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Structures;
 
@@ -35,10 +36,14 @@ namespace ProjectProceduralPlaytime.Core.Growth
         private int[] stamps = new int[64];
         private int stamp;
 
-        public WorldLedger(GrowthCatalog catalog)
+        public WorldLedger(GrowthCatalog catalog, FacilityCatalog facility = null)
         {
             this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+            Facility = new FacilityState(facility);
         }
+
+        /// <summary>Tesis durumu (sektörler, kapı rolleri, parseller); satırların notlarından kurulur.</summary>
+        public FacilityState Facility { get; }
 
         public GrowthCatalog Catalog => catalog;
 
@@ -85,7 +90,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
                 case GrowthOutcome.Grown:
                     if (entry.SocketCell != fromCell) return entry.SocketCell;
                     catalog.TryGet(entry.TemplateId, out IGrowthTemplate template);
-                    return GrowthPiece.CellIdOf(entry.SocketId, template.GetVersion(entry.Version).CellOf(entry.EntrySocket));
+                    return GrowthPiece.CellIdOf(entry.SocketId, GrowthPiece.ShapeOf(entry, template).CellOf(entry.EntrySocket));
                 default: return 0;
             }
         }
@@ -177,6 +182,8 @@ namespace ProjectProceduralPlaytime.Core.Growth
                     break;
             }
 
+            Facility.Apply(entry, entry.Outcome == GrowthOutcome.Grown ? pieces[pieces.Count - 1] : null);
+
             bySocket[entry.SocketId] = entry;
             entries.Add(entry);
             Version++;
@@ -243,11 +250,11 @@ namespace ProjectProceduralPlaytime.Core.Growth
         }
 
         /// <summary>Metinden okuyup satırları sırayla uygular.</summary>
-        public static WorldLedger Read(TextReader reader, GrowthCatalog catalog)
+        public static WorldLedger Read(TextReader reader, GrowthCatalog catalog, FacilityCatalog facility = null)
         {
             if (reader == null) throw new ArgumentNullException(nameof(reader));
 
-            var ledger = new WorldLedger(catalog);
+            var ledger = new WorldLedger(catalog, facility);
             string line;
             while ((line = reader.ReadLine()) != null)
             {

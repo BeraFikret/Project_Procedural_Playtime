@@ -21,7 +21,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             GrowthQuery q = engine.LastQuery;
             var path = new List<IGrowthTemplate>(q.Path);
-            Query = new GrowthQuery(q.DepthMeters, q.ParentTag, q.SocketType, q.Region, q.ParentRegion, q.SkeletonDistance, path);
+            Query = new GrowthQuery(q.DepthMeters, q.ParentTag, q.SocketType, q.SkeletonDistance, path, q.AreaId, q.Access, q.ParentAreaId,
+                q.ParentAccess, q.Role, q.Floor, q.SectorRooms);
             FirstChoice = engine.LastFirstChoice;
             Stage = engine.LastStage;
             SiteLimitSkips = engine.LastSiteLimitSkips;

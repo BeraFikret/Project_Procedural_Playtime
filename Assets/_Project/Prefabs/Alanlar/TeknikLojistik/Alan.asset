@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 131ecf1d7b3ac24448bb7a9e415a7915, type: 3}
+  m_Name: Alan
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.AreaAsset
+  areaId: teknik
+  displayName: Teknik/Lojistik
+  access: 1
+  color: {r: 0.9411765, g: 0.5411765, b: 0.14117648, a: 1}
+  minRooms: 4
+  maxRooms: 40
+  supportPerMille: 250
+  neighbours:
+  - areaId: personel
+    weight: 1
+  - areaId: laboratuvar
+    weight: 1
+  - areaId: gizli
+    weight: 1
+  onlyBelow: 0
+  deepPerMille: 0

@@ -172,6 +172,9 @@ namespace ProjectProceduralPlaytime.EditorTools
             UpgradeToDoors(streamer, door);
             UpgradePortalHops(streamer);
 
+            // Tesis yerleşimi (bölüm 18): alan klasörleri ve tesis verisi; streamer'ın verisi boşsa atanır.
+            AssignIfEmpty(streamer, "lore", FacilityAreasMenu.CreateAreas());
+
             if (!player.TryGetComponent(out DoorInteractor interactor))
             {
                 interactor = player.AddComponent<DoorInteractor>();

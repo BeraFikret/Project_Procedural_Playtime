@@ -74,6 +74,9 @@ namespace ProjectProceduralPlaytime.World
             reached = null;
             if (!IsActive || structureStreamer == null || structureStreamer.TargetSite == null) return false;
 
+            // Tesis yerleşiminde şaft yoktur.
+            if (!structureStreamer.TargetSite.HasShaft) return false;
+
             int seed = structureStreamer.WorldSeed;
             WorldSettings settings = WorldSettings.Default;
             Site current = structureStreamer.TargetSite;

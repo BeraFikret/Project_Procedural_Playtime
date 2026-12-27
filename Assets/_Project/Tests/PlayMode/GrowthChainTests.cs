@@ -60,6 +60,68 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <summary>
+        /// Aynı gri perde denetimi tesis yerleşiminde (DESIGN.md bölüm 18): ilk ana koridorda kıpırdamadan, en derindeki
+        /// keşfedilmemiş parçanın kapıları açılır; her kapı arkası çizilip collider'ı hazır olunca kıpırdar.
+        /// </summary>
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator FacilityWorld_StandingStill_EveryDoorOpensOntoABuiltPiece_FiveDeep()
+        {
+            ModuleLibrary library = LoadSceneLibrary();
+            var stats = new Stats();
+            foreach (int seed in Seeds)
+            {
+                if (streamerObject != null)
+                {
+                    Object.Destroy(streamerObject);
+                    Object.Destroy(targetObject);
+                    yield return null;
+                }
+
+                CreateStreamer(modules: library, seed: seed, definition: WorldDefinition.Facility);
+                yield return WaitUntilIdle();
+                GrowthEngine growth = streamer.Growth;
+                Assert.AreEqual(1, growth.Ledger.Count, "başlangıçta yalnızca ilk ana koridor hazır olmalı");
+                GrowthPiece main = growth.Ledger.Pieces[0];
+                streamer.TeleportTarget(ChunkStreamer3D.StandingPosition(main.Cells[0].Rooms[0]));
+                yield return WaitUntilIdle();
+                Vector3 stand = targetObject.transform.position;
+
+                var open = new List<(ulong Cell, int Depth)> { (main.CellIds[0], 0) };
+                int depth = 0, opened = 0;
+                while (open.Count > 0 && depth < Levels && opened < MaxOpenings)
+                {
+                    int pick = 0;
+                    for (int i = 1; i < open.Count; i++) if (open[i].Depth > open[pick].Depth) pick = i;
+                    (ulong id, int level) = open[pick];
+                    open.RemoveAt(pick);
+                    for (int guard = 0; guard < 16; guard++)
+                    {
+                        Assert.IsTrue(growth.Ledger.TryGetCell(id, out StructureCell cell));
+                        int slot = FirstDoor(growth, cell);
+                        if (slot < 0) break;
+
+                        ulong behind = 0;
+                        opened++;
+                        yield return OpenAndWatch(cell, slot, stats, false, $"tesis seed {seed} derinlik {level}", value => behind = value);
+                        if (behind == 0 || !growth.Ledger.TryGetCell(behind, out StructureCell grown)) continue;
+
+                        depth = Mathf.Max(depth, level + 1);
+                        if (CountDoors(growth, grown) > 0) open.Add((behind, level + 1));
+                    }
+                }
+
+                Assert.AreEqual(stand, targetObject.transform.position, "oyuncu kıpırdadı");
+                stats.Depths.Add(depth);
+            }
+
+            Report(stats, "tesis yerleşimi");
+            Assert.AreEqual(0, stats.Bad, "arkası çizilip collider'ı hazır olmadan açılan kapı");
+            Assert.AreEqual(0, stats.ConnectedBad, "kural (a): arkası hazır olmadan açılan kapı");
+            foreach (int d in stats.Depths) Assert.That(d, Is.GreaterThanOrEqualTo(5), "5 parça derinliğe inilemedi");
+        }
+
+        /// <summary>
         /// Portal sınırının maliyeti (A3): aynı açılışlar 4 ve 8 sınırıyla; bütün kapılar açıkken oyuncunun yerinde
         /// görünürlük ve yenileme süresi, görünen hücre sayısı. Eşik yok (makineye bağlı); karşılaştırma içindir.
         /// </summary>

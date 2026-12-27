@@ -16,7 +16,12 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
     {
         private const string ScenePath = "Assets/_Project/Scenes/SampleScene.unity";
 
-        public static GrowthCatalog LoadGrowthCatalog(out int moduleCount)
+        /// <summary>Tesis yerleşiminin kataloğu (prosedürel + tesisin gri şablonları + sahnenin modülleri).</summary>
+        public static GrowthCatalog LoadFacilityCatalog(out int moduleCount) => Load(out moduleCount, true);
+
+        public static GrowthCatalog LoadGrowthCatalog(out int moduleCount) => Load(out moduleCount, false);
+
+        private static GrowthCatalog Load(out int moduleCount, bool facility)
         {
             Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Additive);
             try
@@ -33,7 +38,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 Assert.That(library, Is.Not.Null, "sahnede ChunkStreamer3D.moduleLibrary atanmamış");
                 Assert.That(library.TryBuildCatalog(out ModuleCatalog catalog, out var errors), string.Join("\n", errors));
                 moduleCount = library.Modules.Count;
-                return GrowthCatalog.CreateDefault(catalog);
+                return facility ? GrowthCatalog.CreateFacility(catalog) : GrowthCatalog.CreateDefault(catalog);
             }
             finally
             {

@@ -48,7 +48,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             lastMessage = $"Bake tamam: {assetPath}. Şimdi bu asset'i Module Library'nin listesine ekle.";
             Debug.Log(lastMessage, AssetDatabase.LoadAssetAtPath<ModuleAsset>(assetPath));
-            string warning = ModuleBaker.RegionWarning(authoring);
+            string warning = ModuleBaker.AreaWarning(authoring, FacilityAreasMenu.AreaIdOf(prefabPath));
             if (warning != null)
             {
                 lastMessage += "\nUyarı: " + warning;
@@ -65,7 +65,8 @@ namespace ProjectProceduralPlaytime.EditorTools
             bool created = asset == null;
             if (created) asset = CreateInstance<ModuleAsset>();
 
-            List<string> errors = ModuleBaker.Bake(authoring, asset, prefab);
+            // Alan klasöründeki modül o alanın olur (alan:<id>), rolü rol:<ad> etiketiyle yazılır.
+            List<string> errors = ModuleBaker.Bake(authoring, asset, prefab, FacilityAreasMenu.AreaIdOf(prefabPath));
             if (errors.Count > 0)
             {
                 if (created) DestroyImmediate(asset);

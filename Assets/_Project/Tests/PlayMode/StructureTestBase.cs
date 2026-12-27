@@ -44,7 +44,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <param name="farRange">Uzak halka mesafesi (metre); 0 ise kapalı (yalnızca yakın halka sınanır).</param>
-        /// <param name="definition">Dünya tanımı (test katmanları için); null ise varsayılan.</param>
+        /// <param name="definition">Dünya tanımı (test katmanları için); null ise eski şaft iskeleti (ShaftSites).</param>
         protected void CreateStreamer(
             bool withBody = false, float grace = 3f, float farRange = 0f, WorldDefinition definition = null, ModuleLibrary modules = null,
             int seed = Seed, int maxPortalHops = -1)
@@ -69,7 +69,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             streamerObject.SetActive(false);
             streamer = streamerObject.AddComponent<ChunkStreamer3D>();
             streamer.Configure(targetObject.transform, seed, 3, 5, 1, 2f, null, null, null, null, grace, farRange, maxPortalHops);
-            if (definition != null) streamer.UseDefinition(definition);
+            // Eski testler eski iskelet dünyasında çalışır; tesis testleri WorldDefinition.Facility verir.
+            streamer.UseDefinition(definition ?? WorldDefinition.ShaftSites);
             if (modules != null) streamer.UseModules(modules);
             streamerObject.SetActive(true);
         }

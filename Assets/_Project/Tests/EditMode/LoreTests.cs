@@ -2,199 +2,99 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Lore;
+using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.World;
 
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
-    /// <summary>Bölge haritası (DepartmentMap), lore verisi ve kural satırları.</summary>
+    /// <summary>Tesis verisi (alanlar, iniş kuralları, bağlantı türleri), kural satırları ve LoreAsset.</summary>
     public class LoreTests
     {
-        private static readonly int[] Seeds = { 12345, 0, -7, 1, 2, 3, 99, 2024, -12345, 777 };
         private static LoreCatalog Lore => LoreCatalog.Default;
+        private static FacilityCatalog Facility => FacilityCatalog.Default;
 
         [Test]
-        public void DefaultCatalog_IsValid_AndNamesEveryIdOnce()
+        public void DefaultCatalog_IsValid_AndRejectsBadRows()
         {
-            Assert.That(Lore.Layers.Count, Is.EqualTo(3));
-            Assert.That(Lore.Groups.Count, Is.EqualTo(10));
-            Assert.That(Lore.Departments.Count, Is.EqualTo(17));
-            Assert.That(Lore.Rules.Count, Is.EqualTo(9), "kural 1-8 (7 iki satır)");
-            Assert.That(Lore.IsRegionId("laboratuvarlar") && Lore.IsRegionId("kisitli") && Lore.IsRegionId("teknik"));
-            Assert.That(Lore.IsRegionId("module-test"), Is.False);
+            Assert.That(Lore.Rules.Count, Is.EqualTo(8), "kural 2-9 (1 kaldırıldı)");
             Assert.That(() => Lore.WithRules(Lore.Rules.Concat(new[] { Lore.Rules[0] })), Throws.ArgumentException, "tekrar eden kural kimliği");
+            var unknown = new LoreRule("bilinmeyen", new LoreCondition { Areas = new[] { "yok_boyle_alan" } }, LoreEffect.Note, null, "deneme");
+            Assert.That(LoreCatalog.TryCreate(Lore.Rules.Concat(new[] { unknown }), 3000, Facility, out _, out List<string> errors), Is.False);
+            Assert.That(errors.Single(), Does.Contain("bilinmeyen alan"));
         }
 
         [Test]
-        public void Map_IsDeterministic_SpawnIsYonetim_AndNoGroupIsInTheWrongLayer()
+        public void DefaultAreas_FollowTheDesign()
         {
-            int samples = 0, wrong = 0, spawnWrong = 0, edgeWrong = 0;
-            var perLayer = new int[Lore.Layers.Count];
-            foreach (int seed in Seeds)
+            Assert.That(Facility.Areas.Select(a => (a.Id, a.Access)), Is.EqualTo(new[]
             {
-                var map = new DepartmentMap(seed, Lore);
-                var again = new DepartmentMap(seed, Lore);
-                for (int x = -2000; x <= 2000; x += 137)
-                {
-                    for (int z = -2000; z <= 2000; z += 151)
-                    {
-                        for (int depth = 0; depth <= 3000; depth += 23)
-                        {
-                            RegionLabel a = map.Label(x, -depth, z), b = again.Label(x, -depth, z);
-                            Assert.That((b.LayerIndex, b.GroupIndex, b.DepartmentIndex), Is.EqualTo((a.LayerIndex, a.GroupIndex, a.DepartmentIndex)));
-                            samples++;
-                            perLayer[a.LayerIndex]++;
-                            if (!a.Group.IsInLayer(a.Layer.Id) || !a.Group.Allows(a.Layer.Id, depth) || a.Department.GroupId != a.Group.Id) wrong++;
+                (FacilityCatalog.HalkaAcik, 0), (FacilityCatalog.Yetimhane, 0), (FacilityCatalog.Personel, 1), (FacilityCatalog.Teknik, 1),
+                (FacilityCatalog.Laboratuvar, 2), (FacilityCatalog.Gizli, 3), (FacilityCatalog.EskiTesis, 3),
+            }));
+            string[] Neighbours(string id) => Facility.Area(id).Neighbours.Select(n => n.AreaId).ToArray();
+            Assert.That(Neighbours(FacilityCatalog.HalkaAcik), Is.EquivalentTo(new[] { FacilityCatalog.Yetimhane, FacilityCatalog.Personel }));
+            Assert.That(Neighbours(FacilityCatalog.Personel), Is.EquivalentTo(new[]
+                { FacilityCatalog.HalkaAcik, FacilityCatalog.Yetimhane, FacilityCatalog.Laboratuvar, FacilityCatalog.Teknik }));
+            Assert.That(Neighbours(FacilityCatalog.Gizli), Is.EquivalentTo(new[]
+                { FacilityCatalog.Laboratuvar, FacilityCatalog.Teknik, FacilityCatalog.EskiTesis }));
+            Assert.That(Facility.Area(FacilityCatalog.EskiTesis).OnlyBelow);
+            Assert.That(Facility.StartAreaId, Is.EqualTo(FacilityCatalog.HalkaAcik));
 
-                            // Katman sınırı en çok ±16 m oynar.
-                            int nominal = Lore.Layers.Count - 1;
-                            for (int i = 0; i < Lore.Layers.Count - 1; i++)
-                            {
-                                if (depth < Lore.Layers[i].BottomMeters - DepartmentMap.EdgeJitterMeters) { nominal = i; break; }
-                                if (depth < Lore.Layers[i].BottomMeters + DepartmentMap.EdgeJitterMeters) { nominal = -1; break; }
-                            }
+            // Bilinmeyen komşu: Türkçe hata.
+            var bad = new FacilityArea("bozuk", "Bozuk", 0, 0, 4, 8, 0, new[] { new FacilityAreaLink("yok", 1) });
+            Assert.That(FacilityCatalog.TryCreate(Facility.Areas.Concat(new[] { bad }), Facility.Sizes, Facility.LinkTypes, Facility.LandingRules,
+                Facility.StartAreaId, out _, out List<string> errors), Is.False);
+            Assert.That(string.Join("\n", errors), Does.Contain("komşu alan yok"));
+        }
 
-                            if (nominal >= 0 && a.LayerIndex != nominal) edgeWrong++;
-                        }
-                    }
-                }
+        // Kabul: 20+ odalı laboratuvar kare şaft, 20+ odalı yetimhane merdiven; sonuç yalnızca veri değişince değişir.
+        [Test]
+        public void LandingRules_AreData_AndOnlyTheDataChangesTheResult()
+        {
+            Assert.That(Facility.LandingFor(FacilityCatalog.Laboratuvar, 24, 0, out LandingRule lab), Is.EqualTo(LandingKind.SquareShaft));
+            Assert.That(lab.Id, Is.EqualTo("kisitli-saft"));
+            Assert.That(Facility.LandingFor(FacilityCatalog.Yetimhane, 24, 0, out _), Is.EqualTo(LandingKind.Stairs));
+            Assert.That(Facility.LandingFor(FacilityCatalog.Gizli, 12, 0, out _), Is.EqualTo(LandingKind.Stairs));
+            Assert.That(Facility.LandingFor(FacilityCatalog.Personel, 8, 0, out _), Is.EqualTo(LandingKind.None));
+            Assert.That(Facility.LandingFor(FacilityCatalog.Laboratuvar, 24, 1, out _), Is.EqualTo(LandingKind.None), "şaft bütün katlara iner");
 
-                for (int r = 0; r <= 120; r += 20)
-                {
-                    RegionLabel s = map.Label(r * 0.7, -5, r * 0.7);
-                    if (s.Group.Id != "yonetim") spawnWrong++;
-                }
-            }
-
-            TestContext.WriteLine($"{samples} nokta: katmanlar {string.Join(", ", perLayer)}; yanlış katmanda grup {wrong}, " +
-                                  $"sınır dışı katman {edgeWrong}, spawn'da Yönetim olmayan {spawnWrong}");
-            Assert.That(wrong, Is.Zero, "yanlış katmanda grup");
-            Assert.That(edgeWrong, Is.Zero, "katman sınırı ±16 m'den fazla oynuyor");
-            Assert.That(spawnWrong, Is.Zero, "spawn çevresi Yönetim değil");
+            // Laboratuvar satırı merdivene çevrilince sonuç değişir; başka hiçbir şey değişmez.
+            var rows = Facility.LandingRules.Select(r => r.Id == "kisitli-saft"
+                ? new LandingRule(r.Id, r.Areas, r.MinRooms, r.MaxRooms, LandingKind.Stairs, r.Reason, r.MinFloor, r.MaxFloor) : r).ToList();
+            var changed = new FacilityCatalog(Facility.Areas, Facility.Sizes, Facility.LinkTypes, rows, Facility.StartAreaId);
+            Assert.That(changed.LandingFor(FacilityCatalog.Laboratuvar, 24, 0, out _), Is.EqualTo(LandingKind.Stairs));
+            Assert.That(changed.LandingFor(FacilityCatalog.Yetimhane, 24, 0, out _), Is.EqualTo(LandingKind.Stairs));
         }
 
         [Test]
-        public void Map_GroupsAppear_OzelProjelerOnlyBelow900m()
+        public void Rules_Multiply_Note_AndRelaxSoTheListIsNeverEmpty()
         {
-            var counts = new Dictionary<string, int>();
-            int shallowOzel = 0;
-            var map = new DepartmentMap(12345, Lore);
-            for (int x = -4000; x <= 4000; x += 97)
-            {
-                for (int z = -4000; z <= 4000; z += 389)
-                {
-                    for (int depth = 0; depth <= 3000; depth += 31)
-                    {
-                        RegionLabel a = map.Label(x, -depth, z);
-                        counts.TryGetValue(a.Group.Id, out int n);
-                        counts[a.Group.Id] = n + 1;
-                        if (a.Group.Id == "ozel_projeler" && depth < 900) shallowOzel++;
-                    }
-                }
-            }
-
-            TestContext.WriteLine(string.Join(", ", counts.OrderBy(p => p.Key).Select(p => $"{p.Key} {p.Value}")));
-            Assert.That(counts.Count, Is.EqualTo(Lore.Groups.Count), "her grup bir yerde görünmeli");
-            Assert.That(shallowOzel, Is.Zero);
-        }
-
-        // Kabul: komşu departman hücrelerinin en az %60'ı aynı grupta (ilgili departmanlar kümelenir).
-        [Test]
-        public void NeighbouringDepartmentCells_MostlyShareAGroup()
-        {
-            long pairs = 0, same = 0, sameLayer = 0, sameLayerSame = 0;
-            foreach (int seed in Seeds)
-            {
-                var map = new DepartmentMap(seed, Lore);
-                for (int i = -8; i < 8; i++)
-                {
-                    for (int k = -8; k < 8; k++)
-                    {
-                        for (int j = -47; j < 0; j++)
-                        {
-                            RegionLabel a = SiteLabel(map, i, j, k);
-                            foreach ((int di, int dj, int dk) in new[] { (1, 0, 0), (0, 1, 0), (0, 0, 1) })
-                            {
-                                if (j + dj >= 0) continue;
-
-                                RegionLabel b = SiteLabel(map, i + di, j + dj, k + dk);
-                                pairs++;
-                                if (a.GroupIndex == b.GroupIndex) same++;
-                                if (a.LayerIndex != b.LayerIndex) continue;
-
-                                sameLayer++;
-                                if (a.GroupIndex == b.GroupIndex) sameLayerSame++;
-                            }
-                        }
-                    }
-                }
-            }
-
-            double ratio = same / (double)pairs;
-            TestContext.WriteLine($"{pairs} komşu departman hücresi çifti: aynı grupta %{100.0 * ratio:F1}; " +
-                                  $"aynı katmandakiler arasında %{100.0 * sameLayerSame / sameLayer:F1}");
-            Assert.That(ratio, Is.GreaterThanOrEqualTo(0.60));
-        }
-
-        private static RegionLabel SiteLabel(DepartmentMap map, int i, int j, int k)
-        {
-            map.DepartmentSite(i, j, k, out double x, out double y, out double z);
-            return map.Label(x, y, z);
-        }
-
-        [Test]
-        public void Rules_Multiply_Forbid_PreferFirst_AndRelaxSoTheListIsNeverEmpty()
-        {
-            GrowthCatalog catalog = GrowthCatalog.Default;
+            GrowthCatalog catalog = GrowthCatalog.Facility;
             var baseRules = GrowthRuleTable.CreateDefault(catalog);
             var rules = new LoreGrowthRules(baseRules, catalog, Lore);
-            var output = new List<GrowthWeight>();
-            var expected = new List<GrowthWeight>();
-            IGrowthTemplate corridor = Template(GrowthTemplates.Corridor), large = Template(GrowthTemplates.LargeRoom);
+            var list = new List<GrowthWeight> { new GrowthWeight(FacilityTemplates.Room, LoreRule.PerMille), new GrowthWeight(FacilityTemplates.Alcove, LoreRule.PerMille) };
 
-            // Kural 5: Yönetim'de küçük oda x3, öbürleri değişmez.
-            GrowthQuery yonetim = Query("yonetim", "idare", 10, "corridor", ParentAt("yonetim", "idare"));
-            baseRules.GetWeights(yonetim, expected);
-            rules.GetWeights(yonetim, output);
+            // Kural 5: halka açık alanda oda kapısı → gri oda x3.
+            rules.Apply(Query(FacilityCatalog.HalkaAcik, 0, FacilityCatalog.HalkaAcik, 0, "R"), list);
             Assert.That(rules.Applied.Select(r => r.Id), Has.Member("5-ofis"));
-            Assert.That(Weight(output, GrowthTemplates.SmallRoom), Is.EqualTo(Weight(expected, GrowthTemplates.SmallRoom) * 3000));
-            Assert.That(Weight(output, GrowthTemplates.Corridor), Is.EqualTo(Weight(expected, GrowthTemplates.Corridor) * 1000));
+            // Çıkış ağırlıkları binde ölçeklidir: oran önemlidir.
+            long room = list.Single(w => w.TemplateId == FacilityTemplates.Room).Weight;
+            long alcove = list.Single(w => w.TemplateId == FacilityTemplates.Alcove).Weight;
+            Assert.That(room, Is.EqualTo(3 * alcove));
 
-            // Kural 1: grup değişiyor → kısa koridor önce; kural 2: erişim artıyor → not.
-            GrowthQuery change = Query("arastirma", "laboratuvarlar", 200, "corridor", ParentAt("yonetim", "idare"));
-            rules.GetWeights(change, output);
-            Assert.That(output.Single(w => w.TemplateId == GrowthTemplates.ShortCorridor).Preferred, Is.GreaterThan(0));
-            Assert.That(rules.Applied.Select(r => r.Id), Is.SupersetOf(new[] { "1-gecis", "2-kontrollu" }));
+            // Kural 2: erişim artıyor → kontrol noktası notu.
+            var link = new List<GrowthWeight>();
+            rules.Apply(Query(FacilityCatalog.Laboratuvar, 2, FacilityCatalog.Personel, 1, "K"), link);
+            Assert.That(rules.Applied.Single(r => r.Id == "2-kontrollu").Mark, Is.EqualTo("kontrol noktası"));
 
-            // Kural 3: art arda üç geçit → koridor/kavşak yasak (kısa koridorun "önce dene"sini de ezer).
-            GrowthQuery streak = Query("arastirma", "laboratuvarlar", 200, "corridor", ParentAt("yonetim", "idare"), corridor, corridor, Template(GrowthTemplates.Junction));
-            rules.GetWeights(streak, output);
-            foreach (GrowthWeight w in output.Where(w => Template(w.TemplateId).Tag is GrowthTemplates.CorridorTag or GrowthTemplates.JunctionTag))
-            {
-                Assert.That((w.Weight, w.Preferred), Is.EqualTo((0, 0)), w.TemplateId);
-            }
-
-            // Kural 4 ve 6: Test Alanı'nda büyük oda x3, ama yolun son 4 parçasında büyük oda varsa yasak.
-            GrowthQuery test = Query("arastirma", "test_alani", 400, "room", ParentAt("arastirma", "test_alani"), corridor);
-            baseRules.GetWeights(test, expected);
-            rules.GetWeights(test, output);
-            Assert.That(Weight(output, GrowthTemplates.LargeRoom), Is.EqualTo(Weight(expected, GrowthTemplates.LargeRoom) * 3000));
-            GrowthQuery afterLarge = Query("arastirma", "test_alani", 400, "corridor", ParentAt("arastirma", "test_alani"), corridor, large);
-            rules.GetWeights(afterLarge, output);
-            Assert.That(Weight(output, GrowthTemplates.LargeRoom), Is.Zero);
-
-            // Kural 7: Eski Tesis'te koridor x2, büyük oda x0.3.
-            GrowthQuery eski = Query("eski_laboratuvar", "eski_laboratuvar_dep", 2500, "room", ParentAt("eski_laboratuvar", "eski_laboratuvar_dep"));
-            baseRules.GetWeights(eski, expected);
-            rules.GetWeights(eski, output);
-            Assert.That(Weight(output, GrowthTemplates.Corridor), Is.EqualTo(Weight(expected, GrowthTemplates.Corridor) * 2000));
-            Assert.That(Weight(output, GrowthTemplates.LargeRoom), Is.EqualTo(Weight(expected, GrowthTemplates.LargeRoom) * 300));
-
-            // Hepsi yasak: en düşük öncelikli yasak gevşer, liste boş kalmaz.
+            // Hepsi yasak: yasak gevşer, liste boş kalmaz.
             var forbidAll = new LoreRule("hepsi-yasak", LoreCondition.Always, LoreEffect.Forbid, new[] { GrowthRule.Any }, "deneme", priority: -5);
             var strict = new LoreGrowthRules(baseRules, catalog, Lore.WithRules(Lore.Rules.Concat(new[] { forbidAll })));
-            strict.GetWeights(yonetim, output);
+            var output = new List<GrowthWeight> { new GrowthWeight(FacilityTemplates.Room, LoreRule.PerMille) };
+            strict.Apply(Query(FacilityCatalog.Personel, 1, FacilityCatalog.Personel, 1, "R"), output);
             Assert.That(output.Sum(w => w.Weight), Is.GreaterThan(0), "liste boş kaldı");
             Assert.That(strict.Relaxed.Select(r => r.Id), Has.Member("hepsi-yasak"));
         }
@@ -205,20 +105,15 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             var row = new LoreRuleData
             {
-                id = "deneme-orta-oda-yok", reason = "Deneme: orta oda hiç gelmesin.", effect = LoreEffect.Forbid,
-                targets = new[] { GrowthTemplates.MediumRoom }, priority = 10,
+                id = "deneme-nis-once", reason = "Deneme: oda kapılarının arkasında önce niş.", effect = LoreEffect.PreferFirst,
+                targets = new[] { FacilityTemplates.Alcove }, roles = new[] { "R" }, priority = 10,
             };
             LoreCatalog withRow = Lore.WithRules(Lore.Rules.Concat(new[] { row.ToRule() }));
-            var plain = new GrowthRun(12345);
-            var changed = new GrowthRun(12345, lore: withRow);
-            plain.Open(300);
-            changed.Open(300);
-            int mediumBefore = plain.Engine.Ledger.Pieces.Count(p => p.Template.Id == GrowthTemplates.MediumRoom);
-            int mediumAfter = changed.Engine.Ledger.Pieces.Count(p => p.Template.Id == GrowthTemplates.MediumRoom);
-            TestContext.WriteLine($"orta oda: kuralsız {mediumBefore}, veri satırıyla {mediumAfter}");
-            Assert.That(mediumBefore, Is.GreaterThan(0));
-            Assert.That(mediumAfter, Is.Zero);
-            Assert.That(Text(changed.Engine.Ledger), Is.Not.EqualTo(Text(plain.Engine.Ledger)));
+            WorldLedger plain = Run(12345, null), changed = Run(12345, withRow);
+            int Alcoves(WorldLedger l) => l.Pieces.Count(p => p.Template.Id == FacilityTemplates.Alcove);
+            TestContext.WriteLine($"niş: kuralsız {Alcoves(plain)}, veri satırıyla {Alcoves(changed)}");
+            Assert.That(Alcoves(changed), Is.GreaterThan(Alcoves(plain) + 20));
+            Assert.That(Text(changed), Is.Not.EqualTo(Text(plain)));
         }
 
         [Test]
@@ -227,24 +122,40 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var asset = UnityEngine.ScriptableObject.CreateInstance<LoreAsset>();
             try
             {
-                asset.Fill(Lore);
-                Assert.That(asset.TryBuildCatalog(out LoreCatalog built, out List<string> errors), string.Join("\n", errors));
-                Assert.That(built.Layers.Select(l => (l.Id, l.TopMeters, l.BottomMeters, l.Access, l.AccessAt(1000))),
-                    Is.EqualTo(Lore.Layers.Select(l => (l.Id, l.TopMeters, l.BottomMeters, l.Access, l.AccessAt(1000)))));
-                Assert.That(built.Groups.Select(g => (g.Id, g.Weight, g.MinDepthMeters)), Is.EqualTo(Lore.Groups.Select(g => (g.Id, g.Weight, g.MinDepthMeters))));
-                Assert.That(built.Rules.Select(r => (r.Id, r.Effect, r.FactorPerMille, r.Priority)),
-                    Is.EqualTo(Lore.Rules.Select(r => (r.Id, r.Effect, r.FactorPerMille, r.Priority))));
-                var map = new DepartmentMap(5, Lore);
-                var builtMap = new DepartmentMap(5, built);
-                for (int d = 0; d < 3000; d += 37)
-                {
-                    Assert.That(builtMap.Label(300, -d, -700).DepartmentIndex, Is.EqualTo(map.Label(300, -d, -700).DepartmentIndex));
-                }
+                asset.Fill(Lore, Facility);
+                Assert.That(asset.TryBuildFacility(out FacilityCatalog facility, out List<string> errors), string.Join("\n", errors));
+                Assert.That(asset.TryBuildCatalog(out LoreCatalog built, out errors, facility), string.Join("\n", errors));
+                Assert.That(built.Rules.Select(r => (r.Id, r.Effect, r.FactorPerMille, r.Priority, r.Mark)),
+                    Is.EqualTo(Lore.Rules.Select(r => (r.Id, r.Effect, r.FactorPerMille, r.Priority, r.Mark))));
+                Assert.That(facility.Areas.Select(a => (a.Id, a.Access, a.MinRooms, a.MaxRooms)),
+                    Is.EqualTo(Facility.Areas.Select(a => (a.Id, a.Access, a.MinRooms, a.MaxRooms))), "alan listesi boşken başlangıç alanları");
+                Assert.That(facility.LandingRules.Select(r => (r.Id, r.Kind, r.MinRooms, r.MaxRooms, r.MinFloor, r.MaxFloor)),
+                    Is.EqualTo(Facility.LandingRules.Select(r => (r.Id, r.Kind, r.MinRooms, r.MaxRooms, r.MinFloor, r.MaxFloor))));
+                Assert.That(facility.LinkTypes.Select(t => (t.Id, t.MinLengthMeters, t.MaxLengthMeters, t.Areas.Count)),
+                    Is.EqualTo(Facility.LinkTypes.Select(t => (t.Id, t.MinLengthMeters, t.MaxLengthMeters, t.Areas.Count))));
+
+                // Alan asset'i de aynı alanı geri verir.
+                var area = UnityEngine.ScriptableObject.CreateInstance<AreaAsset>();
+                area.Fill(Facility.Area(FacilityCatalog.Gizli));
+                FacilityArea back = area.ToArea();
+                UnityEngine.Object.DestroyImmediate(area);
+                FacilityArea gizli = Facility.Area(FacilityCatalog.Gizli);
+                Assert.That((back.Id, back.Access, back.ColorRgb, back.DeepPerMille, back.Neighbours.Count),
+                    Is.EqualTo((gizli.Id, gizli.Access, gizli.ColorRgb, gizli.DeepPerMille, gizli.Neighbours.Count)));
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(asset);
             }
+        }
+
+        private static WorldLedger Run(int seed, LoreCatalog lore)
+        {
+            var source = new SiteStructureSource(definition: WorldDefinition.Facility);
+            if (lore != null) source.UseGrowth(null, null, lore);
+            GrowthEngine engine = source.Growth(seed);
+            new FacilityExplorer(engine).Open(300, false);
+            return engine.Ledger;
         }
 
         private static string Text(WorldLedger ledger)
@@ -254,27 +165,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             return writer.ToString();
         }
 
-        private static IGrowthTemplate Template(string id)
-        {
-            Assert.That(GrowthCatalog.Default.TryGet(id, out IGrowthTemplate t), id);
-            return t;
-        }
-
-        private static long Weight(List<GrowthWeight> list, string id) => list.Where(w => w.TemplateId == id).Sum(w => (long)w.Weight);
-
-        private static RegionLabel ParentAt(string group, string department) => Label(group, department, 0);
-
-        private static RegionLabel Label(string group, string department, int depth)
-        {
-            int g = Lore.GroupIndexOf(group);
-            int d = Enumerable.Range(0, Lore.Departments.Count).First(i => Lore.Departments[i].Id == department);
-            int layer = Enumerable.Range(0, Lore.Layers.Count).First(i => Lore.Groups[g].IsInLayer(Lore.Layers[i].Id));
-            if (group == "personel" && depth >= 150) layer = 1;
-            return new RegionLabel(Lore, layer, g, d, Lore.Layers[layer].AccessAt(depth));
-        }
-
-        private static GrowthQuery Query(string group, string department, int depth, string parentTag, RegionLabel parent,
-            params IGrowthTemplate[] path) =>
-            new GrowthQuery(depth, parentTag, "door", Label(group, department, depth), parent, path.Length, path);
+        private static GrowthQuery Query(string area, int access, string parentArea, int parentAccess, string role) =>
+            new GrowthQuery(0, FacilityTemplates.CorridorTag, "door", 1, new List<IGrowthTemplate>(), area, access, parentArea, parentAccess, role, 0, 12);
     }
 }

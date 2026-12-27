@@ -23,6 +23,11 @@ namespace ProjectProceduralPlaytime.Core.Growth
         private readonly GridBox[] boxes;
         private readonly Socket[] sockets;
 
+        /// <summary>Boy, genişlik (1/16 m) ve kol sayısı (kare şaftta genişlik = boy).</summary>
+        public int Length => length;
+        public int Width => width;
+        public int Flights => flights;
+
         /// <param name="doors">Kapılı sahanlıklar; ilki 0 (giriş).</param>
         public StairwellGrowthShape(int length, int width, int flights, IReadOnlyList<int> doors)
         {

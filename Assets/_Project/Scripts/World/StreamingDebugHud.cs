@@ -1,6 +1,7 @@
 using System.Text;
 using ProjectProceduralPlaytime.Core.Coordinates;
 using ProjectProceduralPlaytime.Core.Generation;
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Interiors;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
@@ -157,12 +158,28 @@ namespace ProjectProceduralPlaytime.World
             AppendLore(s);
         }
 
-        // Bağlam: oyuncunun bölgesi ve son kapı kararında şartı tutan kuralların kimlikleri ve gerekçeleri.
+        // Bağlam: oyuncunun alanı, sektörü ve katı; son kapının rolü, ne geldiği ve şartı tutan kurallar (neden geldi).
         private void AppendLore(ChunkStreamer3D s)
         {
-            Vector3 p = s.TargetPosition;
-            builder.Append("\nBölge: ").Append(s.Growth.Map.Label(p.x, p.y, p.z).ToString());
-            builder.Append("\nSon kapı: ").Append(s.Growth.LastQuery.Region.ToString());
+            FacilityPlanner facility = s.Growth.Facility;
+            if (facility != null)
+            {
+                Vector3 p = s.TargetPosition;
+                FacilityState state = s.Growth.Ledger.Facility;
+                int u = StructureUnits.PerMeter;
+                FacilitySector here = state.SectorAt(Mathf.RoundToInt(p.x * u), Mathf.RoundToInt(p.y * u), Mathf.RoundToInt(p.z * u));
+                builder.Append("\nAlan: ");
+                if (here == null) builder.Append("sektör dışı (bağlantı)");
+                else builder.Append(here.Area.Name).Append(" (erişim ").Append(here.Area.Access).Append(")   Sektör: ").Append(here.ToString());
+                builder.Append("\nSon kapı: rol ").Append(RoleName(facility.LastRole));
+                if (facility.LastSector != null) builder.Append(", ").Append(facility.LastSector.Area.Name);
+                if (facility.LastNote.Length > 0) builder.Append(" → ").Append(facility.LastNote);
+            }
+            else
+            {
+                builder.Append("\nSon kapı:");
+            }
+
             builder.Append(" (").Append(s.Growth.LastStage).Append(')');
             var rules = s.Growth.LastAppliedRules;
             if (rules.Count == 0) builder.Append("\n  kural yok");
@@ -174,6 +191,29 @@ namespace ProjectProceduralPlaytime.World
 
             var relaxed = s.Growth.LastRelaxedRules;
             for (int i = 0; i < relaxed.Count; i++) builder.Append("\n  gevşetildi: ").Append(relaxed[i].Id);
+        }
+
+        private static string RoleName(DoorRole role)
+        {
+            switch (role)
+            {
+                case DoorRole.SectorEntrance: return "sektör girişi";
+                case DoorRole.FloorStart: return "kat başı";
+                case DoorRole.SideCorridor: return "yan koridor";
+                case DoorRole.Room: return "oda";
+                case DoorRole.RoomWithSupport: return "destekli oda";
+                case DoorRole.Support: return "destek";
+                case DoorRole.CorridorEnd: return "koridor ucu";
+                case DoorRole.Hub: return "merkez";
+                case DoorRole.Landing: return "iniş";
+                case DoorRole.Stair: return "merdiven";
+                case DoorRole.LowerHall: return "alt kat holü";
+                case DoorRole.SectorLink: return "sektör bağlantısı";
+                case DoorRole.DeepLanding: return "derin iniş";
+                case DoorRole.DeepStair: return "derin merdiven";
+                case DoorRole.DeepEntrance: return "Eski Tesis girişi";
+                default: return "yok";
+            }
         }
 
         private void AppendNoclip()
@@ -206,6 +246,8 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(site.Coord.X).Append(", ").Append(site.Coord.Z);
             builder.Append("   Tier: ").Append(site.Tier);
             builder.Append("   Ebeveyn: ").Append(site.HasParent ? SiteDirectionName(site.ParentDirection) : "yok (kök)");
+            if (!site.HasShaft) return;
+
             ShaftShape shape = site.Shape;
             builder.Append("\nŞaft: ").Append(shape.Size == ShaftSize.Giant ? "dev " : "orta ");
             if (shape.Form == ShaftForm.Polygon)

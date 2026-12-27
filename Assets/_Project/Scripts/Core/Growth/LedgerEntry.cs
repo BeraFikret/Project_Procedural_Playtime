@@ -42,10 +42,16 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public string LockReason { get; }
 
+        /// <summary>Ölçüsü kayıttan kurulan şablonun yerleşim metni (ILayoutTemplate); yoksa null.</summary>
+        public string Layout { get; }
+
+        /// <summary>Tesis notu (rol, parsel, sektör; FacilityNotes); yoksa null.</summary>
+        public string Notes { get; }
+
         private LedgerEntry(
             int sequence, GrowthOutcome outcome, ulong socketId, ulong socketCell, int socketSlot, string templateId, int version,
             int quarterTurns, int offsetX, int offsetY, int offsetZ, GrowthFrame frame, int entrySocket, ulong otherSocketId,
-            ulong otherCell, int otherSlot, bool socketOwnsDoor, string lockReason)
+            ulong otherCell, int otherSlot, bool socketOwnsDoor, string lockReason, string layout = null, string notes = null)
         {
             Sequence = sequence;
             Outcome = outcome;
@@ -65,13 +71,15 @@ namespace ProjectProceduralPlaytime.Core.Growth
             OtherSlot = otherSlot;
             SocketOwnsDoor = socketOwnsDoor;
             LockReason = lockReason;
+            Layout = string.IsNullOrEmpty(layout) ? null : layout;
+            Notes = string.IsNullOrEmpty(notes) ? null : notes;
         }
 
         public static LedgerEntry Grown(
             int sequence, in GrowthSocket socket, string templateId, int version, int quarterTurns, int dx, int dy, int dz,
-            int entrySocket) =>
+            int entrySocket, string layout = null, string notes = null) =>
             new LedgerEntry(sequence, GrowthOutcome.Grown, socket.Id, socket.CellId, socket.Slot, templateId, version,
-                quarterTurns, dx, dy, dz, socket.Frame, entrySocket, 0, 0, 0, true, null);
+                quarterTurns, dx, dy, dz, socket.Frame, entrySocket, 0, 0, 0, true, null, layout, notes);
 
         public static LedgerEntry Connected(int sequence, in GrowthSocket socket, in GrowthSocket other, bool socketOwnsDoor) =>
             new LedgerEntry(sequence, GrowthOutcome.Connected, socket.Id, socket.CellId, socket.Slot, null, 0, 0, 0, 0, 0,
@@ -81,7 +89,10 @@ namespace ProjectProceduralPlaytime.Core.Growth
             new LedgerEntry(sequence, GrowthOutcome.Locked, socketId, cell, slot, null, 0, 0, 0, 0, 0, default, -1, 0, 0, 0,
                 true, reason ?? "yer yok");
 
-        /// <summary>Tek satır: alanlar '|' ile; nedenin içindeki '|' ve satır sonu boşluk olur.</summary>
+        /// <summary>
+        /// Tek satır: alanlar '|' ile; nedenin içindeki '|' ve satır sonu boşluk olur. Yerleşim ya da not varsa iki
+        /// alan daha eklenir (22 alan); eski 20 alanlı satırlar okunmaya devam eder.
+        /// </summary>
         public string ToLine()
         {
             var b = new StringBuilder(128);
@@ -95,20 +106,21 @@ namespace ProjectProceduralPlaytime.Core.Growth
             Hex(b, OtherSocketId).Append('|');
             Hex(b, OtherCell).Append('|').Append(OtherSlot).Append('|').Append(SocketOwnsDoor ? 1 : 0).Append('|');
             b.Append((LockReason ?? string.Empty).Replace('|', ' ').Replace('\n', ' ').Replace('\r', ' '));
+            if (Layout != null || Notes != null) b.Append('|').Append(Layout ?? string.Empty).Append('|').Append(Notes ?? string.Empty);
             return b.ToString();
         }
 
         public static LedgerEntry Parse(string line)
         {
             string[] f = (line ?? string.Empty).Split('|');
-            if (f.Length != 20) throw new FormatException($"Kayıt satırı bozuk ({f.Length} alan): {line}");
+            if (f.Length != 20 && f.Length != 22) throw new FormatException($"Kayıt satırı bozuk ({f.Length} alan): {line}");
 
             var outcome = (GrowthOutcome)Int(f[1]);
             var frame = new GrowthFrame(BitConverter.Int64BitsToDouble((long)U64(f[11])), Int(f[12]),
                 BitConverter.Int64BitsToDouble((long)U64(f[13])));
             return new LedgerEntry(Int(f[0]), outcome, U64(f[2]), U64(f[3]), Int(f[4]), f[5].Length == 0 ? null : f[5],
                 Int(f[6]), Int(f[7]), Int(f[8]), Int(f[9]), Int(f[10]), frame, Int(f[14]), U64(f[15]), U64(f[16]), Int(f[17]),
-                f[18] == "1", outcome == GrowthOutcome.Locked ? f[19] : null);
+                f[18] == "1", outcome == GrowthOutcome.Locked ? f[19] : null, f.Length == 22 ? f[20] : null, f.Length == 22 ? f[21] : null);
         }
 
         private static StringBuilder Hex(StringBuilder b, ulong value) => b.Append(value.ToString("X16", CultureInfo.InvariantCulture));

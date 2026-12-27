@@ -35,7 +35,8 @@ MonoBehaviour:
     tags: []
   tags:
   - module-test
-  - kisitli
+  - alan:laboratuvar
+  - rol:oda
   depthCurve: []
   maxPerSite: 1
   aiNodes:

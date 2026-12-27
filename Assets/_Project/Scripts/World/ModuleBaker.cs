@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Modules;
 using ProjectProceduralPlaytime.Core.Structures;
 using UnityEngine;
@@ -16,26 +17,42 @@ namespace ProjectProceduralPlaytime.World
         private const float AxisDot = 0.9998f;
 
         /// <summary>
-        /// Bake uyarısı (hata değil): modülün bölge etiketi (katman, grup ya da departman kimliği, docs/LORE.md) yoksa
-        /// modül büyümeye girmez. Uyarı metni ya da null.
+        /// Bake uyarısı (hata değil): modül bir alan klasöründe (Prefabs/Alanlar/<Alan>/) değilse alanı yoktur ve
+        /// kapı arkasında büyümez. areaId: klasörün alanı (Editor bulur) ya da null. Uyarı metni ya da null.
         /// </summary>
-        public static string RegionWarning(ModuleAuthoring authoring, Core.Lore.LoreCatalog lore = null)
+        public static string AreaWarning(ModuleAuthoring authoring, string areaId)
         {
-            if (authoring == null) return null;
+            if (authoring == null || !string.IsNullOrEmpty(areaId)) return null;
 
-            lore = lore ?? Core.Lore.LoreCatalog.Default;
             foreach (string tag in authoring.Tags)
             {
-                if (lore.IsRegionId(tag)) return null;
+                if (tag != null && tag.StartsWith(FacilityModules.AreaPrefix)) return null;
             }
 
             string who = string.IsNullOrEmpty(authoring.ModuleId) ? authoring.name : authoring.ModuleId;
-            return $"{who}: bölge etiketi yok (ör. 'kisitli', 'arastirma', 'laboratuvarlar'; liste docs/LORE.md). " +
-                   "Bu modül kapı arkasında büyümez.";
+            return $"{who}: alan klasöründe değil (Assets/_Project/Prefabs/Alanlar/<Alan>/). Bu modül kapı arkasında büyümez.";
+        }
+
+        /// <summary>Modülün etiketleri: kendi etiketleri, alan (alan:<id>) ve rol (rol:<ad>).</summary>
+        public static string[] TagsOf(ModuleAuthoring authoring, string areaId)
+        {
+            var list = new List<string>();
+            foreach (string tag in authoring.Tags)
+            {
+                if (string.IsNullOrEmpty(tag) || tag.StartsWith(FacilityModules.RolePrefix)) continue;
+                if (!string.IsNullOrEmpty(areaId) && tag.StartsWith(FacilityModules.AreaPrefix)) continue;
+
+                list.Add(tag);
+            }
+
+            if (!string.IsNullOrEmpty(areaId)) list.Add(FacilityModules.AreaPrefix + areaId);
+            list.Add(FacilityModules.RolePrefix + FacilityModules.Roles[(int)authoring.Role]);
+            return list.ToArray();
         }
 
         /// <param name="prefab">Asset'in göstereceği prefab; null ise authoring'in kendi nesnesi.</param>
-        public static List<string> Bake(ModuleAuthoring authoring, ModuleAsset target, GameObject prefab = null)
+        /// <param name="areaId">Alan klasörünün alanı (Editor bulur); null ise etiketlerdeki alan:… kalır.</param>
+        public static List<string> Bake(ModuleAuthoring authoring, ModuleAsset target, GameObject prefab = null, string areaId = null)
         {
             var errors = new List<string>();
             if (authoring == null)
@@ -109,7 +126,7 @@ namespace ProjectProceduralPlaytime.World
 
             // Core denetimi geçici bir kopyada; hata yoksa hedefe yazılır.
             var curve = new List<ModuleDepthKey>(authoring.DepthCurve);
-            string[] tags = ToArray(authoring.Tags);
+            string[] tags = TagsOf(authoring, areaId);
             ModuleAsset probe = ScriptableObject.CreateInstance<ModuleAsset>();
             try
             {

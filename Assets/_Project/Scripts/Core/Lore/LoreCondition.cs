@@ -6,29 +6,38 @@ namespace ProjectProceduralPlaytime.Core.Lore
 {
     /// <summary>
     /// Kuralın şartları: verilen her alan sağlanmalıdır (VE). Boş liste / varsayılan değer "hepsi" demektir. Alanlar
-    /// yalnızca GrowthQuery'den okunur (konum ve yol). Yol öğeleri şablon kimliği ya da "tag:etiket"tir. Kurulduktan
-    /// sonra (katalog oluşunca) değiştirilmez.
+    /// yalnızca GrowthQuery'den okunur (konum, kapının rolü, alan ve yol). Yol öğeleri şablon kimliği ya da
+    /// "tag:etiket"tir. Kurulduktan sonra (katalog oluşunca) değiştirilmez.
     /// </summary>
     public sealed class LoreCondition
     {
         private static readonly string[] None = new string[0];
 
-        public string[] Layers { get; set; } = None;
-        public string[] Groups { get; set; } = None;
-        public string[] Departments { get; set; } = None;
+        /// <summary>Kapının arkasının alanı (tesis alanı kimliği).</summary>
+        public string[] Areas { get; set; } = None;
+
+        /// <summary>Kapının bulunduğu (ebeveynin) alanı.</summary>
+        public string[] ParentAreas { get; set; } = None;
+
+        /// <summary>Kapının rolü (tek harf, Facility.DoorRole: "R" oda, "T" destekli oda, "H" merkez...).</summary>
+        public string[] Roles { get; set; } = None;
+
         public string[] SocketTypes { get; set; } = None;
         public string[] ParentTags { get; set; } = None;
-        public string[] ParentDepartments { get; set; } = None;
 
         public int MinDepthMeters { get; set; } = int.MinValue;
         public int MaxDepthMeters { get; set; } = int.MaxValue;
         public int MinAccess { get; set; } = int.MinValue;
         public int MaxAccess { get; set; } = int.MaxValue;
+        public int MinFloor { get; set; } = int.MinValue;
+        public int MaxFloor { get; set; } = int.MaxValue;
+        public int MinSectorRooms { get; set; } = int.MinValue;
+        public int MaxSectorRooms { get; set; } = int.MaxValue;
         public int MinSkeletonDistance { get; set; } = int.MinValue;
         public int MaxSkeletonDistance { get; set; } = int.MaxValue;
 
-        /// <summary>null: önemsiz; true/false: grup değişmeli / değişmemeli.</summary>
-        public bool? GroupChanges { get; set; }
+        /// <summary>null: önemsiz; true/false: alan değişmeli / değişmemeli.</summary>
+        public bool? AreaChanges { get; set; }
 
         /// <summary>null: önemsiz; true/false: erişim artmalı / artmamalı.</summary>
         public bool? AccessIncreases { get; set; }
@@ -50,30 +59,20 @@ namespace ProjectProceduralPlaytime.Core.Lore
         {
             if (query.DepthMeters < MinDepthMeters || query.DepthMeters > MaxDepthMeters) return false;
             if (!Contains(SocketTypes, query.SocketType) || !Contains(ParentTags, query.ParentTag)) return false;
-            if (SkeletonDistanceOutside(query.SkeletonDistance)) return false;
+            if (query.SkeletonDistance < MinSkeletonDistance || query.SkeletonDistance > MaxSkeletonDistance) return false;
 
-            RegionLabel region = query.Region;
-            bool needsRegion = Layers.Length > 0 || Groups.Length > 0 || Departments.Length > 0 || MinAccess != int.MinValue ||
-                               MaxAccess != int.MaxValue;
-            if (needsRegion)
+            bool needsArea = Areas.Length > 0 || MinAccess != int.MinValue || MaxAccess != int.MaxValue;
+            if (needsArea)
             {
-                if (!region.IsValid) return false;
-                if (!Contains(Layers, region.Layer.Id) || !Contains(Groups, region.Group.Id) ||
-                    !Contains(Departments, region.Department.Id))
-                {
-                    return false;
-                }
-
-                if (region.Access < MinAccess || region.Access > MaxAccess) return false;
+                if (!query.HasArea || !Contains(Areas, query.AreaId)) return false;
+                if (query.Access < MinAccess || query.Access > MaxAccess) return false;
             }
 
-            if (ParentDepartments.Length > 0 &&
-                (!query.ParentRegion.IsValid || !Contains(ParentDepartments, query.ParentRegion.Department.Id)))
-            {
-                return false;
-            }
-
-            if (GroupChanges.HasValue && query.GroupChanges != GroupChanges.Value) return false;
+            if (ParentAreas.Length > 0 && (query.ParentAreaId == null || !Contains(ParentAreas, query.ParentAreaId))) return false;
+            if (Roles.Length > 0 && !Contains(Roles, query.Role)) return false;
+            if (query.Floor < MinFloor || query.Floor > MaxFloor) return false;
+            if (query.SectorRooms < MinSectorRooms || query.SectorRooms > MaxSectorRooms) return false;
+            if (AreaChanges.HasValue && query.AreaChanges != AreaChanges.Value) return false;
             if (AccessIncreases.HasValue && query.AccessIncreases != AccessIncreases.Value) return false;
 
             IReadOnlyList<IGrowthTemplate> path = query.Path;
@@ -133,8 +132,6 @@ namespace ProjectProceduralPlaytime.Core.Lore
 
             return false;
         }
-
-        private bool SkeletonDistanceOutside(int distance) => distance < MinSkeletonDistance || distance > MaxSkeletonDistance;
 
         private static bool Contains(string[] list, string value) => list.Length == 0 || Array.IndexOf(list, value) >= 0;
     }

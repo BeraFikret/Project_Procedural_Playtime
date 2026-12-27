@@ -1,12 +1,11 @@
 using System.Collections.Generic;
-using ProjectProceduralPlaytime.Core.Lore;
 
 namespace ProjectProceduralPlaytime.Core.Growth
 {
     /// <summary>
-    /// Kurallara sorulan bağlam. Yalnızca kapının konumundan ve kapıya giden YOLDAN türer (dünyadaki toplam
-    /// sayılardan değil): derinlik, bölge (katman, grup, departman, erişim), soket türü, ebeveynin etiketi ve bölgesi,
-    /// iskeletten uzaklık (parça sayısı) ve yolun son parçaları.
+    /// Kurallara sorulan bağlam. Yalnızca kapının konumundan, kapının rolünden ve kapıya giden YOLDAN türer (dünyadaki
+    /// toplam sayılardan değil): derinlik, soket türü, ebeveynin etiketi, iskeletten uzaklık, yolun son parçaları;
+    /// tesiste ayrıca kapının alanı ve ebeveyninin alanı (erişimleriyle), kapının rolü, kat ve sektörün oda sayısı.
     /// </summary>
     public readonly struct GrowthQuery
     {
@@ -20,41 +19,59 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public string SocketType { get; }
 
-        /// <summary>Kapının bölgesi: dış yüzünün 4 m önündeki nokta. Lore verisi yoksa geçersiz (IsValid false).</summary>
-        public RegionLabel Region { get; }
-
-        /// <summary>Ebeveynin bölgesi: parçada büyüdüğü kapının bölgesi, iskelette kapının 4 m içi.</summary>
-        public RegionLabel ParentRegion { get; }
-
         /// <summary>İskeletten kaç parça uzakta (iskeletin kapısı 0, ilk parçanın kapısı 1).</summary>
         public int SkeletonDistance { get; }
 
-        /// <summary>Yolun parçaları, en yakından (ebeveyn) geriye; en çok GrowthPath.MaxLength.</summary>
+        /// <summary>Yolun parçaları, en yakından (ebeveyn) geriye; en çok GrowthEngine.MaxPathLength.</summary>
         public IReadOnlyList<IGrowthTemplate> Path { get; }
 
+        /// <summary>Tesiste kapının arkasının alanı (yoksa null).</summary>
+        public string AreaId { get; }
+        public int Access { get; }
+
+        /// <summary>Kapının bulunduğu (ebeveynin) alanı (yoksa null).</summary>
+        public string ParentAreaId { get; }
+        public int ParentAccess { get; }
+
+        /// <summary>Kapının rolü, tek harf (Facility.DoorRole); rolsüzse boş.</summary>
+        public string Role { get; }
+
+        public int Floor { get; }
+
+        /// <summary>Kapının arkasındaki sektörün oda sayısı (ihtiyaç listesi); yoksa 0.</summary>
+        public int SectorRooms { get; }
+
         public GrowthQuery(int depthMeters, string parentTag, string socketType)
-            : this(depthMeters, parentTag, socketType, default, default, 0, null)
+            : this(depthMeters, parentTag, socketType, 0, null)
         {
         }
 
-        public GrowthQuery(int depthMeters, string parentTag, string socketType, RegionLabel region, RegionLabel parentRegion,
-            int skeletonDistance, IReadOnlyList<IGrowthTemplate> path)
+        public GrowthQuery(int depthMeters, string parentTag, string socketType, int skeletonDistance, IReadOnlyList<IGrowthTemplate> path,
+            string areaId = null, int access = 0, string parentAreaId = null, int parentAccess = 0, string role = null, int floor = 0,
+            int sectorRooms = 0)
         {
             DepthMeters = depthMeters;
             ParentTag = parentTag;
             SocketType = socketType;
-            Region = region;
-            ParentRegion = parentRegion;
             SkeletonDistance = skeletonDistance;
             Path = path ?? NoPath;
+            AreaId = areaId;
+            Access = access;
+            ParentAreaId = parentAreaId;
+            ParentAccess = parentAccess;
+            Role = role ?? string.Empty;
+            Floor = floor;
+            SectorRooms = sectorRooms;
         }
 
-        /// <summary>Grup değişiyor mu (ebeveynin grubundan farklı bir gruba açılıyor)?</summary>
-        public bool GroupChanges => Region.IsValid && ParentRegion.IsValid && Region.GroupIndex != ParentRegion.GroupIndex;
+        public bool HasArea => AreaId != null;
+
+        /// <summary>Alan değişiyor mu (ebeveynin alanından farklı bir alana açılıyor)?</summary>
+        public bool AreaChanges => AreaId != null && ParentAreaId != null && AreaId != ParentAreaId;
 
         /// <summary>Erişim artıyor mu?</summary>
-        public bool AccessIncreases => Region.IsValid && ParentRegion.IsValid && Region.Access > ParentRegion.Access;
+        public bool AccessIncreases => AreaId != null && ParentAreaId != null && Access > ParentAccess;
 
-        public override string ToString() => $"{DepthMeters} m, {ParentTag}, {SocketType}, {Region}";
+        public override string ToString() => HasArea ? $"{AreaId} ({Role}), kat {Floor}" : $"{DepthMeters} m, {ParentTag}, {SocketType}";
     }
 }

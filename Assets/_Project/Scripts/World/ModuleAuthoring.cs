@@ -19,23 +19,29 @@ namespace ProjectProceduralPlaytime.World
             new ModuleBoxAuthoring(new Vector3(0f, 1.5f, 0f), new Vector3(5.5f, 3f, 5.5f)),
         };
 
+        [Tooltip("Tesisteki rolü: oda (tek kapı; destekli oda iki kapı), destek, merkez …")]
+        [SerializeField] private ModuleRole role = ModuleRole.Oda;
+
+        [Tooltip("Ek etiketler. Alan etiketi (alan:…) Bake'te klasörden (Prefabs/Alanlar/<Alan>/) yazılır.")]
         [SerializeField] private string[] tags = new string[0];
 
         [Tooltip("Derinliğe göre ağırlık; boşsa her derinlikte 1.")]
         [SerializeField] private List<ModuleDepthKey> depthCurve = new List<ModuleDepthKey>();
 
-        [Tooltip("Bir sitede en çok kaç kez yerleşir.")]
+        [Tooltip("Bir sektörde (eski dünyada sitede) en çok kaç kez yerleşir.")]
         [SerializeField] private int maxPerSite = 1;
 
         public string ModuleId => moduleId;
         public IReadOnlyList<ModuleBoxAuthoring> Boxes => boxes;
         public IReadOnlyList<string> Tags => tags;
+        public ModuleRole Role => role;
         public IReadOnlyList<ModuleDepthKey> DepthCurve => depthCurve;
         public int MaxPerSite => maxPerSite;
 
         public void Configure(string id, IEnumerable<ModuleBoxAuthoring> volume, string[] moduleTags = null, int perSite = 1,
-            IEnumerable<ModuleDepthKey> curve = null)
+            IEnumerable<ModuleDepthKey> curve = null, ModuleRole moduleRole = ModuleRole.Oda)
         {
+            role = moduleRole;
             moduleId = id;
             boxes = new List<ModuleBoxAuthoring>(volume);
             tags = moduleTags ?? new string[0];

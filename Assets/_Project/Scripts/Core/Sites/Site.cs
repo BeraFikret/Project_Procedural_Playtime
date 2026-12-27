@@ -33,7 +33,10 @@ namespace ProjectProceduralPlaytime.Core.Sites
         public StructureCell ShaftCell { get; }
 
         /// <summary>Şaftın iç dolgusu (bantlar istendikçe üretilir).</summary>
-        public Interiors.ShaftInterior Interior => (Interiors.ShaftInterior)ShaftCell.Interior;
+        public Interiors.ShaftInterior Interior => (Interiors.ShaftInterior)ShaftCell?.Interior;
+
+        /// <summary>Şaftı var mı (tesis yerleşiminde yoktur)?</summary>
+        public bool HasShaft => Shaft != null;
 
         public bool HasParent { get; }
 
@@ -150,6 +153,6 @@ namespace ProjectProceduralPlaytime.Core.Sites
             for (int i = 0; i < scratch.Count; i++) output.Add(cells[scratch[i]]);
         }
 
-        public override string ToString() => $"{Coord} tier {Tier} {Shape.Form} {Shape.Size} {Shape.DescribeSize()} {Shape.DepthMeters:F0} m";
+        public override string ToString() => !HasShaft ? $"{Coord} (şaftsız)" : $"{Coord} tier {Tier} {Shape.Form} {Shape.Size} {Shape.DescribeSize()} {Shape.DepthMeters:F0} m";
     }
 }

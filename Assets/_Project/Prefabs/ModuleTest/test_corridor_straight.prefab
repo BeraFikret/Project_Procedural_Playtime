@@ -307,9 +307,10 @@ MonoBehaviour:
   boxes:
   - center: {x: 0, y: 1.5, z: 0}
     size: {x: 3.5, y: 3, z: 7.5}
+  role: 3
   tags:
   - module-test
-  - yonetim
+  - alan:halka_acik
   depthCurve: []
   maxPerSite: 2
 --- !u!1 &8941410715018641546

@@ -35,7 +35,8 @@ MonoBehaviour:
     tags: []
   tags:
   - module-test
-  - yonetim
+  - alan:halka_acik
+  - rol:koridor
   depthCurve: []
   maxPerSite: 2
   aiNodes:

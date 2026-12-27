@@ -1,96 +1,90 @@
 using System;
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Lore;
 using UnityEngine;
 
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Lore verisi (katmanlar, gruplar, departmanlar, kurallar) Inspector'da düzenlenebilir. Yeni asset başlangıç
-    /// verisiyle (docs/LORE.md) dolar. Akış bunu Core'un düz verisine (LoreCatalog) çevirir; atanmamışsa başlangıç
-    /// verisi kullanılır. Kural eklemek için kod gerekmez: satır eklenir.
+    /// Tesis verisi Inspector'da düzenlenebilir (DESIGN.md bölüm 18): alanlar (AreaAsset, Prefabs/Alanlar/&lt;Alan&gt;/),
+    /// sektör bağlantısı türleri, iniş kuralları ve kural satırları. Yeni asset başlangıç verisiyle (docs/LORE.md)
+    /// dolar; alan listesi boşsa başlangıç alanları kullanılır. Kural, bağlantı türü ya da iniş kuralı eklemek için kod
+    /// gerekmez: satır eklenir.
     /// </summary>
     [CreateAssetMenu(menuName = "ProjectProceduralPlaytime/Lore Data", fileName = "LoreData")]
     public sealed class LoreAsset : ScriptableObject
     {
-        [SerializeField] private string spawnGroup = "yonetim";
-        [SerializeField] private int spawnRadiusMeters = 128;
-        [Tooltip("Bölgesine uyan modülün ağırlığı gri odalara göre (binde; 3000 = x3).")]
+        [Tooltip("Alana uyan modülün ağırlığı gri odalara göre (binde; 3000 = x3).")]
         [SerializeField] private int moduleWeightPerMille = 3000;
-        [SerializeField] private List<LoreLayerData> layers = new List<LoreLayerData>();
-        [SerializeField] private List<LoreGroupData> groups = new List<LoreGroupData>();
-        [SerializeField] private List<LoreDepartmentData> departments = new List<LoreDepartmentData>();
+        [Tooltip("Başlangıç sektörünün alanı.")]
+        [SerializeField] private string startArea = FacilityCatalog.HalkaAcik;
+        [Tooltip("Boşsa başlangıç alanları (docs/LORE.md).")]
+        [SerializeField] private List<AreaAsset> areas = new List<AreaAsset>();
+        [SerializeField] private List<LinkTypeData> linkTypes = new List<LinkTypeData>();
+        [SerializeField] private List<LandingRuleData> landingRules = new List<LandingRuleData>();
         [SerializeField] private List<LoreRuleData> rules = new List<LoreRuleData>();
 
-        private void Reset() => Fill(LoreCatalog.Default);
+        public IReadOnlyList<AreaAsset> Areas => areas;
 
-        /// <summary>Asset'i verilen katalogla doldurur (başlangıç verisi ya da testler).</summary>
-        public void Fill(LoreCatalog catalog)
+        private void Reset() => Fill(LoreCatalog.Default, FacilityCatalog.Default);
+
+        /// <summary>Asset'i verilen kataloglarla doldurur (alan asset'leri ayrıca atanır: SetAreas).</summary>
+        public void Fill(LoreCatalog catalog, FacilityCatalog facility)
         {
-            spawnGroup = catalog.SpawnGroupId;
-            spawnRadiusMeters = catalog.SpawnRadiusMeters;
             moduleWeightPerMille = catalog.ModuleWeightPerMille;
-            layers = new List<LoreLayerData>();
-            foreach (LoreLayer l in catalog.Layers)
-            {
-                bool deep = l.DeepAccessFromMeters != int.MaxValue;
-                layers.Add(new LoreLayerData
-                {
-                    id = l.Id, name = l.Name, topMeters = l.TopMeters, bottomMeters = l.BottomMeters, access = l.Access,
-                    deepAccessFromMeters = deep ? l.DeepAccessFromMeters : 0, deepAccess = l.DeepAccess,
-                    lightTop = (float)l.LightTop, lightBottom = (float)l.LightBottom,
-                });
-            }
-
-            groups = new List<LoreGroupData>();
-            foreach (LoreGroup g in catalog.Groups)
-            {
-                groups.Add(new LoreGroupData
-                {
-                    id = g.Id, name = g.Name, color = g.Color, weight = g.Weight, layers = g.Layers,
-                    minDepthMeters = g.MinDepthMeters == int.MinValue ? 0 : g.MinDepthMeters,
-                    maxDepthMeters = g.MaxDepthMeters == int.MaxValue ? 0 : g.MaxDepthMeters,
-                });
-            }
-
-            departments = new List<LoreDepartmentData>();
-            foreach (LoreDepartment d in catalog.Departments)
-            {
-                departments.Add(new LoreDepartmentData { id = d.Id, name = d.Name, group = d.GroupId, weight = d.Weight });
-            }
-
             rules = new List<LoreRuleData>();
             foreach (LoreRule r in catalog.Rules) rules.Add(LoreRuleData.From(r));
+            facility = facility ?? FacilityCatalog.Default;
+            startArea = facility.StartAreaId;
+            linkTypes = new List<LinkTypeData>();
+            foreach (FacilityLinkType t in facility.LinkTypes) linkTypes.Add(LinkTypeData.From(t));
+            landingRules = new List<LandingRuleData>();
+            foreach (LandingRule l in facility.LandingRules) landingRules.Add(LandingRuleData.From(l));
         }
 
-        /// <summary>Core kataloğu; veri geçersizse false ve Türkçe hatalar.</summary>
-        public bool TryBuildCatalog(out LoreCatalog catalog, out List<string> errors)
+        public void SetAreas(IEnumerable<AreaAsset> list) => areas = new List<AreaAsset>(list);
+
+        /// <summary>Tesis kataloğu; veri geçersizse false ve Türkçe hatalar.</summary>
+        public bool TryBuildFacility(out FacilityCatalog catalog, out List<string> errors)
         {
             errors = new List<string>();
             catalog = null;
             try
             {
-                var l = new List<LoreLayer>();
-                foreach (LoreLayerData d in layers)
+                var a = new List<FacilityArea>();
+                foreach (AreaAsset asset in areas)
                 {
-                    l.Add(new LoreLayer(d.id, d.name, d.topMeters, d.bottomMeters, d.access, d.lightTop, d.lightBottom,
-                        d.deepAccessFromMeters > 0 ? d.deepAccessFromMeters : int.MaxValue, d.deepAccess));
+                    if (asset != null) a.Add(asset.ToArea());
                 }
 
-                var g = new List<LoreGroup>();
-                foreach (LoreGroupData d in groups)
-                {
-                    g.Add(new LoreGroup(d.id, d.name, d.color, d.weight, d.layers,
-                        d.minDepthMeters != 0 ? d.minDepthMeters : int.MinValue, d.maxDepthMeters != 0 ? d.maxDepthMeters : int.MaxValue));
-                }
+                FacilityCatalog d = FacilityCatalog.Default;
+                IEnumerable<FacilityArea> list = a.Count > 0 ? a : (IEnumerable<FacilityArea>)d.Areas;
+                var l = new List<FacilityLinkType>();
+                foreach (LinkTypeData t in linkTypes) l.Add(t.ToLinkType());
+                var r = new List<LandingRule>();
+                foreach (LandingRuleData x in landingRules) r.Add(x.ToRule());
+                catalog = new FacilityCatalog(list, d.Sizes, l.Count > 0 ? l : (IEnumerable<FacilityLinkType>)d.LinkTypes,
+                    r.Count > 0 ? r : (IEnumerable<LandingRule>)d.LandingRules, string.IsNullOrEmpty(startArea) ? d.StartAreaId : startArea);
+                return true;
+            }
+            catch (ArgumentException exception)
+            {
+                errors.AddRange(exception.Message.Split('\n'));
+                return false;
+            }
+        }
 
-                var dep = new List<LoreDepartment>();
-                foreach (LoreDepartmentData d in departments) dep.Add(new LoreDepartment(d.id, d.name, d.group, d.weight));
-
+        /// <summary>Kural kataloğu (alan kimlikleri facility'ye göre denetlenir); veri geçersizse false ve Türkçe hatalar.</summary>
+        public bool TryBuildCatalog(out LoreCatalog catalog, out List<string> errors, FacilityCatalog facility = null)
+        {
+            errors = new List<string>();
+            catalog = null;
+            try
+            {
                 var r = new List<LoreRule>();
                 foreach (LoreRuleData d in rules) r.Add(d.ToRule());
-
-                catalog = new LoreCatalog(l, g, dep, r, spawnGroup, spawnRadiusMeters, moduleWeightPerMille);
+                catalog = new LoreCatalog(r, moduleWeightPerMille, facility ?? FacilityCatalog.Default);
                 return true;
             }
             catch (ArgumentException exception)

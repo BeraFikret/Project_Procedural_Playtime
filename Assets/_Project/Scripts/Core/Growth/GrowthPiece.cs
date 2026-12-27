@@ -57,7 +57,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
             Index = index;
             Entry = entry;
             Template = template;
-            Shape = template.GetVersion(entry.Version);
+            Shape = ShapeOf(entry, template);
             GrowthFrame frame = entry.Frame;
             int t = entry.QuarterTurns, dx = entry.OffsetX, dy = entry.OffsetY, dz = entry.OffsetZ;
 
@@ -94,6 +94,10 @@ namespace ProjectProceduralPlaytime.Core.Growth
             links.Add(new PortalLink(entry.SocketCell, entry.SocketSlot, Sockets[e].CellId, Sockets[e].Slot));
             Rebuild();
         }
+
+        /// <summary>Satırın biçimi: yerleşim metni varsa ondan (ILayoutTemplate), yoksa şablonun sürümü.</summary>
+        public static GrowthShape ShapeOf(LedgerEntry entry, IGrowthTemplate template) =>
+            entry.Layout != null && template is ILayoutTemplate layout ? layout.Build(entry.Layout) : template.GetVersion(entry.Version);
 
         /// <summary>Parçanın e. hücresinin kimliği: giriş soketinden türer (açılma sırasından bağımsız).</summary>
         public static ulong CellIdOf(ulong entrySocketId, int cell) =>

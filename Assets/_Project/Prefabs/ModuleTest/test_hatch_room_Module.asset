@@ -35,7 +35,8 @@ MonoBehaviour:
     tags: []
   tags:
   - module-test
-  - eski_tesis
+  - alan:eski_tesis
+  - rol:oda
   depthCurve: []
   maxPerSite: 1
   aiNodes:
