@@ -42,6 +42,11 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         GrowthType = 25,
         GrowthVersion = 26,
 
+        // Bölge etiketi (DepartmentMap). Girdi: Voronoi hücresi (x, y, z) ya da katman sınırının yatay hücresi.
+        LoreGroupSite = 27,
+        LoreDepartmentSite = 28,
+        LoreLayerEdge = 29,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }

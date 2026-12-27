@@ -31,7 +31,16 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
 
         /// <summary>Kararın kayda yazılma payı (ms).</summary>
         public List<double> ApplyMilliseconds { get; } = new List<double>();
+
+        /// <summary>Kararın bağlam + kural payı (ms).</summary>
+        public List<double> ContextMilliseconds { get; } = new List<double>();
         public List<(GrowthDoorRef Door, LedgerEntry Entry)> Decisions { get; } = new List<(GrowthDoorRef, LedgerEntry)>();
+
+        /// <summary>RecordContext açıksa her kararın bağlamı (Decisions ile aynı sırada).</summary>
+        public List<GrowthContextSnapshot> Context { get; } = new List<GrowthContextSnapshot>();
+
+        /// <summary>Kararların bağlamı kaydedilsin mi (süre ölçümünün dışında; bellek ayırır)?</summary>
+        public bool RecordContext { get; set; }
 
         /// <summary>Açma denemesinde çıkan hatalar (kabul: 0).</summary>
         public List<string> Exceptions { get; } = new List<string>();
@@ -50,12 +59,13 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         /// <param name="exitPercent">Seçimin yüzde kaçı parça çıkışlarından (zincirler derinleşsin).</param>
-        public GrowthRun(int seed, int siteRadius = 1, int exitPercent = 70, GrowthCatalog catalog = null)
+        public GrowthRun(int seed, int siteRadius = 1, int exitPercent = 70, GrowthCatalog catalog = null,
+            Core.Lore.LoreCatalog lore = null, IGrowthRules rules = null)
         {
             Seed = seed;
             this.exitPercent = exitPercent;
             Source = new SiteStructureSource();
-            if (catalog != null) Source.UseGrowth(catalog);
+            if (catalog != null || lore != null || rules != null) Source.UseGrowth(catalog, rules, lore);
             Engine = Source.Growth(seed);
 
             double half = Source.Settings.SiteCellSizeMeters * (siteRadius + 0.5);
@@ -119,7 +129,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 Milliseconds.Add(watch.Elapsed.TotalMilliseconds);
                 HadCollection.Add(GC.CollectionCount(0) != collections);
                 ApplyMilliseconds.Add(Engine.LastApplyMilliseconds);
+                ContextMilliseconds.Add(Engine.LastContextMilliseconds);
                 Decisions.Add((door, entry));
+                if (RecordContext) Context.Add(new GrowthContextSnapshot(Engine));
                 opened++;
                 for (int p = before; p < Engine.Ledger.Pieces.Count; p++)
                 {

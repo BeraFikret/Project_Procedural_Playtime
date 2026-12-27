@@ -30,6 +30,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         private readonly Dictionary<int, GrowthEngine> growth = new Dictionary<int, GrowthEngine>();
         private GrowthCatalog growthCatalog;
         private IGrowthRules growthRules;
+        private Lore.LoreCatalog growthLore;
 
         /// <param name="useCache">false ise her site her istekte yeniden üretilir (yalnızca testler için).</param>
         /// <param name="definition">Dünyanın katman listesi; null ise WorldDefinition.Default.</param>
@@ -49,14 +50,16 @@ namespace ProjectProceduralPlaytime.Core.Sites
 
         /// <summary>
         /// Büyümenin şablonları ve kuralları (M8). Yalnızca o seed'in büyümesi başlamadan önce verilir; null ise
-        /// prosedürel set ve varsayılan tablo.
+        /// prosedürel set ve varsayılan tablo. lore null ise varsayılan lore verisi (docs/LORE.md); rules null ise
+        /// lore kuralları (temel tablo + lore satırları).
         /// </summary>
-        public void UseGrowth(GrowthCatalog catalog, IGrowthRules rules = null)
+        public void UseGrowth(GrowthCatalog catalog, IGrowthRules rules = null, Lore.LoreCatalog lore = null)
         {
             if (growth.Count > 0) throw new InvalidOperationException("Büyüme başladıktan sonra şablonlar değiştirilemez.");
 
             growthCatalog = catalog;
             growthRules = rules;
+            growthLore = lore;
         }
 
         /// <summary>Seed'in büyümesi (kapı açılınca üretim ve kaydı); ilk istekte kurulur.</summary>
@@ -64,7 +67,7 @@ namespace ProjectProceduralPlaytime.Core.Sites
         {
             if (growth.TryGetValue(worldSeed, out GrowthEngine engine)) return engine;
 
-            engine = new GrowthEngine(worldSeed, this, growthCatalog, growthRules);
+            engine = new GrowthEngine(worldSeed, this, growthCatalog, growthRules, lore: growthLore);
             growth.Add(worldSeed, engine);
             return engine;
         }

@@ -35,6 +35,18 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public IReadOnlyList<PortalLink> Links => links;
 
+        /// <summary>Yolda bir önceki parça (kapısının sahibi); iskeletten büyüdüyse null. Kayda girerken yazılır.</summary>
+        public GrowthPiece Parent { get; private set; }
+
+        /// <summary>İskeletten kaç parça uzakta (iskeletin kapısından büyüyen 1).</summary>
+        public int SkeletonDistance { get; private set; } = 1;
+
+        internal void SetParent(GrowthPiece parent)
+        {
+            Parent = parent;
+            SkeletonDistance = parent != null ? parent.SkeletonDistance + 1 : 1;
+        }
+
         /// <summary>Merdiven boşluğu parçasıysa yerleşmiş boşluk (her çağrıda yeniden kurulur); değilse null.</summary>
         public Interiors.Stairwell CreateStairwell() => Shape is StairwellGrowthShape stairs
             ? stairs.CreateWell(CellIds[0], Entry.Frame, Entry.QuarterTurns, Entry.OffsetX, Entry.OffsetY, Entry.OffsetZ)

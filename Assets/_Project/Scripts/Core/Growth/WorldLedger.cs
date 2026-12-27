@@ -197,6 +197,9 @@ namespace ProjectProceduralPlaytime.Core.Growth
             var link = new PortalLink(entry.SocketCell, entry.SocketSlot, entrySocket.CellId, entrySocket.Slot);
             LinkSide(entry.SocketId, entry.SocketCell, entrySocket.CellId, link);
 
+            // Yol: kapının sahibi parçaysa o, değilse iskelet (bağlam yalnızca yoldan türer).
+            pieceByCell.TryGetValue(entry.SocketCell, out GrowthPiece parent);
+            piece.SetParent(parent);
             pieces.Add(piece);
             foreach (ulong id in piece.CellIds) pieceByCell.Add(id, piece);
             AddToGrid(piece);

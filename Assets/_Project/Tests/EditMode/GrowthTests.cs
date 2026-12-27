@@ -156,7 +156,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         // Parça hücreleri birbirine ve (sonradan, önbelleksiz üretilen) iskelete girmiyor.
-        private static void AssertNoCollisions(GrowthRun run)
+        internal static void AssertNoCollisions(GrowthRun run)
         {
             var cells = new List<StructureCell>();
             var owner = new List<int>();

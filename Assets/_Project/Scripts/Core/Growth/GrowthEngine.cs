@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Hashing;
+using ProjectProceduralPlaytime.Core.Lore;
+using ProjectProceduralPlaytime.Core.Modules;
 using ProjectProceduralPlaytime.Core.Sites;
 using ProjectProceduralPlaytime.Core.Structures;
 
@@ -16,6 +18,11 @@ namespace ProjectProceduralPlaytime.Core.Growth
     /// (c) seçilen sığmazsa aynı hash sırasıyla sonraki türler, sonra en küçük parçalar denenir;
     /// (d) hiçbiri sığmazsa kapı kilitlenir ve nedeni yazılır. Kilit yalnızca burada doğar.
     /// Çarpışma: kayıttaki parçalar ve iskelet (üretilmemiş siteler dahil, seed'den). Kararlar kalıcıdır.
+    /// <para>
+    /// Kurallara sorulan bağlam (GrowthQuery) yalnızca kapının konumundan ve kapıya giden yoldan türer: bölge
+    /// etiketi (DepartmentMap, kapının dış yüzünün 4 m önü), ebeveynin bölgesi, iskeletten uzaklık, yolun son
+    /// parçaları. Modülün site sınırı (maxPerSite) bir sığma denetimidir (kural c gibi): dolu sitede sıradaki tür denenir.
+    /// </para>
     /// </summary>
     public sealed class GrowthEngine : IDoorLocks
     {
@@ -30,7 +37,35 @@ namespace ProjectProceduralPlaytime.Core.Growth
         private readonly List<StructureCell> nearby = new List<StructureCell>();
         private readonly Stopwatch watch = new Stopwatch();
         private readonly HashSet<string> reportedFailures = new HashSet<string>();
+        private readonly List<IGrowthTemplate> path = new List<IGrowthTemplate>();
+        private readonly Dictionary<(long Site, string Template), int> siteModules = new Dictionary<(long, string), int>();
+        private readonly List<LoreRule> lastApplied = new List<LoreRule>();
+        private readonly List<LoreRule> lastRelaxed = new List<LoreRule>();
+        private int countedPieces;
         private GrowthPiece prepared;
+
+        /// <summary>Bağlamdaki yolun en çok uzunluğu (parça).</summary>
+        public const int MaxPathLength = 8;
+
+        /// <summary>Kapının bölgesi dış yüzünün bu kadar önündeki noktadan okunur (metre).</summary>
+        public const double RegionProbeMeters = 4.0;
+
+        public LoreCatalog Lore { get; }
+
+        /// <summary>Bölge etiketi (seed'den; yalnızca etiket).</summary>
+        public DepartmentMap Map { get; }
+
+        /// <summary>Son kararın bağlamı, aşaması, şartı tutan kuralları ve gevşetilen yasakları (HUD, testler).</summary>
+        public GrowthQuery LastQuery { get; private set; }
+        public GrowthStage LastStage { get; private set; }
+        public IReadOnlyList<LoreRule> LastAppliedRules => lastApplied;
+        public IReadOnlyList<LoreRule> LastRelaxedRules => lastRelaxed;
+
+        /// <summary>Son kararda kural (b) sırasının ilk türü (önce denenen); sıra boşsa null.</summary>
+        public string LastFirstChoice { get; private set; }
+
+        /// <summary>Son kararda site sınırı (maxPerSite) yüzünden atlanan modül sayısı.</summary>
+        public int LastSiteLimitSkips { get; private set; }
 
         public int WorldSeed { get; }
         public GrowthCatalog Catalog { get; }
@@ -41,6 +76,9 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         /// <summary>Son kararın kayda yazılma (parça hücrelerinin kurulması) payı (ms).</summary>
         public double LastApplyMilliseconds { get; private set; }
+
+        /// <summary>Son kararda bağlamın (bölge, yol) ve lore kurallarının payı (ms; ölçüm).</summary>
+        public double LastContextMilliseconds { get; private set; }
         public string LastDecision { get; private set; } = "henüz kapı açılmadı";
 
         /// <summary>Kurulurken hata veren şablon denemeleri (her biri reddedildi, sıradaki şablon denendi).</summary>
@@ -53,12 +91,14 @@ namespace ProjectProceduralPlaytime.Core.Growth
         public Action<string> ReportError { get; set; }
 
         public GrowthEngine(int worldSeed, SiteStructureSource source, GrowthCatalog catalog = null, IGrowthRules rules = null,
-            WorldLedger ledger = null)
+            WorldLedger ledger = null, LoreCatalog lore = null)
         {
             WorldSeed = worldSeed;
             this.source = source ?? throw new ArgumentNullException(nameof(source));
             Catalog = catalog ?? GrowthCatalog.Default;
-            this.rules = rules ?? GrowthRuleTable.CreateDefault(Catalog);
+            Lore = lore ?? LoreCatalog.Default;
+            Map = new DepartmentMap(worldSeed, Lore);
+            this.rules = rules ?? new LoreGrowthRules(GrowthRuleTable.CreateDefault(Catalog), Catalog, Lore);
             Ledger = ledger ?? new WorldLedger(Catalog);
             skeleton = new SkeletonVolumes(worldSeed, source.Settings);
         }
@@ -112,6 +152,10 @@ namespace ProjectProceduralPlaytime.Core.Growth
             LedgerEntry entry;
             if (!TryGetSocket(cell, portalIndex, out GrowthSocket socket, out string problem))
             {
+                LastStage = GrowthStage.Locked;
+                LastQuery = default;
+                lastApplied.Clear();
+                lastRelaxed.Clear();
                 entry = LedgerEntry.Locked(sequence, portal.DoorId, cell.Id, portal.Slot, problem);
             }
             else
@@ -164,6 +208,8 @@ namespace ProjectProceduralPlaytime.Core.Growth
                 {
                     if (!IsUnresolved(cell.Portals[p]) || !CanGrow(cell.Portals[p])) continue;
                     if (TryGetSocket(cell, p, out GrowthSocket door, out _)) Decide(door, Ledger.Count, TagOf(cell));
+                    lastApplied.Clear();
+                    lastRelaxed.Clear();
                     return;
                 }
             }
@@ -239,33 +285,54 @@ namespace ProjectProceduralPlaytime.Core.Growth
         private LedgerEntry Decide(in GrowthSocket socket, int sequence, string parentTag)
         {
             // (a) Tam karşısında boş soket. Kapının sahibi iskelet tarafıdır; iki parça arasında açılan taraf.
+            lastApplied.Clear();
+            lastRelaxed.Clear();
+            LastSiteLimitSkips = 0;
+            LastFirstChoice = null;
+            double t0 = watch.Elapsed.TotalMilliseconds;
+            LastQuery = QueryOf(socket, parentTag);
+            LastContextMilliseconds = watch.Elapsed.TotalMilliseconds - t0;
             if (Ledger.FindFacingExit(socket, out GrowthSocket match))
             {
+                LastStage = GrowthStage.Connected;
                 return LedgerEntry.Connected(sequence, socket, match, true);
             }
 
             if (Ledger.TryGetPiece(socket.CellId, out _) && FindSkeletonSocket(socket, out GrowthSocket door))
             {
+                LastStage = GrowthStage.Connected;
                 return LedgerEntry.Connected(sequence, socket, door, false);
             }
 
-            // (b) Tür sırası hash(seed, soket) ile; sürüm hash(seed, soket, sıra) ile.
-            int depth = Math.Max(0, -socket.Y / StructureUnits.PerMeter);
-            rules.GetWeights(new GrowthQuery(depth, parentTag, socket.Type), weights);
+            // (b) Tür sırası hash(seed, soket) ve kurallarla ("önce dene" başta); sürüm hash(seed, soket, sıra) ile.
+            double t1 = watch.Elapsed.TotalMilliseconds;
+            CountSiteModules();
+            rules.GetWeights(LastQuery, weights);
+            if (rules is LoreGrowthRules lore)
+            {
+                lastApplied.AddRange(lore.Applied);
+                lastRelaxed.AddRange(lore.Relaxed);
+            }
+
             WeightedOrder(socket.Id, weights, order);
+            LastContextMilliseconds += watch.Elapsed.TotalMilliseconds - t1;
+            LastFirstChoice = order.Count > 0 ? order[0] : null;
             string reason = null;
+            LastStage = GrowthStage.Ordered;
             foreach (string id in order)
             {
                 if (TryTemplate(socket, id, sequence, out LedgerEntry grown, ref reason)) return grown;
             }
 
             // (c) En küçük parçalar.
+            LastStage = GrowthStage.Fallback;
             foreach (string id in Catalog.Fallbacks)
             {
                 if (TryTemplate(socket, id, sequence, out LedgerEntry grown, ref reason)) return grown;
             }
 
             // (d) Kilit: en küçük parça da sığmadı.
+            LastStage = GrowthStage.Locked;
             return LedgerEntry.Locked(sequence, socket.Id, socket.CellId, socket.Slot, reason ?? "uygun parça yok");
         }
 
@@ -273,6 +340,16 @@ namespace ProjectProceduralPlaytime.Core.Growth
         {
             entry = null;
             if (!Catalog.TryGet(id, out IGrowthTemplate template)) return false;
+
+            // Modülün site sınırı: sığma gibi (sıradaki tür denenir).
+            ModuleDefinition module = LoreGrowthRules.ModuleOf(template);
+            if (module != null && siteModules.TryGetValue((SiteKey(socket.Frame.OriginX, socket.Frame.OriginZ), template.Id), out int placed) &&
+                placed >= module.MaxPerSite)
+            {
+                LastSiteLimitSkips++;
+                reason = $"{template.Name}: site sınırı ({module.MaxPerSite})";
+                return false;
+            }
 
             int count = template.VersionCount;
             int first = (int)(Draw(socket.Id, HashChannel.GrowthVersion, sequence) % (ulong)count);
@@ -396,10 +473,88 @@ namespace ProjectProceduralPlaytime.Core.Growth
             return false;
         }
 
-        // Ağırlıklı, yerine koymadan çekiliş: k. çekiliş hash(seed, soket, k). Sıra açılış sırasından bağımsızdır.
+        /// <summary>
+        /// Soketin kural bağlamı: konumdan (bölge etiketi) ve yoldan (ebeveyn parçalar). Açılış sırasına ve dünyadaki
+        /// toplam sayılara bağlı değildir.
+        /// </summary>
+        public GrowthQuery QueryOf(in GrowthSocket socket, string parentTag)
+        {
+            int depth = Math.Max(0, -socket.Y / StructureUnits.PerMeter);
+            path.Clear();
+            RegionLabel parentRegion;
+            int distance = 0;
+            if (Ledger.TryGetPiece(socket.CellId, out GrowthPiece piece))
+            {
+                distance = piece.SkeletonDistance;
+                for (GrowthPiece p = piece; p != null && path.Count < MaxPathLength; p = p.Parent) path.Add(p.Template);
+
+                // Ebeveynin bölgesi: büyüdüğü kapının bölgesi (giriş soketi ebeveyne bakar; kapı tersi yöndedir).
+                GrowthSocket entry = piece.Sockets[piece.Entry.EntrySocket];
+                parentRegion = RegionAt(entry, -RegionProbeMeters);
+            }
+            else
+            {
+                parentRegion = RegionAt(socket, -RegionProbeMeters);
+            }
+
+            return new GrowthQuery(depth, parentTag, socket.Type, RegionAt(socket, RegionProbeMeters), parentRegion, distance, path);
+        }
+
+        /// <summary>Soketin dış yüzünden yönü boyunca ahead metre ötedeki noktanın bölgesi.</summary>
+        public RegionLabel RegionAt(in GrowthSocket socket, double ahead)
+        {
+            double x = socket.X, z = socket.Z;
+            switch (socket.Facing)
+            {
+                case SocketFacing.East: x += ahead; break;
+                case SocketFacing.West: x -= ahead; break;
+                case SocketFacing.North: z += ahead; break;
+                case SocketFacing.South: z -= ahead; break;
+            }
+
+            return Map.Label(x, StructureUnits.ToMeters(socket.Y) + 1.0, z);
+        }
+
+        // Kayıttaki modülleri site başına sayar (yalnızca yeni parçalar; kayıt dışarıdan da büyüyebilir).
+        private void CountSiteModules()
+        {
+            IReadOnlyList<GrowthPiece> pieces = Ledger.Pieces;
+            for (; countedPieces < pieces.Count; countedPieces++)
+            {
+                GrowthPiece piece = pieces[countedPieces];
+                if (LoreGrowthRules.ModuleOf(piece.Template) == null) continue;
+
+                // Site: büyüdüğü kapının çerçevesinin olduğu site (karar anındaki denetimle aynı).
+                var key = (SiteKey(piece.Entry.Frame.OriginX, piece.Entry.Frame.OriginZ), piece.Template.Id);
+                siteModules.TryGetValue(key, out int n);
+                siteModules[key] = n + 1;
+            }
+        }
+
+        private long SiteKey(double x, double z)
+        {
+            SiteCoord site = SiteMath.SiteOf(source.Settings, x, z);
+            return ((long)site.X << 32) ^ (site.Z & 0xFFFFFFFFL);
+        }
+
+        // Önce "önce dene" işaretliler (büyük sıra önce, eşitse liste sırası); sonra ağırlıklı, yerine koymadan
+        // çekiliş: k. çekiliş hash(seed, soket, k). Sıra açılış sırasından bağımsızdır.
         private void WeightedOrder(ulong socketId, List<GrowthWeight> list, List<string> output)
         {
             output.Clear();
+            while (true)
+            {
+                int best = -1;
+                for (int i = 0; i < list.Count; i++)
+                {
+                    if (list[i].Preferred > 0 && (best < 0 || list[i].Preferred > list[best].Preferred)) best = i;
+                }
+
+                if (best < 0) break;
+                output.Add(list[best].TemplateId);
+                list[best] = new GrowthWeight(list[best].TemplateId, 0);
+            }
+
             int total = 0;
             for (int i = 0; i < list.Count; i++) total += list[i].Weight;
 
