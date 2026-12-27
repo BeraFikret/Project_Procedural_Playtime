@@ -41,6 +41,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public List<(LedgerEntry Entry, FacilityDoor Door, double Milliseconds)> Decisions { get; } =
             new List<(LedgerEntry, FacilityDoor, double)>();
 
+        /// <summary>
+        /// Kararlarla aynı sırada: kaydın uygulanması (parçanın kurulması) kaç ms sürdü ve o sırada çöp toplayıcı (GC)
+        /// çalıştı mı (GC duraklaması kararın kendi süresi değildir; testler ayrı raporlar).
+        /// </summary>
+        public List<(double ApplyMilliseconds, bool Collected)> Details { get; } = new List<(double, bool)>();
+
         /// <summary>count kapı açar (karar verilmiş kapılar sayılmaz); açılabilecek kapı kalmazsa erken biter.</summary>
         public void Open(int count, bool nearest)
         {
@@ -59,6 +65,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 engine.Ledger.Facility.TryGetDoor(cell.Portals[portal].DoorId, out FacilityDoor role);
                 int before = engine.Ledger.Pieces.Count;
                 LedgerEntry entry;
+                int collections = GC.CollectionCount(0);
                 watch.Restart();
                 try
                 {
@@ -74,6 +81,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 if (entry == null) continue;
 
                 Decisions.Add((entry, role, watch.Elapsed.TotalMilliseconds));
+                Details.Add((engine.LastApplyMilliseconds, GC.CollectionCount(0) != collections));
                 opened++;
                 x = door.X;
                 y = door.Y;

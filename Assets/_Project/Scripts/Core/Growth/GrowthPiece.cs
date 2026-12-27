@@ -7,12 +7,15 @@ namespace ProjectProceduralPlaytime.Core.Growth
 {
     /// <summary>
     /// Kayıttaki bir büyüme satırının kurulmuş hali (kayıttan her zaman yeniden kurulabilir): hücre kimlikleri,
-    /// dünyadaki kutuları, soketleri ve hücreleri. Çıkışlarından biri bağlanınca hücreleri yeni bağlantıyla
-    /// yeniden kurulur.
+    /// dünyadaki kutuları, soketleri ve hücreleri. Çıkışlarından biri bağlanınca hücreleri yeni bağlantıyla, ilk
+    /// istendiklerinde yeniden kurulur (kapının karar karesinde değil; geometri aynı kalır, yalnızca bağlantı değişir).
+    /// Thread-safe değildir.
     /// </summary>
     public sealed class GrowthPiece
     {
         private readonly List<PortalLink> links = new List<PortalLink>();
+        private StructureCell[] cells;
+        private bool stale;
 
         public int Index { get; }
         public LedgerEntry Entry { get; }
@@ -28,7 +31,19 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
         public Aabb Bounds { get; }
 
-        public StructureCell[] Cells { get; private set; }
+        public StructureCell[] Cells
+        {
+            get
+            {
+                if (stale)
+                {
+                    stale = false;
+                    Rebuild();
+                }
+
+                return cells;
+            }
+        }
 
         /// <summary>Hazır modülse yerleşimi (prefab içeriği buradan); değilse null.</summary>
         public Modules.ModulePlacement ModulePlacement { get; }
@@ -92,7 +107,10 @@ namespace ProjectProceduralPlaytime.Core.Growth
 
             int e = entry.EntrySocket;
             links.Add(new PortalLink(entry.SocketCell, entry.SocketSlot, Sockets[e].CellId, Sockets[e].Slot));
-            Rebuild();
+
+            // Biçim hücrelerinin kurulabildiğini zaten denediyse hücreler ilk istendiğinde kurulur.
+            if (Shape.CellsProvenAtCreation) stale = true;
+            else Rebuild();
         }
 
         /// <summary>Satırın biçimi: yerleşim metni varsa ondan (ILayoutTemplate), yoksa şablonun sürümü.</summary>
@@ -111,13 +129,13 @@ namespace ProjectProceduralPlaytime.Core.Growth
         internal void AddLink(in PortalLink link)
         {
             links.Add(link);
-            Rebuild();
+            stale = true;
         }
 
         private void Rebuild()
         {
             LedgerEntry e = Entry;
-            Cells = Shape.Build(CellIds, e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ, links);
+            cells = Shape.Build(CellIds, e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ, links);
         }
 
         public override string ToString() => $"{Template.Id} s{Entry.Version} @ {Bounds}";

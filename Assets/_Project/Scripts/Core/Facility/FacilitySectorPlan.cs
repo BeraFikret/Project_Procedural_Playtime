@@ -6,14 +6,15 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Core.Facility
 {
     /// <summary>
-    /// Sektöre ilk kapı açılınca hash(seed, soket) ile verilen ve kayda yazılan karar: alan, kapladığı boş kutu
-    /// (kök çerçevede, 1/16 m; başka sektörle çakışmaz), giriş noktası ve yönü, ihtiyaç listesi (yalnızca SAYILAR:
-    /// oda, destek, merkez, kat, iniş türü, bağlantı, derin iniş). Değişmez.
+    /// Sektör bağlantısı açılınca (çevreye bakılarak) verilen ve kayda yazılan karar: alan ve alt bölüm, kapladığı boş
+    /// kutu (kök çerçevede, 1/16 m; ihtiyaca göre hesaplanır, başka sektörle çakışmaz, başka sektörün üstünde ya da
+    /// altında olabilir), giriş noktası ve yönü, ihtiyaç listesi (yalnızca SAYILAR: oda, destek, merkez, kat, iniş türü,
+    /// bağlantı kapısı). Değişmez.
     /// </summary>
     public sealed class FacilitySectorPlan
     {
         public FacilitySectorPlan(ulong id, string areaId, string sizeId, int originX, int originY, int originZ, int turns, GridBox box,
-            int rooms, int support, bool hub, int links, int floors, LandingKind landing, bool deep, ulong parent)
+            int rooms, int support, bool hub, int links, int floors, LandingKind landing, string subSectionId, ulong parent)
         {
             Id = id;
             AreaId = areaId ?? string.Empty;
@@ -29,7 +30,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             Links = links;
             Floors = Math.Max(1, floors);
             Landing = landing;
-            Deep = deep;
+            SubSectionId = subSectionId ?? string.Empty;
             Parent = parent;
         }
 
@@ -51,7 +52,15 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public int Links { get; }
         public int Floors { get; }
         public LandingKind Landing { get; }
-        public bool Deep { get; }
+
+        /// <summary>Alt bölüm (ör. laboratuvar); yoksa boş.</summary>
+        public string SubSectionId { get; }
+
+        /// <summary>Kat 0'ın 8 m'lik ızgaradaki katı (kök çerçeve).</summary>
+        public int Level => FloorOf(OriginY);
+
+        /// <summary>Yüksekliğin (1/16 m) 8 m'lik katı.</summary>
+        public static int FloorOf(int y) => y >= 0 ? y / 128 : -((-y + 127) / 128);
 
         /// <summary>Sektörü açan kapının sektörü (başlangıçta 0).</summary>
         public ulong Parent { get; }
@@ -65,7 +74,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             var b = new StringBuilder(96);
             b.Append(Id.ToString("X", CultureInfo.InvariantCulture)).Append(',').Append(AreaId).Append(',').Append(SizeId);
             Append(b, OriginX, OriginY, OriginZ, Turns, Box.MinX, Box.MinY, Box.MinZ, Box.MaxX, Box.MaxY, Box.MaxZ, Rooms, Support,
-                Hub ? 1 : 0, Links, Floors, (int)Landing, Deep ? 1 : 0);
+                Hub ? 1 : 0, Links, Floors, (int)Landing);
+            b.Append(',').Append(SubSectionId);
             b.Append(',').Append(Parent.ToString("X", CultureInfo.InvariantCulture));
             return b.ToString();
         }
@@ -78,7 +88,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             int I(int i) => int.Parse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture);
             return new FacilitySectorPlan(ulong.Parse(f[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture), f[1], f[2], I(3), I(4),
                 I(5), I(6), new GridBox(I(7), I(8), I(9), I(10), I(11), I(12)), I(13), I(14), I(15) == 1, I(16), I(17),
-                (LandingKind)I(18), I(19) == 1, ulong.Parse(f[20], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+                (LandingKind)I(18), f[19], ulong.Parse(f[20], NumberStyles.HexNumber, CultureInfo.InvariantCulture));
         }
 
         private static void Append(StringBuilder b, params int[] values)

@@ -9,7 +9,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
     /// <summary>
     /// Bir tesis kararının kayda yazılan notu: parçanın türü, sektörü ve katı; dış soketlerin rolleri, argümanları
     /// ve arkalarında ayrılan boş parseller (kök çerçeve, 1/16 m); yeni sektör (varsa). Kayıt okununca aynı not aynı
-    /// durumu kurar. Metin tek satırdır ('|' ve satır sonu içermez).
+    /// durumu kurar. Metin tek satırdır ('|' ve satır sonu içermez). Soketi -1 olan parsel hedef kapınındır (Target).
     /// </summary>
     public sealed class FacilityNotes
     {
@@ -30,8 +30,18 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Bağlantının başında kontrol noktası var mı (erişim artıyor)?</summary>
         public bool Checkpoint { get; set; }
 
-        /// <summary>Bağlantının açtığı sektör (yoksa 0).</summary>
+        /// <summary>Bağlantının açtığı sektör; geri bağlanmada ve geçitte hedef kapı (yoksa 0).</summary>
         public ulong Target { get; set; }
+
+        /// <summary>Sektör bağlantısının türü (yatay, merdiven, kare şaft).</summary>
+        public FacilityLinkKind Link { get; set; }
+
+        /// <summary>Geri bağlanmada hedef kapının sektörü (yoksa 0).</summary>
+        public ulong OtherSector { get; set; }
+
+        /// <summary>Hedef kapıya (Target) verilen yeni rol ve argüman (koridor + merdiven + koridor); parselleri soket -1'dedir.</summary>
+        public DoorRole TargetRole { get; set; }
+        public int TargetArg { get; set; }
 
         public string ToText()
         {
@@ -62,6 +72,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             if (Checkpoint) b.Append(";c=1");
             if (Target != 0) b.Append(";t=").Append(Target.ToString("X", CultureInfo.InvariantCulture));
+            if (Link != FacilityLinkKind.Horizontal) b.Append(";v=").Append((int)Link);
+            if (OtherSector != 0) b.Append(";o=").Append(OtherSector.ToString("X", CultureInfo.InvariantCulture));
+            if (TargetRole != DoorRole.None) b.Append(";x=").Append((char)TargetRole).Append(TargetArg.ToString(CultureInfo.InvariantCulture));
             if (NewSector != null) b.Append(";n=").Append(NewSector.ToText());
             return b.ToString();
         }
@@ -102,6 +115,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
                         break;
                     case 'c': notes.Checkpoint = v == "1"; break;
                     case 't': notes.Target = ulong.Parse(v, NumberStyles.HexNumber, CultureInfo.InvariantCulture); break;
+                    case 'v': notes.Link = (FacilityLinkKind)int.Parse(v, NumberStyles.Integer, CultureInfo.InvariantCulture); break;
+                    case 'o': notes.OtherSector = ulong.Parse(v, NumberStyles.HexNumber, CultureInfo.InvariantCulture); break;
+                    case 'x':
+                        notes.TargetRole = (DoorRole)v[0];
+                        notes.TargetArg = int.Parse(v.Substring(1), NumberStyles.Integer, CultureInfo.InvariantCulture);
+                        break;
                     case 'n': notes.NewSector = FacilitySectorPlan.Parse(v); break;
                     default: throw new FormatException($"Tesis notunda bilinmeyen alan '{part[0]}': {text}");
                 }

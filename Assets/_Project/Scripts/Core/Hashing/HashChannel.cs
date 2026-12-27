@@ -51,7 +51,11 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         FacilityLink = 33,
         FacilityLength = 34,
         FacilityChoice = 35,
-        FacilityDeep = 36,
+        // 36 (eski derin iniş) kullanılmaz.
+        FacilityDeadEnd = 37,
+        FacilityDirection = 38,
+        FacilitySubSection = 39,
+        FacilityLanding = 40,
 
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,

@@ -54,9 +54,42 @@ namespace ProjectProceduralPlaytime.Core.Growth
                     west ? SocketFacing.West : SocketFacing.East, 180, 240);
             }
 
-            // Kurulabildiğini baştan dene (geçersiz sürüm katalogda kalmasın).
-            new Stairwell(1, 0, 0, 0, length, width, 0, flights, false, this.doors, WallCentimeters);
+            // Kurulabildiğini baştan dene (geçersiz sürüm katalogda kalmasın). Kapıları artan sırada çift sahanlıklardaysa
+            // aynı boy, genişlik ve kol için bir kez, bütün çift sahanlıklar kapılıyken denenir: kapıları bunun alt kümesi
+            // olan her sürüm de kurulur (bölümler yalnızca uzar).
+            if (!EvenAscending(this.doors, flights))
+            {
+                new Stairwell(1, 0, 0, 0, length, width, 0, flights, false, this.doors, WallCentimeters);
+                return;
+            }
+
+            var key = (length, width, flights);
+            lock (Proven)
+            {
+                if (Proven.Contains(key)) return;
+            }
+
+            var all = new int[flights / 2 + 1];
+            for (int i = 0; i < all.Length; i++) all[i] = 2 * i;
+            new Stairwell(1, 0, 0, 0, length, width, 0, flights, false, all, WallCentimeters);
+            lock (Proven) Proven.Add(key);
         }
+
+        // Kurulabildiği denenmiş (boy, genişlik, kol) üçlüleri.
+        private static readonly HashSet<(int, int, int)> Proven = new HashSet<(int, int, int)>();
+
+        private static bool EvenAscending(int[] doors, int flights)
+        {
+            for (int i = 0; i < doors.Length; i++)
+            {
+                if (doors[i] % 2 != 0 || doors[i] > flights || i > 0 && doors[i] <= doors[i - 1]) return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>Yapıcı merdiven boşluğunun kurulabildiğini denedi.</summary>
+        public override bool CellsProvenAtCreation => true;
 
         public override CellKind Kind => CellKind.Stairwell;
 

@@ -233,6 +233,9 @@ namespace ProjectProceduralPlaytime.Core.Growth
         }
 
         // Tesis: kaydın kopyası üzerinde, başlangıç sektörünün ilk birkaç kapısının kararı (yazılmaz).
+        // Tesis ısınmasında atılacak kayıtta açılan kapı sayısı.
+        private const int WarmUpOpenings = 64;
+
         private void WarmUpFacility()
         {
             var scratch = new WorldLedger(Catalog, Ledger.Facility.Catalog);
@@ -251,6 +254,10 @@ namespace ProjectProceduralPlaytime.Core.Growth
                     break;
                 }
             }
+
+            // Atılacak kayıtta kısa bir gezinti: bağlantı, merdiven, geri bağlanma ve geçit yolları da ilk gerçek kapıdan
+            // önce bir kez çalışır.
+            new Facility.FacilityExplorer(probe).Open(WarmUpOpenings, false);
 
             Describe(LedgerEntry.Locked(0, 0, 0, 0, string.Empty));
         }

@@ -23,9 +23,13 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Destek odasına ikinci kapısı olan oda.</summary>
         RoomWithSupport = 'T',
 
+        /// <summary>
+        /// Odanın ikinci kapısı (destekli odanın yan kapısı): önce 40 m içindeki açılmamış bir oda ya da koridor
+        /// kapısına bağlanır, olmazsa destek odası/niş ya da yeni yan koridor.
+        /// </summary>
         Support = 'U',
 
-        /// <summary>Koridor ucu: önce halka (40 m içinde düz ya da L), olmazsa oda.</summary>
+        /// <summary>Koridor ucu: önce halka (40 m içinde düz, L ya da Z), olmazsa oda.</summary>
         CorridorEnd = 'E',
 
         Hub = 'H',
@@ -39,16 +43,13 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Merdivenden alt katın holüne (kat argümanda).</summary>
         LowerHall = 'W',
 
-        /// <summary>Yeni sektöre bağlantı.</summary>
+        /// <summary>Sektör bağlantı kapısı: açılınca sırayla geri bağlanma, çıkmaz ya da yeni dal.</summary>
         SectorLink = 'K',
 
-        /// <summary>Eski Tesis'e derin inişin holü.</summary>
-        DeepLanding = 'D',
+        /// <summary>Dikey bağlantının merdiveni ya da kare şaftı (tür, kat, yön ve sahanlık kapıları argümanda).</summary>
+        LinkStair = 'V',
 
-        /// <summary>Derin inişin merdiveni.</summary>
-        DeepStair = 'Z',
-
-        /// <summary>Derin inişin dibi: alttaki sektörün girişi.</summary>
-        DeepEntrance = 'Q',
+        /// <summary>Geçit: ayrılmış parseli tam dolduran koridor; uzak ucu başka bir kapının tam karşısındadır.</summary>
+        Passage = 'P',
     }
 }

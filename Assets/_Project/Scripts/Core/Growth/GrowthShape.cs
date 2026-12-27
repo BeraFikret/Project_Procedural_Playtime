@@ -27,6 +27,12 @@ namespace ProjectProceduralPlaytime.Core.Growth
         public abstract int SlotOf(int socket);
 
         /// <summary>
+        /// Biçim kurulurken hücrelerinin de kurulabildiği denetlendi mi? Öyleyse parça hücrelerini ilk istendiğinde kurar
+        /// (kapının karar karesinde değil).
+        /// </summary>
+        public virtual bool CellsProvenAtCreation => false;
+
+        /// <summary>
         /// Hücreleri kurar: biçim quarterTurns çeyrek tur döner, (dx, dy, dz) ötelenir, sonra çerçeveye taşınır.
         /// links: dış bağlantılar (ebeveyn ve bağlanmış çıkışlar); biçimin iç bağlantılarını kendisi ekler.
         /// </summary>

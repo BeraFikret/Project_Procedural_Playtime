@@ -174,6 +174,16 @@ namespace ProjectProceduralPlaytime.World
                 builder.Append("\nSon kapı: rol ").Append(RoleName(facility.LastRole));
                 if (facility.LastSector != null) builder.Append(", ").Append(facility.LastSector.Area.Name);
                 if (facility.LastNote.Length > 0) builder.Append(" → ").Append(facility.LastNote);
+                if (facility.LastRole == DoorRole.SectorLink)
+                {
+                    // Bağlantı kapısında okunan çevre: alan başına oda, doluluk, açık bağlantı kapısı.
+                    FacilityContext c = facility.LastContext;
+                    builder.Append("\n  çevre: doluluk %").Append(c.DensityPerMille / 10).Append(", açık bağlantı ").Append(c.OpenLinks);
+                    for (int i = 0; i < state.Catalog.Areas.Count; i++)
+                    {
+                        if (c.Rooms(i) > 0) builder.Append(", ").Append(state.Catalog.Areas[i].Name).Append(' ').Append(c.Rooms(i));
+                    }
+                }
             }
             else
             {
@@ -202,16 +212,15 @@ namespace ProjectProceduralPlaytime.World
                 case DoorRole.SideCorridor: return "yan koridor";
                 case DoorRole.Room: return "oda";
                 case DoorRole.RoomWithSupport: return "destekli oda";
-                case DoorRole.Support: return "destek";
+                case DoorRole.Support: return "ikinci kapı";
                 case DoorRole.CorridorEnd: return "koridor ucu";
                 case DoorRole.Hub: return "merkez";
                 case DoorRole.Landing: return "iniş";
                 case DoorRole.Stair: return "merdiven";
                 case DoorRole.LowerHall: return "alt kat holü";
                 case DoorRole.SectorLink: return "sektör bağlantısı";
-                case DoorRole.DeepLanding: return "derin iniş";
-                case DoorRole.DeepStair: return "derin merdiven";
-                case DoorRole.DeepEntrance: return "Eski Tesis girişi";
+                case DoorRole.LinkStair: return "dikey bağlantı";
+                case DoorRole.Passage: return "geçit";
                 default: return "yok";
             }
         }

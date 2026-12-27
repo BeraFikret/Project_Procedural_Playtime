@@ -19,5 +19,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>Niş: en küçük yedek parça.</summary>
         Alcove = 'N',
+
+        /// <summary>Geri bağlanma: açılmamış bir bağlantı kapısına koridor (ya da koridor + merdiven + koridorun ilk parçası).</summary>
+        Reconnect = 'G',
+
+        /// <summary>Çıkmaz: kısa koridor, niş ya da depo (gezilir; kilitli kapı değildir).</summary>
+        DeadEnd = 'X',
+
+        /// <summary>Geçit: parseli dolduran koridor (koridor + merdiven + koridorun son parçası).</summary>
+        Passage = 'Q',
     }
 }

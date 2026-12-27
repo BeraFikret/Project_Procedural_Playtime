@@ -9,11 +9,13 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Core.Facility
 {
     /// <summary>
-    /// Tesis yerleşiminin kararı (DESIGN.md bölüm 18): kapının ROLÜ ne büyüyeceğini söyler. Sektörde ağaç: ana koridor →
-    /// yan koridor → oda → (bazen) destek odası; ana koridorda merkez, iniş ve sektör bağlantıları. Koridor oluşurken
-    /// kapılarının rolünü ve arkalarındaki boş parseli belirler; parseli olmayan kapıyı hiç koymaz. Hangi odanın
-    /// (prefab ya da gri) geleceği kapı açılınca seçilir. Sektörün alanı, kutusu ve ihtiyaç listesi (yalnızca sayılar)
-    /// sektöre ilk kapı açılınca hash(seed, soket) ile verilir. Bütün ölçüler tamsayıdır (1/16 m).
+    /// Tesis yerleşiminin kararı (DESIGN.md bölüm 18): kapının ROLÜ ne büyüyeceğini söyler. Sektörün içi bir ağaçtır:
+    /// ana koridor → yan koridor → oda → (bazen) ikinci kapı; ana koridorda merkez, sektör içi iniş ve sektör bağlantı
+    /// kapıları. Bağlantı kapısı açılınca ÇEVRE okunur (alan başına oda, doluluk, açılmamış bağlantı kapıları) ve sırayla
+    /// denenir: (a) geri bağlanma, (b) çıkmaz, (c) yeni dal: komşuluk tablosundan çevre kurallarıyla seçilen alana yatay
+    /// koridor, merdiven ya da kare şaft ve ucunda ihtiyaca göre boyutlanan yeni sektör. Koridor oluşurken kapılarının
+    /// rolünü ve arkalarındaki boş parseli belirler; parseli olmayan kapıyı hiç koymaz. Hangi odanın (prefab ya da gri)
+    /// geleceği kapı açılınca seçilir. Bütün ölçüler ve kararlar tamsayıdır (1/16 m, binde).
     /// </summary>
     public sealed class FacilityPlanner
     {
@@ -31,10 +33,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private const int StripHalfWidth = SideHalf + Slot;
         private const int EndDepth = 128;
         private const int EndHalf = 64;
-        private const int BoxLength = 960;
-        private const int BoxHalf = 704;
-        private const int BoxTop = 112;
-        private const int BoxBelow = 24;
+        private const int BoxTop = 120;
         private const int FloorStep = 128;
         private const int HallLength = 104;
         private const int HallHalf = 52;
@@ -44,6 +43,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private const int StairSquare = 192;
         private const int StairOuter = StairLength + 8;
         private const int StairTop = 60;
+        private const int Rise = 64;
         private const int HubDepth = 232;
         private const int HubHalf = 148;
         private const int HubTop = 100;
@@ -51,14 +51,19 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private const int LaneTop = 72;
         private const int CheckpointLength = 96;
         private const int LoopReach = 640;
-        private const int DeepFlights = 6;
         private const int StubLength = 64;
+        private const int VerticalLead = 160;
+        private const int MaxBranchTries = 12;
+        private const int MaxReconnectTries = 10;
 
         // Eşli şeridin uç kapısı (arg): karşısında eşinin uç kapısı olacak; halka eşi büyümeden de kurulabilir.
         private const int PairedEnd = 1;
 
         // Bekleyen halkanın uzak kapısı (arg): arkası eşin şerididir.
         private const int LoopFar = 2;
+
+        // Odanın ikinci kapısından açılan yan koridorun kodu (kota sektörün planından düşmez).
+        private const int ExtraStrip = 9;
 
         // Eşli şeritlerin uç kapıları arası (iki şerit merkezi arası 2 × StripHalfWidth, eksi iki koridor yarısı).
         private const int PairSpan = 2 * StripHalfWidth - 2 * SideHalf;
@@ -68,6 +73,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private readonly GrowthEngine engine;
         private readonly FacilityCatalog catalog;
         private readonly LoreGrowthRules rules;
+        private readonly FacilityContext context;
         private readonly List<GridBox> pending = new List<GridBox>();
         private readonly List<GrowthWeight> weights = new List<GrowthWeight>();
         private readonly List<string> order = new List<string>();
@@ -77,12 +83,21 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private readonly List<int> args = new List<int>();
         private readonly List<(int Socket, GridBox Box)> parcels = new List<(int, GridBox)>();
         private readonly List<(ulong Id, int Distance)> ends = new List<(ulong, int)>();
+        private readonly List<FacilityLinkDoor> nearby = new List<FacilityLinkDoor>();
+        private readonly List<(FacilityLinkDoor Door, int Distance)> candidates = new List<(FacilityLinkDoor, int)>();
+        private readonly List<GridBox> path = new List<GridBox>();
+        private readonly List<Socket> joins = new List<Socket>();
+        private readonly List<GridBox> tail = new List<GridBox>();
+        private readonly List<int> landingList = new List<int>();
+        private readonly List<(FacilityArea Area, FacilityDirection Direction, long Weight)> choices =
+            new List<(FacilityArea, FacilityDirection, long)>();
 
         public FacilityPlanner(GrowthEngine engine, FacilityCatalog catalog, LoreGrowthRules rules)
         {
             this.engine = engine ?? throw new ArgumentNullException(nameof(engine));
             this.catalog = catalog ?? FacilityCatalog.Default;
             this.rules = rules;
+            context = new FacilityContext(this.catalog.Areas.Count);
         }
 
         public FacilityCatalog Catalog => catalog;
@@ -92,12 +107,15 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public FacilitySector LastSector { get; private set; }
         public string LastNote { get; private set; } = string.Empty;
 
+        /// <summary>Son bağlantı kapısının okunan çevresi (HUD, testler).</summary>
+        public FacilityContext LastContext => context;
+
         private FacilityState State => engine.Ledger.Facility;
 
         // Kararın çerçevesi (tesiste bütün parçalar giriş holünün kapısının çerçevesindedir).
         private GrowthFrame frame;
 
-        /// <summary>Kapının kararı: rolüne göre parça; olmazsa yedekler (kısa koridor, oda, niş); hiçbiri sığmazsa kilit.</summary>
+        /// <summary>Kapının kararı: rolüne göre parça; olmazsa yedekler (çıkmaz, kısa koridor, oda, niş); hiçbiri sığmazsa kilit.</summary>
         public LedgerEntry Decide(in GrowthSocket socket, int sequence, string parentTag)
         {
             pending.Clear();
@@ -117,14 +135,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
             {
                 case DoorRole.SectorEntrance:
                     entry = sector != null
-                        ? MainCorridor(socket, sequence, sector.Plan, sector, 0, parentTag, ref reason)
-                        : NewSector(socket, sequence, catalog.Area(catalog.StartAreaId), 0, parentTag, ref reason);
-                    break;
-                case DoorRole.DeepEntrance:
-                    entry = NewSector(socket, sequence, BelowArea(sector), sector?.Id ?? 0, parentTag, ref reason);
+                        ? MainCorridor(socket, sequence, sector.Plan, sector, 0, ref reason)
+                        : StartSector(socket, sequence, ref reason);
                     break;
                 case DoorRole.FloorStart:
-                    if (sector != null) entry = MainCorridor(socket, sequence, sector.Plan, sector, door.Arg, parentTag, ref reason);
+                    if (sector != null) entry = MainCorridor(socket, sequence, sector.Plan, sector, door.Arg, ref reason);
                     break;
                 case DoorRole.SideCorridor:
                     if (sector != null) entry = SideCorridor(socket, sequence, sector, door, ref reason);
@@ -135,25 +150,31 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     // Ana koridorun ucuna oda açılmaz (yedekte kısa koridor gelir).
                     if (entry == null && !OnMain(parent)) entry = RoomLike(socket, sequence, sector, door, DoorRole.Room, parentTag, ref reason);
                     break;
+                case DoorRole.Support:
+                    if (sector != null) entry = SecondDoor(socket, sequence, sector, door, parentTag, ref reason);
+                    break;
                 case DoorRole.Room:
                 case DoorRole.RoomWithSupport:
-                case DoorRole.Support:
                 case DoorRole.Hub:
                     entry = RoomLike(socket, sequence, sector, door, role, parentTag, ref reason);
                     break;
                 case DoorRole.Landing:
-                case DoorRole.DeepLanding:
                     if (sector != null) entry = Hall(socket, sequence, sector, door, ref reason);
                     break;
                 case DoorRole.Stair:
-                case DoorRole.DeepStair:
                     if (sector != null) entry = Stair(socket, sequence, sector, door, ref reason);
                     break;
                 case DoorRole.LowerHall:
                     if (sector != null) entry = LowerHall(socket, sequence, sector, door, ref reason);
                     break;
                 case DoorRole.SectorLink:
-                    if (sector != null) entry = Link(socket, sequence, sector, parentTag, ref reason);
+                    if (sector != null) entry = LinkDoor(socket, sequence, sector, parentTag, ref reason);
+                    break;
+                case DoorRole.LinkStair:
+                    if (sector != null) entry = LinkStair(socket, sequence, sector, door, ref reason);
+                    break;
+                case DoorRole.Passage:
+                    entry = Passage(socket, sequence, sector, door, ref reason);
                     break;
             }
 
@@ -170,28 +191,24 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         // ---------- Sektör ----------
 
-        private FacilityArea BelowArea(FacilitySector sector)
+        // Başlangıç sektörü (giriş holünün kapısı): başlangıç alanı, en az üç bağlantı kapısı.
+        private LedgerEntry StartSector(in GrowthSocket socket, int sequence, ref string reason)
         {
-            return null;
-        }
-
-        private LedgerEntry NewSector(in GrowthSocket socket, int sequence, FacilityArea area, ulong parentSector, string parentTag, ref string reason)
-        {
+            FacilityArea area = catalog.Area(catalog.StartAreaId);
             if (area == null)
             {
-                reason = "sektörün alanı yok";
+                reason = "başlangıç alanı yok";
                 return null;
             }
 
-            FacilityPlacement at = FacilityPlacement.At(socket);
-            FacilitySectorPlan plan = PlanSector(socket.Id, area, at, parentSector, ref reason);
-            if (plan == null) return null;
-
-            return MainCorridor(socket, sequence, plan, null, 0, parentTag, ref reason, plan);
+            FacilitySectorPlan plan = PlanSector(socket.Id, area, string.Empty, FacilityPlacement.At(socket), 0, 3, ref reason);
+            return plan == null ? null : MainCorridor(socket, sequence, plan, null, 0, ref reason, plan);
         }
 
-        // Alan, boy, ihtiyaç listesi ve kutu: hash(seed, soket); kutu girişin önünde, yanlara kaydırılarak denenir.
-        private FacilitySectorPlan PlanSector(ulong id, FacilityArea area, in FacilityPlacement at, ulong parent, ref string reason)
+        // Boy, ihtiyaç listesi ve kutu: hash(seed, soket); kutu ihtiyaca göre hesaplanır, girişin önünde yanlara
+        // kaydırılarak denenir. minLinks: tıkanmama kuralının istediği en az bağlantı kapısı.
+        private FacilitySectorPlan PlanSector(ulong id, FacilityArea area, string sub, in FacilityPlacement at, ulong parent, int minLinks,
+            ref string reason)
         {
             int totalWeight = 0;
             foreach (FacilitySizeClass s in catalog.Sizes) totalWeight += Math.Max(0, s.Weight);
@@ -215,26 +232,78 @@ namespace ProjectProceduralPlaytime.Core.Facility
             int floors = landing == LandingKind.None ? 1 : Math.Max(2, (rooms + FacilityCatalog.MaxRoomsPerFloor - 1) / FacilityCatalog.MaxRoomsPerFloor);
             if (floors == 1) rooms = Math.Min(rooms, FacilityCatalog.MaxRoomsPerFloor);
             int support = (rooms * area.SupportPerMille + 500) / 1000;
-            bool deep = false;
-
-            int bottom = -(floors - 1) * FloorStep - BoxBelow;
+            int links = Math.Max(size.Links, minLinks);
+            Measure(rooms, floors, size.HasHub, links, landing, out int length, out int half);
+            int bottom = -(floors - 1) * FloorStep + Low;
             foreach (int offset in Lateral)
             {
-                GridBox box = at.Map(new GridBox(0, bottom, -BoxHalf + offset, BoxLength, BoxTop, BoxHalf + offset));
+                GridBox box = at.Map(new GridBox(0, bottom, -half + offset, length, BoxTop, half + offset));
                 if (!Free(box, null, 0, 0, 0, 0, out reason)) continue;
 
                 return new FacilitySectorPlan(id, area.Id, size.Id, at.Dx, at.Dy, at.Dz, at.Turns, box, rooms, support, size.HasHub,
-                    size.Links, floors, landing, deep, parent);
+                    links, floors, landing, sub, parent);
             }
 
             reason = $"sektör kutusu sığmadı ({reason})";
             return null;
         }
 
+        // Sektör kutusunun ihtiyaca göre boyu (ana koridor ekseni) ve yarı genişliği: ana koridordaki parçalar (iniş,
+        // şeritler, merkez, yan bağlantı şeritleri) iki yana, az dolu yana sırayla konmuş gibi.
+        private static void Measure(int rooms, int floors, bool hub, int links, LandingKind landing, out int length, out int half)
+        {
+            int longest = 0, deepest = 64;
+            for (int f = 0; f < floors; f++)
+            {
+                int a = MainStart, b = MainStart;
+                int onFloor = rooms / floors + (f < rooms % floors ? 1 : 0);
+                if (f < floors - 1 && landing != LandingKind.None)
+                {
+                    int halfWidth = (landing == LandingKind.SquareShaft ? StairSquare : StairNarrow) / 2 + 4;
+                    Put(ref a, ref b, ref deepest, 2 * Math.Max(HallHalf, halfWidth) + 8, HallLength + StairOuter);
+                }
+
+                if (onFloor > 0)
+                {
+                    if (onFloor <= 7 || rooms <= 8)
+                    {
+                        int q = Math.Min(onFloor, 2 * SideMaxSlots - 1);
+                        int slots = Math.Max(2, Math.Min(SideMaxSlots, (q + 2) / 2));
+                        Put(ref a, ref b, ref deepest, 2 * StripHalfWidth, slots * Slot + EndDepth);
+                    }
+                    else
+                    {
+                        int q = (onFloor + 1) / 2;
+                        int slots = Math.Max(2, Math.Min(SideMaxSlots, (q + 3) / 2));
+                        Put(ref a, ref b, ref deepest, 4 * StripHalfWidth, slots * Slot);
+                    }
+                }
+
+                if (f == 0 && hub) Put(ref a, ref b, ref deepest, 2 * HubHalf + 8, HubDepth);
+                if (f == 0)
+                {
+                    for (int k = 0; k < links - 1; k++) Put(ref a, ref b, ref deepest, 2 * LaneHalf, 64);
+                }
+
+                longest = Math.Max(longest, Math.Max(a, b));
+            }
+
+            length = Math.Max(MainMin, Math.Min(MainMax, (longest + 32 + 3) / 4 * 4)) + StubLength + EndDepth;
+            length = (length + 63) / 64 * 64;
+            half = MainHalf + deepest;
+        }
+
+        private static void Put(ref int a, ref int b, ref int deepest, int width, int depth)
+        {
+            if (a <= b) a += width;
+            else b += width;
+            deepest = Math.Max(deepest, depth);
+        }
+
         // ---------- Ana koridor ----------
 
         private LedgerEntry MainCorridor(in GrowthSocket socket, int sequence, FacilitySectorPlan plan, FacilitySector sector, int floor,
-            string parentTag, ref string reason, FacilitySectorPlan created = null)
+            ref string reason, FacilitySectorPlan created = null)
         {
             FacilityPlacement p = FacilityPlacement.At(socket);
             GridBox box = p.Unmap(plan.Box);
@@ -269,14 +338,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
             bool wantsHub = floor == 0 && plan.Hub && !(sector?.HubBuilt ?? false);
             if (wantsHub && hubFirst) PlaceHub(p, plan, cursor, limit);
 
-            // 1) İniş (veri satırından): alt katlar için ilk sıralarda.
+            // 1) Sektör içi iniş (veri satırından): alt katlar için ilk sıralarda.
             if (floor < plan.Floors - 1)
             {
                 LandingKind kind = catalog.LandingFor(plan.AreaId, plan.Rooms, floor, out _);
                 if (kind != LandingKind.None)
                 {
                     int served = kind == LandingKind.SquareShaft ? plan.Floors - 1 - floor : 1;
-                    PlaceLanding(p, plan, kind, served, false, cursor, limit);
+                    PlaceLanding(p, plan, kind, served, cursor, limit);
                 }
             }
 
@@ -298,10 +367,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             // 3) Merkez (kat 0, orta ve büyük sektör).
             if (wantsHub && !hubFirst) PlaceHub(p, plan, cursor, limit);
 
-            // 4) Derin iniş (en alt kat).
-            if (plan.Deep && floor == plan.Floors - 1) PlaceLanding(p, plan, LandingKind.Stairs, 0, true, cursor, limit);
-
-            // 5) Yan bağlantılar (kat 0): şeridi sektör kutusunun kenarına kadar ayrılır.
+            // 4) Yan bağlantılar (kat 0): şeridi sektör kutusunun kenarına kadar ayrılır.
             int sideLinks = floor == 0 ? plan.Links - 1 : 0;
             for (int i = 0; i < sideLinks; i++)
             {
@@ -376,10 +442,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
         }
 
-        private void PlaceLanding(in FacilityPlacement p, FacilitySectorPlan plan, LandingKind kind, int served, bool deep, int[] cursor, int limit)
+        private void PlaceLanding(in FacilityPlacement p, FacilitySectorPlan plan, LandingKind kind, int served, int[] cursor, int limit)
         {
             int halfWidth = (kind == LandingKind.SquareShaft ? StairSquare : StairNarrow) / 2 + 4;
-            int flights = deep ? DeepFlights : kind == LandingKind.SquareShaft ? 2 * served : 2;
+            int flights = kind == LandingKind.SquareShaft ? 2 * served : 2;
             int width = 2 * Math.Max(HallHalf, halfWidth) + 8;
             for (int pass = 0; pass < 2; pass++)
             {
@@ -388,7 +454,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 {
                     int c = x + width / 2;
                     GridBox hall = Side(c, side, HallHalf, HallLength, HallTop);
-                    GridBox stair = SideAt(c, side, halfWidth, MainHalf + HallLength, StairOuter, -flights * 64 - 8, StairTop);
+                    GridBox stair = SideAt(c, side, halfWidth, MainHalf + HallLength, StairOuter, -flights * Rise - 8, StairTop);
                     var list = new List<GridBox> { p.Map(hall), p.Map(stair) };
                     for (int k = 1; k <= served; k++)
                     {
@@ -396,17 +462,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     }
 
                     bool ok = true;
-                    for (int i = 0; i < list.Count && ok; i++)
-                    {
-                        // Derin inişin merdiveni sektör kutusunun altına iner; kutu şartı yalnızca holde.
-                        GridBox? inside = deep && i == 1 ? (GridBox?)null : plan.Box;
-                        ok = Free(list[i], inside, plan.Id, plan.Id, 0, 0, out _);
-                    }
-
+                    for (int i = 0; i < list.Count && ok; i++) ok = Free(list[i], plan.Box, plan.Id, plan.Id, 0, 0, out _);
                     if (!ok) continue;
 
-                    int d = AddDoor(c, side * MainHalf, side > 0 ? SocketFacing.North : SocketFacing.South,
-                        deep ? DoorRole.DeepLanding : DoorRole.Landing, deep ? flights : (int)kind * 100 + served);
+                    int d = AddDoor(c, side * MainHalf, side > 0 ? SocketFacing.North : SocketFacing.South, DoorRole.Landing, (int)kind * 100 + served);
                     foreach (GridBox b in list)
                     {
                         AddParcel(d, b);
@@ -478,7 +537,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             int slots = Math.Max(2, Math.Min(SideMaxSlots, door.Arg / 10000));
             int quota = door.Arg / 10 % 1000;
             int code = door.Arg % 10;
-            bool paired = code > 0;
+            bool extra = code == ExtraStrip;
+            bool paired = code > 0 && !extra;
             int partner = paired && p.UnmapFacing((SocketFacing)(code - 1)) == SocketFacing.South ? -1 : 1;
             int length = slots * Slot;
             GridBox body = new GridBox(0, Low, -SideHalf, length, SideTop, SideHalf);
@@ -490,7 +550,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             pending.Add(p.Map(body));
             BeginShape();
-            int allowed = Math.Min(quota, sector.RoomsLeftOnFloor(door.Floor));
+            int allowed = extra ? quota : Math.Min(quota, sector.RoomsLeftOnFloor(door.Floor));
             int placed = 0, supports = 0;
             var used = new bool[slots, 2];
             if (paired)
@@ -515,7 +575,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
                     int ordinal = sector.RoomsAssigned + placed;
                     int j = sector.SupportAssigned + supports;
-                    bool wantSupport = j < plan.Support && ordinal >= SupportOrdinal(plan, j) && k + 1 < slots && !used[k + 1, Index(side)];
+                    bool wantSupport = !extra && j < plan.Support && ordinal >= SupportOrdinal(plan, j) && k + 1 < slots && !used[k + 1, Index(side)];
                     GridBox two = SlotBox(k, side, 2);
                     if (wantSupport && Free(p.Map(two), plan.Box, plan.Id, 0, socket.Id, otherOwner, out _))
                     {
@@ -540,6 +600,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 }
             }
 
+            if (extra && placed == 0)
+            {
+                reason = "yan koridora oda sığmadı";
+                return null;
+            }
+
             if (!paired)
             {
                 int e = AddDoor(length, 0, SocketFacing.East, DoorRole.CorridorEnd, 0);
@@ -548,7 +614,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
 
             boxes.Add(body);
-            LastNote = $"{placed} oda kapısı, {supports} destekli";
+            LastNote = $"{placed} oda kapısı, {supports} destekli{(extra ? " (ikinci kapıdan)" : string.Empty)}";
             FacilityNotes sideNotes = Notes(FacilityPieceKind.SideCorridor, plan.Id, door.Floor);
 
             // Uçtan girildiyse ana koridordaki kapının parseli de kalkar (parça artık orada).
@@ -584,47 +650,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
             foreach ((ulong id, int _) in ends)
             {
                 engine.Ledger.TryGetExit(id, out GrowthSocket target);
-                p.UnmapPoint(target.LocalX, target.LocalZ, out int ux, out int uz);
-                SocketFacing facing = p.UnmapFacing(target.Facing);
-                BeginShape();
-                if (facing == SocketFacing.West && uz == 0 && ux >= 64)
-                {
-                    boxes.Add(new GridBox(0, Low, -SideHalf, ux, SideTop, SideHalf));
-                    AddDoor(ux, 0, SocketFacing.East, DoorRole.None, 0);
-                }
-                else if ((facing == SocketFacing.South && uz >= SideHalf + 64 || facing == SocketFacing.North && uz <= -SideHalf - 64) &&
-                         ux >= 64)
-                {
-                    int s = uz > 0 ? 1 : -1;
-                    boxes.Add(new GridBox(0, Low, -SideHalf, ux + SideHalf, SideTop, SideHalf));
-                    boxes.Add(s > 0
-                        ? new GridBox(ux - SideHalf, Low, SideHalf, ux + SideHalf, SideTop, uz)
-                        : new GridBox(ux - SideHalf, Low, uz, ux + SideHalf, SideTop, -SideHalf));
-                    AddDoor(ux, uz, s > 0 ? SocketFacing.North : SocketFacing.South, DoorRole.None, 0);
-                    doors.Add(FacilityLayoutTemplate.Door(ux, 0, s * SideHalf, s > 0 ? SocketFacing.North : SocketFacing.South));
-                    doors.Add(FacilityLayoutTemplate.Door(ux, 0, s * SideHalf, s > 0 ? SocketFacing.South : SocketFacing.North));
-                }
-                else
-                {
-                    continue;
-                }
-
-                bool ok = true;
-                foreach (GridBox b in boxes)
-                {
-                    if (!Free(p.Map(b), sector.Plan.Box, sector.Id, 0, socket.Id, id, out reason))
-                    {
-                        ok = false;
-                        break;
-                    }
-                }
-
-                if (!ok) continue;
+                LedgerEntry entry = Connect(socket, sequence, sector, target, SideHalf, SideTop, 0, sector.Id, 0, FacilityPieceKind.Loop,
+                    FacilityTemplates.Loop, door.Floor, true, ref reason);
+                if (entry == null) continue;
 
                 LastNote = "halka";
-                FacilityNotes notes = Notes(FacilityPieceKind.Loop, sector.Id, door.Floor);
-                notes.Target = id;
-                return Grow(socket, sequence, FacilityTemplates.Loop, p, notes, ref reason);
+                return entry;
             }
 
             return door.Arg == PairedEnd ? PairedLoop(socket, sequence, sector, door, p, ref reason) : null;
@@ -693,6 +724,53 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return 0;
         }
 
+        // Bir kapıdan aynı kattaki başka bir açılmamış kapıya düz, L ya da Z koridor; uzak kapısı hedefin tam karşısındadır
+        // (hedef açılınca kural a ile bağlanır). inSector: koridor sektör kutusunun içinde kalmalı.
+        private LedgerEntry Connect(in GrowthSocket socket, int sequence, FacilitySector sector, in GrowthSocket target, int half, int top,
+            int checkpoint, ulong allow, ulong otherSector, FacilityPieceKind kind, string template, int floor, bool inSector, ref string reason)
+        {
+            if (target.LocalY != socket.LocalY) return null;
+
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            p.UnmapPoint(target.LocalX, target.LocalZ, out int ux, out int uz);
+            SocketFacing facing = p.UnmapFacing(target.Facing);
+            GridBox? inside = inSector ? sector?.Plan.Box : null;
+            for (int variant = 0; variant < 3; variant++)
+            {
+                if (!FacilityPaths.Build(ux, uz, facing, half, top, checkpoint, variant, path, joins, out int fx, out int fz, out SocketFacing ff))
+                {
+                    return null;
+                }
+
+                bool ok = true;
+                foreach (GridBox b in path)
+                {
+                    if (Free(p.Map(b), inside, sector?.Id ?? 0, allow, socket.Id, target.Id, out reason)) continue;
+
+                    ok = false;
+                    break;
+                }
+
+                if (ok)
+                {
+                    BeginShape();
+                    boxes.AddRange(path);
+                    AddDoor(fx, fz, ff, DoorRole.None, 0);
+                    doors.AddRange(joins);
+                    FacilityNotes notes = Notes(kind, sector?.Id ?? 0, floor);
+                    notes.Target = target.Id;
+                    notes.OtherSector = otherSector;
+                    notes.Checkpoint = checkpoint > 0;
+                    return Grow(socket, sequence, template, p, notes, ref reason);
+                }
+
+                // Düz ve L biçiminin tek hali vardır.
+                if (facing != SocketFacing.West || uz == 0) return null;
+            }
+
+            return null;
+        }
+
         // ---------- Odalar (prefab ya da gri) ----------
 
         private LedgerEntry RoomLike(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, DoorRole role,
@@ -725,16 +803,20 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     break;
             }
 
-            // Gri şablon ve alanına/rolüne uyan hazır modül binde 1000; kurallar modülü ModuleWeightPerMille ile çarpar
-            // (prefab varsa çoğunlukla o gelir).
+            // Gri şablon ve alanına, alt bölümüne ve rolüne uyan hazır modül binde 1000; kurallar modülü
+            // ModuleWeightPerMille ile çarpar (prefab varsa çoğunlukla o gelir).
             int moduleWeight = LoreRule.PerMille;
             weights.Add(new GrowthWeight(grey, LoreRule.PerMille));
             string areaId = sector?.Area?.Id;
+            string sub = sector?.Plan.SubSectionId;
             foreach (IGrowthTemplate template in engine.Catalog.Templates)
             {
                 ModuleDefinition module = LoreGrowthRules.ModuleOf(template);
                 if (module == null || areaId == null) continue;
                 if (FacilityModules.AreaOf(module) != areaId || FacilityModules.RoleOf(module) != moduleRole) continue;
+
+                string moduleSub = FacilityModules.SubSectionOf(module);
+                if (!string.IsNullOrEmpty(moduleSub) && moduleSub != sub) continue;
                 if (DoorCount(template.GetVersion(0)) != moduleDoors) continue;
                 if (sector.Modules.TryGetValue(module.Id, out int count) && count >= module.MaxPerSite) continue;
 
@@ -753,7 +835,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 for (int k = 0; k < count; k++)
                 {
                     int version = (first + k) % count;
-                    LedgerEntry entry = TryRoom(socket, sequence, sector, door, template, version, parcel, kind, role, ref reason);
+                    LedgerEntry entry = TryRoom(socket, sequence, sector, door, template, version, parcel, kind, role, false, ref reason);
                     if (entry != null) return entry;
                 }
             }
@@ -761,8 +843,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return null;
         }
 
+        // anywhere: sektör kutusu şartı yok (kutunun dışındaki kapılar: çıkmaz, yedek niş).
         private LedgerEntry TryRoom(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, IGrowthTemplate template,
-            int version, GridBox[] parcel, FacilityPieceKind kind, DoorRole role, ref string reason)
+            int version, GridBox[] parcel, FacilityPieceKind kind, DoorRole role, bool anywhere, ref string reason)
         {
             GrowthShape shape = template.GetVersion(version);
             int e = EntryOf(shape);
@@ -772,7 +855,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             int turns = ((int)Socket.Opposite(socket.Facing) - (int)q.Facing + 4) % 4;
             SocketPiece.Rotate(q.X, q.Z, turns, out int qx, out int qz);
             int dx = socket.LocalX - qx, dy = socket.LocalY - q.Y, dz = socket.LocalZ - qz;
-            GridBox? inside = sector?.Plan.Box;
+            GridBox? inside = anywhere ? null : sector?.Plan.Box;
+            ulong own = sector?.Id ?? 0;
             foreach (GridBox local in shape.Boxes)
             {
                 GridBox world = local.Placed(turns, dx, dy, dz);
@@ -782,7 +866,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     return null;
                 }
 
-                if (!Free(world, inside, sector?.Id ?? 0, 0, socket.Id, 0, out string why))
+                if (!Free(world, inside, own, 0, socket.Id, 0, out string why))
                 {
                     reason = $"{template.Name}: {why}";
                     return null;
@@ -791,7 +875,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             FacilityNotes notes = new FacilityNotes
             {
-                Kind = kind, Sector = sector?.Id ?? 0, Floor = door.Floor,
+                Kind = kind, Sector = own, Floor = door.Floor,
                 Roles = new DoorRole[shape.Sockets.Count], Args = new int[shape.Sockets.Count],
             };
             if (role == DoorRole.RoomWithSupport)
@@ -804,9 +888,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     SocketPiece.Rotate(x.X, x.Z, turns, out int sx, out int sz);
                     var at = FacilityPlacement.At(sx + dx, x.Y + dy, sz + dz, Socket.Rotate(x.Facing, turns));
                     GridBox support = at.Map(new GridBox(0, Low, -48, Slot, SideTop, 48));
-                    if (parcel != null && !InsideAny(parcel, support) || !Free(support, inside, sector?.Id ?? 0, 0, socket.Id, 0, out _))
+                    if (parcel != null && !InsideAny(parcel, support) || !Free(support, inside, own, 0, socket.Id, 0, out _))
                     {
-                        reason = $"{template.Name}: destek odasına yer yok";
+                        reason = $"{template.Name}: ikinci kapıya yer yok";
                         return null;
                     }
 
@@ -820,7 +904,48 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return engine.Prepare(entry, template, out reason) ? entry : null;
         }
 
-        // ---------- İniş ----------
+        // Odanın ikinci kapısı, aynı üç sonuç küçük ölçekte: (a) 40 m içindeki açılmamış oda ya da koridor kapısına
+        // bağlan; (b) destek odası (olmazsa niş); (c) yeni yan koridor (iki oda yuvası).
+        private LedgerEntry SecondDoor(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, string parentTag,
+            ref string reason)
+        {
+            int reach = catalog.Tuning.RoomReachMeters * 16;
+            ends.Clear();
+            foreach (ulong id in State.RoomDoorsOf(sector.Id, door.Floor))
+            {
+                if (id == socket.Id || engine.Ledger.TryGetEntry(id, out _) || !engine.Ledger.TryGetExit(id, out GrowthSocket target)) continue;
+                if (target.LocalY != socket.LocalY || target.CellId == socket.CellId) continue;
+
+                int distance = Math.Abs(target.LocalX - socket.LocalX) + Math.Abs(target.LocalZ - socket.LocalZ);
+                if (distance <= reach) ends.Add((id, distance));
+            }
+
+            ends.Sort((a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Id.CompareTo(b.Id));
+            for (int i = 0; i < ends.Count && i < 8; i++)
+            {
+                engine.Ledger.TryGetExit(ends[i].Id, out GrowthSocket target);
+                LedgerEntry entry = Connect(socket, sequence, sector, target, SideHalf, SideTop, 0, sector.Id, 0, FacilityPieceKind.Loop,
+                    FacilityTemplates.Loop, door.Floor, true, ref reason);
+                if (entry == null) continue;
+
+                LastNote = "ikinci kapı: yakındaki kapıya bağlandı";
+                return entry;
+            }
+
+            bool support = (int)(engine.Draw(socket.Id, HashChannel.FacilityChoice, 7) % 1000) < catalog.Tuning.RoomLinkPerMille;
+            if (!support)
+            {
+                var strip = new FacilityDoor(DoorRole.SideCorridor, 2 * 10000 + 2 * 10 + ExtraStrip, sector.Id, door.Floor);
+                LedgerEntry entry = SideCorridor(socket, sequence, sector, strip, ref reason);
+                if (entry != null) return entry;
+
+                pending.Clear();
+            }
+
+            return RoomLike(socket, sequence, sector, door, DoorRole.Support, parentTag, ref reason);
+        }
+
+        // ---------- Sektör içi iniş ----------
 
         private LedgerEntry Hall(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, ref string reason)
         {
@@ -839,11 +964,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
             var notes = new FacilityNotes
             {
                 Kind = FacilityPieceKind.Hall, Sector = sector.Id, Floor = door.Floor,
-                Roles = new[] { DoorRole.None, door.Role == DoorRole.DeepLanding ? DoorRole.DeepStair : DoorRole.Stair },
-                Args = new[] { 0, door.Arg },
+                Roles = new[] { DoorRole.None, DoorRole.Stair }, Args = new[] { 0, door.Arg },
             };
             for (int i = 1; i < parcel.Length; i++) notes.Parcels.Add((1, parcel[i]));
-            LastNote = door.Role == DoorRole.DeepLanding ? "derin iniş holü" : "iniş holü";
+            LastNote = "iniş holü";
             var entry = LedgerEntry.Grown(sequence, socket, template.Id, 0, p.Turns, p.Dx, p.Dy, p.Dz, 0, null, notes.ToText());
             return engine.Prepare(entry, template, out reason) ? entry : null;
         }
@@ -851,14 +975,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private LedgerEntry Stair(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, ref string reason)
         {
             State.TryGetParcel(socket.Id, out GridBox[] parcel);
-            bool deep = door.Role == DoorRole.DeepStair;
             var kind = (LandingKind)(door.Arg / 100);
-            int served = deep ? 1 : Math.Max(1, door.Arg % 100);
-            int width = !deep && kind == LandingKind.SquareShaft ? StairSquare : StairNarrow;
-            int flights = deep ? door.Arg : kind == LandingKind.SquareShaft ? 2 * served : 2;
+            int served = Math.Max(1, door.Arg % 100);
+            int width = kind == LandingKind.SquareShaft ? StairSquare : StairNarrow;
+            int flights = kind == LandingKind.SquareShaft ? 2 * served : 2;
             var landings = new List<int> { 0 };
-            if (deep) landings.Add(flights);
-            else for (int k = 1; k <= served; k++) landings.Add(2 * k);
+            for (int k = 1; k <= served; k++) landings.Add(2 * k);
 
             string layout = FacilityStairTemplate.Write(StairLength, width, flights, landings);
             if (!engine.Catalog.TryGet(FacilityTemplates.Stair, out IGrowthTemplate template)) return null;
@@ -872,7 +994,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 return null;
             }
 
-            if (!Free(world, deep ? (GridBox?)null : sector.Plan.Box, sector.Id, sector.Id, socket.Id, 0, out reason)) return null;
+            if (!Free(world, sector.Plan.Box, sector.Id, sector.Id, socket.Id, 0, out reason)) return null;
 
             var notes = new FacilityNotes
             {
@@ -881,12 +1003,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
             };
             for (int i = 1; i < shape.Sockets.Count; i++)
             {
-                notes.Roles[i] = deep ? DoorRole.DeepEntrance : DoorRole.LowerHall;
+                notes.Roles[i] = DoorRole.LowerHall;
                 notes.Args[i] = door.Floor + i;
-                if (!deep && parcel != null && i < parcel.Length) notes.Parcels.Add((i, parcel[i]));
+                if (parcel != null && i < parcel.Length) notes.Parcels.Add((i, parcel[i]));
             }
 
-            LastNote = deep ? "Eski Tesis'e derin iniş" : kind == LandingKind.SquareShaft ? $"kare şaft ({served + 1} kat)" : "merdiven";
+            LastNote = kind == LandingKind.SquareShaft ? $"kare şaft ({served + 1} kat)" : "merdiven";
             var entry = LedgerEntry.Grown(sequence, socket, template.Id, 0, p.Turns, p.Dx, p.Dy, p.Dz, 0, layout, notes.ToText());
             return engine.Prepare(entry, template, out reason) ? entry : null;
         }
@@ -921,69 +1043,379 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return null;
         }
 
-        // ---------- Sektör bağlantısı ----------
+        // ---------- Sektör bağlantı kapısı: çevre, geri bağlanma, çıkmaz, yeni dal ----------
 
-        private LedgerEntry Link(in GrowthSocket socket, int sequence, FacilitySector source, string parentTag, ref string reason)
+        private LedgerEntry LinkDoor(in GrowthSocket socket, int sequence, FacilitySector source, string parentTag, ref string reason)
         {
-            FacilityArea from = source.Area;
-            FacilityArea to = PickNeighbour(socket.Id, from);
-            if (to == null)
+            FacilityTuning tuning = catalog.Tuning;
+            State.ReadContext(socket.LocalX, socket.LocalY, socket.LocalZ, tuning.ContextHorizontalMeters * 16, tuning.ContextVerticalMeters * 16,
+                socket.Id, context);
+            int minLinks = 1;
+            bool blocked = false;
+            int deadEnd = 0;
+            foreach (FacilityContextRule rule in catalog.ContextRules)
             {
-                reason = "komşu alan yok";
-                return null;
-            }
-
-            FacilityPlacement p = FacilityPlacement.At(socket);
-            State.TryGetParcel(socket.Id, out GridBox[] lane);
-            int laneDepth = 0;
-            if (lane != null && lane.Length > 0) laneDepth = Math.Max(0, p.Unmap(lane[0]).MaxX);
-            bool checkpoint = to.Access > from.Access;
-
-            GrowthQuery query = new GrowthQuery(0, parentTag, socket.Type, 1, null, to.Id, to.Access, from.Id, from.Access,
-                RoleNames[(int)DoorRole.SectorLink], 0, 0);
-            weights.Clear();
-            ApplyRules(query, socket.Id);
-
-            // Türler: iki uç da izinli olmalı; sıra ağırlıklı hash.
-            var types = new List<FacilityLinkType>();
-            int total = 0;
-            foreach (FacilityLinkType t in catalog.LinkTypes)
-            {
-                if (t.IsVertical || !t.Allows(to.Id) || t.Weight <= 0) continue;
-
-                types.Add(t);
-                total += t.Weight;
-            }
-
-            for (int k = 0; types.Count > 0; k++)
-            {
-                int roll = (int)(engine.Draw(socket.Id, HashChannel.FacilityLink, k) % (ulong)total);
-                int pick = 0;
-                while (roll >= types[pick].Weight)
+                if (rule.Kind == FacilityContextRuleKind.OpenLinks && rule.AppliesTo(source.Area.Id) && context.OpenLinks < rule.Min)
                 {
-                    roll -= types[pick].Weight;
-                    pick++;
+                    blocked = true;
+                    minLinks = Math.Max(minLinks, rule.FactorPerMille / 1000);
                 }
 
-                FacilityLinkType type = types[pick];
-                total -= type.Weight;
-                types.RemoveAt(pick);
-                LedgerEntry entry = TryLink(socket, sequence, source, to, type, p, laneDepth, checkpoint, ref reason);
+                if (rule.Kind == FacilityContextRuleKind.DeadEnd && rule.AppliesTo(source.Area.Id) && rule.InRange(context.DensityPerMille))
+                {
+                    deadEnd = rule.FactorPerMille;
+                }
+            }
+
+            GrowthQuery query = new GrowthQuery(0, parentTag, socket.Type, 1, null, source.Area.Id, source.Area.Access, source.Area.Id,
+                source.Area.Access, RoleNames[(int)DoorRole.SectorLink], 0, 0);
+            weights.Clear();
+            ApplyRules(query, socket.Id);
+            State.TryGetParcel(socket.Id, out GridBox[] lane);
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            int laneDepth = lane != null && lane.Length > 0 ? Math.Max(0, p.Unmap(lane[0]).MaxX) : 0;
+
+            // (a) Geri bağlanma.
+            LedgerEntry entry = Reconnect(socket, sequence, source, laneDepth, ref reason);
+            if (entry != null) return entry;
+
+            // (b) Çıkmaz: doluluğa göre; yakında yeterince açık bağlantı kapısı yoksa hiç.
+            if (!blocked && (int)(engine.Draw(socket.Id, HashChannel.FacilityDeadEnd, 0) % 1000) < deadEnd)
+            {
+                pending.Clear();
+                entry = DeadEnd(socket, sequence, source, ref reason);
+                if (entry != null) return entry;
+            }
+
+            // (c) Yeni dal.
+            pending.Clear();
+            return Branch(socket, sequence, source, laneDepth, minLinks, ref reason);
+        }
+
+        private LedgerEntry Reconnect(in GrowthSocket socket, int sequence, FacilitySector source, int laneDepth, ref string reason)
+        {
+            FacilityTuning tuning = catalog.Tuning;
+            int reach = tuning.ReconnectMeters * 16, floors = tuning.ReconnectMaxFloors;
+            nearby.Clear();
+            State.LinksNear(socket.LocalX, socket.LocalY, socket.LocalZ, reach, floors * FloorStep, socket.Id, nearby);
+            candidates.Clear();
+            foreach (FacilityLinkDoor d in nearby)
+            {
+                if (d.Sector == source.Id || !State.TryGetSector(d.Sector, out FacilitySector other) || other.Area == null) continue;
+                if (engine.Ledger.TryGetEntry(d.Id, out _)) continue;
+
+                int dy = d.Y - socket.LocalY;
+                if (dy % FloorStep != 0) continue;
+
+                FacilityDirection actual = dy == 0 ? FacilityDirection.Side : dy < 0 ? FacilityDirection.Down : FacilityDirection.Up;
+                if (catalog.AreForbidden(source.Area.Id, other.Area.Id) || !catalog.IsTransition(source.Area.Id, other.Area.Id, actual)) continue;
+
+                candidates.Add((d, Math.Abs(d.X - socket.LocalX) + Math.Abs(d.Z - socket.LocalZ) + 2 * Math.Abs(dy)));
+            }
+
+            candidates.Sort((a, b) => a.Distance != b.Distance ? a.Distance.CompareTo(b.Distance) : a.Door.Id.CompareTo(b.Door.Id));
+            FacilityLinkType corridor = PickType(null, false, 0, 0);
+            if (corridor == null) return null;
+
+            int half = HalfOf(corridor), top = TopOf(corridor);
+            for (int i = 0; i < candidates.Count && i < MaxReconnectTries; i++)
+            {
+                FacilityLinkDoor d = candidates[i].Door;
+                State.TryGetSector(d.Sector, out FacilitySector other);
+                if (!engine.Ledger.TryGetExit(d.Id, out GrowthSocket target)) continue;
+
+                pending.Clear();
+                int checkpoint = other.Area.Access != source.Area.Access ? CheckpointLength : 0;
+                LedgerEntry entry = d.Y == socket.LocalY
+                    ? Connect(socket, sequence, source, target, half, top, checkpoint, other.Id, other.Id, FacilityPieceKind.Reconnect,
+                        FacilityTemplates.Link, 0, false, ref reason)
+                    : ReconnectByStairs(socket, sequence, source, other, target, half, top, checkpoint, laneDepth, ref reason);
+                if (entry == null) continue;
+
+                LastNote = $"geri bağlandı → {other.Area.Name}{(d.Y != socket.LocalY ? " (koridor + merdiven + koridor)" : string.Empty)}";
+                return entry;
+            }
+
+            return null;
+        }
+
+        // Kat farkı varsa: koridor + merdiven + koridor. Bu karar ilk koridoru kurar; ucundaki kapının (LinkStair)
+        // arkasında merdiven, merdivenin öbür katındaki kapının (geçit) arkasında son koridor ayrılır; hedef kapı da
+        // aynı son koridorun geçidi olur (hangisi önce açılırsa o kurar).
+        private LedgerEntry ReconnectByStairs(in GrowthSocket socket, int sequence, FacilitySector source, FacilitySector other,
+            in GrowthSocket target, int half, int top, int checkpoint, int laneDepth, ref string reason)
+        {
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            int dy = target.LocalY - socket.LocalY;
+            int floors = Math.Abs(dy) / FloorStep;
+            bool up = dy > 0;
+            int flights = 2 * floors;
+            int entryLanding = up ? flights : 0;
+            int first = Math.Max(VerticalLead, laneDepth + 32) / 4 * 4;
+            for (int step = 0; step < 3; step++)
+            {
+                int lead = first + step * 2 * VerticalLead;
+
+                // Merdivenin öbür kattaki kapısı (yerel: lead, dy, 0; batıya bakar) ve son koridor.
+                p.MapPoint(lead, 0, out int px, out int pz);
+                var exit = FacilityPlacement.At(px, socket.LocalY + dy, pz, p.MapFacing(SocketFacing.West));
+                exit.UnmapPoint(target.LocalX, target.LocalZ, out int ux, out int uz);
+                if (!FacilityPaths.Build(ux, uz, exit.UnmapFacing(target.Facing), half, top, 0, 0, path, joins, out _, out _, out _)) continue;
+
+                pending.Clear();
+                tail.Clear();
+                bool ok = true;
+                foreach (GridBox b in path)
+                {
+                    GridBox w = exit.Map(b);
+                    tail.Add(w);
+                    if (!Free(w, null, source.Id, other.Id, socket.Id, target.Id, out reason)) ok = false;
+                }
+
+                if (!ok) continue;
+
+                pending.AddRange(tail);
+                GridBox stairBox = p.Map(StairBox(lead, StairNarrow, flights, entryLanding * Rise));
+                if (!Free(stairBox, null, 0, 0, socket.Id, target.Id, out reason)) continue;
+
+                pending.Add(stairBox);
+                if (!FacilityPaths.Build(lead, 0, SocketFacing.West, half, top, checkpoint, 0, path, joins, out _, out _, out _)) continue;
+
+                BeginShape();
+                foreach (GridBox b in path)
+                {
+                    if (!Free(p.Map(b), null, source.Id, 0, socket.Id, 0, out reason)) ok = false;
+                }
+
+                if (!ok) continue;
+
+                boxes.AddRange(path);
+                int end = AddDoor(lead, 0, SocketFacing.East, DoorRole.LinkStair, LinkArg(FacilityLinkKind.Stairs, floors, up, 0, true));
+                doors.AddRange(joins);
+                AddParcel(end, stairBox);
+                foreach (GridBox w in tail) AddParcel(end, w);
+                FacilityNotes notes = Notes(FacilityPieceKind.Reconnect, source.Id, 0);
+                notes.Target = target.Id;
+                notes.OtherSector = other.Id;
+                notes.Checkpoint = checkpoint > 0;
+                notes.Link = FacilityLinkKind.Stairs;
+                notes.TargetRole = DoorRole.Passage;
+
+                // Hedefin geçidinin uzak kapısı: merdivenin öbür kattaki kapısının tam karşısı.
+                notes.TargetArg = FacilityPaths.Pack(px - target.LocalX, pz - target.LocalZ, p.MapFacing(SocketFacing.East), floors, !up);
+                for (int k = tail.Count - 1; k >= 0; k--) notes.Parcels.Add((-1, tail[k]));
+                return Grow(socket, sequence, FacilityTemplates.Link, p, notes, ref reason);
+            }
+
+            return null;
+        }
+
+        // Çıkmaz: kısa kapalı koridor, kısa koridor + depo ya da niş (hash ile sırayla denenir). Kilit değildir; gezilir.
+        private LedgerEntry DeadEnd(in GrowthSocket socket, int sequence, FacilitySector source, ref string reason)
+        {
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            ulong own = source?.Id ?? 0;
+            int first = (int)(engine.Draw(socket.Id, HashChannel.FacilityDeadEnd, 1) % 3);
+            for (int k = 0; k < 3; k++)
+            {
+                int variant = (first + k) % 3;
+                if (variant == 2)
+                {
+                    if (!engine.Catalog.TryGet(FacilityTemplates.Alcove, out IGrowthTemplate alcove)) continue;
+
+                    var none = new FacilityDoor(DoorRole.None, 0, own, 0);
+                    LedgerEntry niche = TryRoom(socket, sequence, source, none, alcove, 0, null, FacilityPieceKind.DeadEnd, DoorRole.Room, true,
+                        ref reason);
+                    if (niche == null) continue;
+
+                    LastNote = "çıkmaz (niş)";
+                    return niche;
+                }
+
+                BeginShape();
+                if (variant == 0)
+                {
+                    int length = 96 + (int)(engine.Draw(socket.Id, HashChannel.FacilityDeadEnd, 2) % 5) * 24;
+                    boxes.Add(new GridBox(0, Low, -SideHalf, length, SideTop, SideHalf));
+                }
+                else
+                {
+                    boxes.Add(new GridBox(0, Low, -SideHalf, 64, SideTop, SideHalf));
+                    boxes.Add(new GridBox(64, Low, -64, 192, SideTop, 64));
+                    doors.Add(FacilityLayoutTemplate.Door(64, 0, 0, SocketFacing.East));
+                    doors.Add(FacilityLayoutTemplate.Door(64, 0, 0, SocketFacing.West));
+                }
+
+                bool ok = true;
+                foreach (GridBox b in boxes)
+                {
+                    if (!Free(p.Map(b), null, own, 0, socket.Id, 0, out reason)) ok = false;
+                }
+
+                if (!ok) continue;
+
+                LastNote = variant == 0 ? "çıkmaz (kısa koridor)" : "çıkmaz (depo)";
+                return Grow(socket, sequence, FacilityTemplates.Stub, p, Notes(FacilityPieceKind.DeadEnd, own, 0), ref reason);
+            }
+
+            return null;
+        }
+
+        // Yeni dal: çevreye göre alan ve yön; yatay koridor, merdiven ya da kare şaft; ucunda yeni sektör.
+        private LedgerEntry Branch(in GrowthSocket socket, int sequence, FacilitySector source, int laneDepth, int minLinks, ref string reason)
+        {
+            FacilityArea from = source.Area;
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            for (int k = 0; k < MaxBranchTries; k++)
+            {
+                FacilityArea to;
+                FacilityDirection direction;
+                if (k < MaxBranchTries - 4)
+                {
+                    if (!Select(from, socket.Id, k, out to, out direction)) break;
+                }
+                else
+                {
+                    // Son denemeler: aynı alana, aşağı ya da yukarı (referanstaki gibi).
+                    to = from;
+                    direction = (engine.Draw(socket.Id, HashChannel.FacilityDirection, 100 + k) & 1) == 0 ? FacilityDirection.Down : FacilityDirection.Up;
+                }
+
+                string sub = PickSubSection(to, socket.Id, k);
+                bool vertical = direction != FacilityDirection.Side;
+                if (!vertical)
+                {
+                    // Yan komşuya alan değişimi çoğunlukla merdiven ya da şaftla; aynı alanda alanın dikey oranı.
+                    int chance = to != from ? 1000 - catalog.Tuning.AreaChangeSidePerMille : from.VerticalPerMille;
+                    if ((int)(engine.Draw(socket.Id, HashChannel.FacilityDirection, k) % 1000) < chance)
+                    {
+                        vertical = true;
+                        direction = (engine.Draw(socket.Id, HashChannel.FacilityDirection, 50 + k) & 1) == 0 ? FacilityDirection.Down : FacilityDirection.Up;
+                    }
+                }
+
+                bool checkpoint = to.Access > from.Access;
+                pending.Clear();
+                LedgerEntry entry = vertical
+                    ? TryVertical(socket, sequence, source, to, sub, direction == FacilityDirection.Up, p, laneDepth, checkpoint, minLinks, k, ref reason)
+                    : TryHorizontal(socket, sequence, source, to, sub, p, laneDepth, checkpoint, minLinks, k, ref reason);
                 if (entry != null) return entry;
             }
 
             return null;
         }
 
-        private LedgerEntry TryLink(in GrowthSocket socket, int sequence, FacilitySector source, FacilityArea to, FacilityLinkType type,
-            in FacilityPlacement p, int laneDepth, bool checkpoint, ref string reason)
+        // Komşuluk tablosundan ağırlıklı seçim; ağırlıkları çevre kuralları çarpar, yasak komşu yakındaysa o alan gelemez.
+        private bool Select(FacilityArea from, ulong id, int k, out FacilityArea to, out FacilityDirection direction)
         {
-            int half = (int)Math.Round((type.InnerWidthMeters + 0.5) * 8.0) / 4 * 4;
-            int top = (int)Math.Round(type.InnerHeightMeters * 16.0) + 4;
+            choices.Clear();
+            long total = 0;
+            int own = context.Rooms(catalog.IndexOf(from.Id));
+            foreach (FacilityAreaLink link in from.Neighbours)
+            {
+                FacilityArea b = catalog.Area(link.AreaId);
+                if (b == null || link.Weight <= 0 || ForbiddenNearby(b)) continue;
+
+                int bi = catalog.IndexOf(b.Id);
+                long w = link.Weight * 1000L;
+                foreach (FacilityContextRule rule in catalog.ContextRules)
+                {
+                    switch (rule.Kind)
+                    {
+                        case FacilityContextRuleKind.OwnRooms:
+                            if (rule.AppliesTo(from.Id) && rule.InRange(own)) w = w * (b == from ? rule.FactorPerMille : rule.OtherFactorPerMille) / 1000;
+                            break;
+                        case FacilityContextRuleKind.OtherRooms:
+                            if (b != from && rule.AppliesTo(b.Id) && rule.InRange(context.Rooms(bi))) w = w * rule.FactorPerMille / 1000;
+                            break;
+                        case FacilityContextRuleKind.AreaAbsent:
+                            if (rule.AppliesTo(b.Id) && context.Rooms(bi) == 0) w = w * rule.FactorPerMille / 1000;
+                            break;
+                    }
+                }
+
+                if (w <= 0) continue;
+
+                choices.Add((b, link.Direction, w));
+                total += w;
+            }
+
+            to = null;
+            direction = FacilityDirection.Side;
+            if (total <= 0) return false;
+
+            long roll = (long)(engine.Draw(id, HashChannel.FacilityArea, k) % (ulong)total);
+            foreach ((FacilityArea area, FacilityDirection d, long w) in choices)
+            {
+                if (roll < w)
+                {
+                    to = area;
+                    direction = d;
+                    return true;
+                }
+
+                roll -= w;
+            }
+
+            return false;
+        }
+
+        // Çevrede b ile yasaklı (iki yönde) bir alandan oda var mı?
+        private bool ForbiddenNearby(FacilityArea b)
+        {
+            for (int i = 0; i < catalog.Areas.Count; i++)
+            {
+                if (context.Rooms(i) > 0 && catalog.AreForbidden(b.Id, catalog.Areas[i].Id)) return true;
+            }
+
+            return false;
+        }
+
+        private string PickSubSection(FacilityArea area, ulong id, int k)
+        {
+            if (area.SubSections.Count == 0) return string.Empty;
+
+            int ai = catalog.IndexOf(area.Id);
+            long total = 0;
+            for (int i = 0; i < area.SubSections.Count; i++) total += SubWeight(area, ai, i);
+            if (total <= 0) return area.SubSections[0].Id;
+
+            long roll = (long)(engine.Draw(id, HashChannel.FacilitySubSection, k) % (ulong)total);
+            for (int i = 0; i < area.SubSections.Count; i++)
+            {
+                long w = SubWeight(area, ai, i);
+                if (roll < w) return area.SubSections[i].Id;
+
+                roll -= w;
+            }
+
+            return area.SubSections[0].Id;
+        }
+
+        private long SubWeight(FacilityArea area, int ai, int i)
+        {
+            long w = Math.Max(0, area.SubSections[i].Weight) * 1000L;
+            foreach (FacilityContextRule rule in catalog.ContextRules)
+            {
+                if (rule.Kind == FacilityContextRuleKind.SameSubSection && rule.AppliesTo(area.Id) && rule.InRange(context.SubRooms(ai, i)))
+                {
+                    w = w * rule.FactorPerMille / 1000;
+                }
+            }
+
+            return w;
+        }
+
+        private LedgerEntry TryHorizontal(in GrowthSocket socket, int sequence, FacilitySector source, FacilityArea to, string sub,
+            in FacilityPlacement p, int laneDepth, bool checkpoint, int minLinks, int k, ref string reason)
+        {
+            FacilityLinkType type = PickType(to.Id, false, socket.Id, k);
+            if (type == null) return null;
+
+            int half = HalfOf(type), top = TopOf(type);
             int span = (type.Max - type.Min) / 4 + 1;
-            int start = type.Min + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, 0) % (ulong)span) * 4;
-            int[] lengths = { start, (type.Min + type.Max) / 2, type.Min, type.Max };
-            foreach (int meters in lengths)
+            int start = type.Min + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, k) % (ulong)span) * 4;
+            foreach (int meters in new[] { start, (type.Min + type.Max) / 2, type.Min })
             {
                 int length = laneDepth + meters * 16;
                 BeginShape();
@@ -997,7 +1429,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     boxes.Add(new GridBox(0, Low, -half, length, top, half));
                 }
 
-                int end = AddDoor(length, 0, SocketFacing.East, DoorRole.SectorEntrance, 0);
+                AddDoor(length, 0, SocketFacing.East, DoorRole.SectorEntrance, 0);
                 if (checkpoint)
                 {
                     doors.Add(FacilityLayoutTemplate.Door(CheckpointLength, 0, 0, SocketFacing.East));
@@ -1021,13 +1453,15 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
                 p.MapPoint(length, 0, out int ex, out int ez);
                 var at = new FacilityPlacement(p.Turns, ex, socket.LocalY, ez);
-                FacilitySectorPlan plan = PlanSector(socket.Id, to, at, source.Id, ref reason);
+                FacilitySectorPlan plan = PlanSector(socket.Id, to, sub, at, source.Id, minLinks, ref reason);
                 if (plan == null) continue;
 
                 FacilityNotes notes = Notes(FacilityPieceKind.Link, source.Id, 0);
                 notes.Checkpoint = checkpoint;
                 notes.Target = plan.Id;
                 notes.NewSector = plan;
+                notes.OtherSector = plan.Id;
+                notes.Link = FacilityLinkKind.Horizontal;
                 LastNote = $"{type.Name} → {to.Name}{(checkpoint ? " (kontrol noktası)" : string.Empty)}";
                 return Grow(socket, sequence, FacilityTemplates.Link, p, notes, ref reason);
             }
@@ -1035,40 +1469,293 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return null;
         }
 
-        private FacilityArea PickNeighbour(ulong id, FacilityArea from)
+        // Dikey dal: kısa koridor (gerekirse kontrol noktasıyla), ucunda merdiven ya da kare şaftın parseli; uç kattaki
+        // sahanlığın önünde yeni sektörün kutusu (yukarıda ya da aşağıda, geriye doğru); ara katlarda ~%40 bağlantı kapısı.
+        private LedgerEntry TryVertical(in GrowthSocket socket, int sequence, FacilitySector source, FacilityArea to, string sub, bool up,
+            in FacilityPlacement p, int laneDepth, bool checkpoint, int minLinks, int k, ref string reason)
         {
-            int total = 0;
-            foreach (FacilityAreaLink link in from.Neighbours)
+            FacilityLinkType type = VerticalType(to.Id, socket.Id, k);
+            FacilityLinkType corridor = PickType(null, false, 0, 0);
+            if (type == null || corridor == null) return null;
+
+            int half = HalfOf(corridor), top = TopOf(corridor);
+            int width = type.Kind == FacilityLinkKind.Shaft ? StairSquare : StairNarrow;
+            int lead = Math.Max(VerticalLead, laneDepth + 32) / 4 * 4;
+            int floors = type.Min + (int)(engine.Draw(socket.Id, HashChannel.FacilityLength, 20 + k) % (ulong)(type.Max - type.Min + 1));
+            for (int attempt = 0; attempt < 2; attempt++)
             {
-                FacilityArea area = catalog.Area(link.AreaId);
-                if (area != null) total += Math.Max(0, link.Weight);
-            }
+                if (attempt == 1)
+                {
+                    if (floors == type.Min) break;
 
-            if (total <= 0) return null;
+                    floors = type.Min;
+                }
 
-            int roll = (int)(engine.Draw(id, HashChannel.FacilityArea, 0) % (ulong)total);
-            foreach (FacilityAreaLink link in from.Neighbours)
-            {
-                FacilityArea area = catalog.Area(link.AreaId);
-                if (area == null || link.Weight <= 0) continue;
-                if (roll < link.Weight) return area;
+                int flights = 2 * floors;
+                int entryLanding = up ? flights : 0;
+                int dy = up ? floors * FloorStep : -floors * FloorStep;
+                pending.Clear();
+                BeginShape();
+                if (!FacilityPaths.Build(lead, 0, SocketFacing.West, half, top, checkpoint ? CheckpointLength : 0, 0, path, joins, out _, out _, out _))
+                {
+                    return null;
+                }
 
-                roll -= link.Weight;
+                bool ok = true;
+                foreach (GridBox b in path)
+                {
+                    if (!Free(p.Map(b), null, source.Id, 0, socket.Id, 0, out reason)) ok = false;
+                }
+
+                if (!ok) return null;
+
+                foreach (GridBox b in path) pending.Add(p.Map(b));
+                GridBox stairBox = p.Map(StairBox(lead, width, flights, entryLanding * Rise));
+                if (!Free(stairBox, null, 0, 0, socket.Id, 0, out reason)) continue;
+
+                pending.Add(stairBox);
+
+                // Ara sahanlık kapıları: olasılık ve önlerinde boş bir parsel (yeni sektörün bağlantı kapısı olur).
+                int mask = 0;
+                tail.Clear();
+                for (int i = 1; i < floors; i++)
+                {
+                    if ((int)(engine.Draw(socket.Id, HashChannel.FacilityLanding, 32 * k + i) % 1000) >= catalog.Tuning.LandingDoorPerMille) continue;
+
+                    int ly = (entryLanding - 2 * i) * Rise;
+                    GridBox stub = p.Map(new GridBox(lead - StubLength - 64, ly + Low, -LaneHalf, lead, ly + LaneTop, LaneHalf));
+                    if (!Free(stub, null, 0, 0, socket.Id, 0, out _)) continue;
+
+                    mask |= 1 << i;
+                    tail.Add(stub);
+                    pending.Add(stub);
+                }
+
+                // Yeni sektör: uç kattaki sahanlık kapısının önünde (geriye, batıya doğru).
+                p.MapPoint(lead, 0, out int ex, out int ez);
+                var at = FacilityPlacement.At(ex, socket.LocalY + dy, ez, p.MapFacing(SocketFacing.West));
+                FacilitySectorPlan plan = PlanSector(socket.Id, to, sub, at, source.Id, minLinks, ref reason);
+                if (plan == null) continue;
+
+                boxes.AddRange(path);
+                int end = AddDoor(lead, 0, SocketFacing.East, DoorRole.LinkStair, LinkArg(type.Kind, floors, up, mask, false));
+                doors.AddRange(joins);
+                AddParcel(end, stairBox);
+                foreach (GridBox stub in tail) AddParcel(end, stub);
+                FacilityNotes notes = Notes(FacilityPieceKind.Link, source.Id, 0);
+                notes.Checkpoint = checkpoint;
+                notes.Target = plan.Id;
+                notes.NewSector = plan;
+                notes.OtherSector = plan.Id;
+                notes.Link = type.Kind;
+                LastNote = $"{type.Name} ({floors} kat {(up ? "yukarı" : "aşağı")}) → {to.Name}{(checkpoint ? " (kontrol noktası)" : string.Empty)}";
+                return Grow(socket, sequence, FacilityTemplates.Link, p, notes, ref reason);
             }
 
             return null;
         }
+
+        // Dikey bağlantının merdiveni ya da şaftı (kapının argümanından). Dalda uç kattaki kapı yeni sektörün girişi, ara
+        // katlardaki kapılar bağlantı kapısı; geri bağlanmada öbür kattaki kapı son koridorun geçidi.
+        private LedgerEntry LinkStair(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, ref string reason)
+        {
+            UnpackLink(door.Arg, out FacilityLinkKind kind, out int floors, out bool up, out int mask, out bool reconnect, out bool reverse);
+            State.TryGetParcel(socket.Id, out GridBox[] parcel);
+            int flights = 2 * floors;
+
+            // Sahanlıklar yukarıdan aşağı (0 en üst); ara kat i, girişten i kat uzakta.
+            landingList.Clear();
+            landingList.Add(0);
+            for (int i = 1; i < floors; i++)
+            {
+                if ((mask & (1 << i)) != 0) landingList.Add(2 * (up ? floors - i : i));
+            }
+
+            landingList.Add(flights);
+            landingList.Sort();
+            int width = kind == FacilityLinkKind.Shaft ? StairSquare : StairNarrow;
+            string layout = FacilityStairTemplate.Write(StairLength, width, flights, landingList);
+            if (!engine.Catalog.TryGet(FacilityTemplates.Stair, out IGrowthTemplate template)) return null;
+
+            GrowthShape shape = ((ILayoutTemplate)template).Build(layout);
+            int entrySocket = up ? landingList.Count - 1 : 0;
+            int exitSocket = up ? 0 : landingList.Count - 1;
+            int lift = landingList[entrySocket] * Rise;
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            GridBox world = shape.Boxes[0].Placed(p.Turns, p.Dx, p.Dy + lift, p.Dz);
+            if (parcel != null && parcel.Length > 0 && !FacilityState.Contains(parcel[0], world))
+            {
+                reason = "merdiven parsele sığmadı";
+                return null;
+            }
+
+            if (!engine.FitsWorld(frame, world, out reason)) return null;
+
+            var notes = new FacilityNotes
+            {
+                Kind = FacilityPieceKind.Stair, Sector = sector.Id, Floor = 0, Link = kind,
+                Roles = new DoorRole[shape.Sockets.Count], Args = new int[shape.Sockets.Count],
+            };
+            if (reverse)
+            {
+                // Geçidin öbür ucundan kurulan merdiven: öbür kattaki kapısı ilk koridorun kapısının tam karşısındadır
+                // (kural a ile bağlanır); rolü yok.
+            }
+            else if (reconnect)
+            {
+                // Geçidin uzak kapısı hedef kapının tam karşısı (ilk koridorun notunda hedef).
+                notes.Roles[exitSocket] = DoorRole.Passage;
+                if (parcel != null)
+                {
+                    for (int i = 1; i < parcel.Length; i++) notes.Parcels.Add((exitSocket, parcel[i]));
+                }
+
+                if (engine.Ledger.TryGetPiece(socket.CellId, out GrowthPiece corridor) && State.TryGetPiece(corridor.Index, out FacilityPieceInfo info) &&
+                    engine.Ledger.TryGetExit(info.Target, out GrowthSocket target))
+                {
+                    notes.Args[exitSocket] = FacilityPaths.Pack(target.LocalX - socket.LocalX, target.LocalZ - socket.LocalZ, Socket.Opposite(target.Facing));
+                }
+            }
+            else
+            {
+                notes.Roles[exitSocket] = DoorRole.SectorEntrance;
+                int stub = 1;
+                for (int s = 0; s < shape.Sockets.Count; s++)
+                {
+                    if (s == entrySocket || s == exitSocket) continue;
+
+                    notes.Roles[s] = DoorRole.SectorLink;
+                    if (parcel != null && stub < parcel.Length) notes.Parcels.Add((s, parcel[stub]));
+                    stub++;
+                }
+            }
+
+            LastNote = $"{(kind == FacilityLinkKind.Shaft ? "kare şaft" : "merdiven")} ({floors} kat {(up ? "yukarı" : "aşağı")})";
+            var entry = LedgerEntry.Grown(sequence, socket, template.Id, 0, p.Turns, p.Dx, p.Dy + lift, p.Dz, entrySocket, layout, notes.ToText());
+            return engine.Prepare(entry, template, out reason) ? entry : null;
+        }
+
+        // Geçit: parseli tam dolduran koridor; uzak kapısı argümandaki noktada (öbür ucun kapısının tam karşısı).
+        private LedgerEntry Passage(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, ref string reason)
+        {
+            if (!State.TryGetParcel(socket.Id, out GridBox[] parcel) || parcel.Length == 0)
+            {
+                reason = "geçidin parseli yok";
+                return null;
+            }
+
+            FacilityPlacement p = FacilityPlacement.At(socket);
+            FacilityPaths.Unpack(door.Arg, out int dx, out int dz, out SocketFacing facing, out int floors, out bool up);
+            p.UnmapPoint(socket.LocalX + dx, socket.LocalZ + dz, out int fx, out int fz);
+            BeginShape();
+            foreach (GridBox b in parcel)
+            {
+                boxes.Add(p.Unmap(b));
+                if (!engine.FitsWorld(frame, b, out reason)) return null;
+            }
+
+            // Hedef ucundan: uzak kapının arkasında merdiven henüz yoksa o kapı merdiveni bu uçtan kurar.
+            int far = AddDoor(fx, fz, p.UnmapFacing(facing), DoorRole.None, 0);
+            if (floors > 0)
+            {
+                roles[far] = DoorRole.LinkStair;
+                args[far] = LinkArg(FacilityLinkKind.Stairs, floors, up, 0, true, true);
+            }
+
+            joins.Clear();
+            FacilityPaths.Joins(boxes, joins);
+            doors.AddRange(joins);
+            LastNote = "geçit (koridor + merdiven + koridorun son parçası)";
+            return Grow(socket, sequence, FacilityTemplates.Link, p, Notes(FacilityPieceKind.Passage, sector?.Id ?? 0, door.Floor), ref reason);
+        }
+
+        // Merdiven boşluğunun kutusu (StairwellGrowthShape ile aynı; şekli kurmadan): giriş sahanlığı yerel orijinde.
+        private static GridBox StairBox(int x, int width, int flights, int lift) =>
+            new GridBox(x, -flights * Rise - 8 + lift, -(width / 2 + 4), x + StairOuter, StairTop + lift, width / 2 + 4);
+
+        // Dikey bağlantı kapısının argümanı: tür, kat, yön, geri bağlanma, ters (geçidin ucundan), ara kat kapıları.
+        private static int LinkArg(FacilityLinkKind kind, int floors, bool up, int mask, bool reconnect, bool reverse = false) =>
+            (int)kind | (floors << 2) | (up ? 1 << 7 : 0) | (reconnect ? 1 << 8 : 0) | (reverse ? 1 << 30 : 0) | ((mask & 0xFFFFF) << 9);
+
+        private static void UnpackLink(int arg, out FacilityLinkKind kind, out int floors, out bool up, out int mask, out bool reconnect,
+            out bool reverse)
+        {
+            kind = (FacilityLinkKind)(arg & 3);
+            floors = Math.Max(1, (arg >> 2) & 31);
+            up = (arg & (1 << 7)) != 0;
+            reconnect = (arg & (1 << 8)) != 0;
+            reverse = (arg & (1 << 30)) != 0;
+            mask = (arg >> 9) & 0xFFFFF;
+        }
+
+        private FacilityLinkType VerticalType(string to, ulong id, int k)
+        {
+            FacilityLinkType type = PickType(to, true, id, k);
+            if (type == null || type.Kind == FacilityLinkKind.Shaft) return type;
+
+            // Çevre kalabalıksa ya da hedef alan şaft istiyorsa merdiven yerine kare şaft.
+            foreach (FacilityContextRule rule in catalog.ContextRules)
+            {
+                bool shaft = rule.Kind == FacilityContextRuleKind.ShaftWhenDense && context.DensityPerMille >= rule.Min ||
+                    rule.Kind == FacilityContextRuleKind.ShaftForArea && rule.Areas.Count > 0 && rule.AppliesTo(to);
+                if (!shaft) continue;
+
+                foreach (FacilityLinkType t in catalog.LinkTypes)
+                {
+                    if (t.Kind == FacilityLinkKind.Shaft && t.Allows(to) && t.Weight > 0) return t;
+                }
+            }
+
+            return type;
+        }
+
+        // Türlerden ağırlıklı seçim (to null: bütün alanlara açık türler; id 0: ilk uyan).
+        private FacilityLinkType PickType(string to, bool vertical, ulong id, int k)
+        {
+            int total = 0;
+            foreach (FacilityLinkType t in catalog.LinkTypes)
+            {
+                if (TypeFits(t, to, vertical)) total += t.Weight;
+            }
+
+            if (total <= 0) return null;
+
+            int roll = id == 0 ? 0 : (int)(engine.Draw(id, HashChannel.FacilityLink, k) % (ulong)total);
+            foreach (FacilityLinkType t in catalog.LinkTypes)
+            {
+                if (!TypeFits(t, to, vertical)) continue;
+                if (roll < t.Weight) return t;
+
+                roll -= t.Weight;
+            }
+
+            return null;
+        }
+
+        private static bool TypeFits(FacilityLinkType t, string to, bool vertical) =>
+            t.IsVertical == vertical && t.Weight > 0 && (to == null ? t.Areas.Count == 0 : t.Allows(to));
+
+        private static int HalfOf(FacilityLinkType type) => (int)Math.Round((type.InnerWidthMeters + 0.5) * 8.0) / 4 * 4;
+
+        private static int TopOf(FacilityLinkType type) => (int)Math.Round(type.InnerHeightMeters * 16.0) + 4;
 
         // ---------- Yedekler ----------
 
         private LedgerEntry Fallback(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, GrowthPiece parent,
             ref string reason)
         {
-            // Ana koridora küçük oda doğrudan açılmaz: önce kısa koridor (ucu koridor ucu olur).
             bool onMain = OnMain(parent);
-            GridBox? inside = sector?.Plan.Box;
             ulong own = sector?.Id ?? 0;
             FacilityPlacement p = FacilityPlacement.At(socket);
+
+            // Bağlantı kapısı ve dikey bağlantının kapıları: önce çıkmaz (gezilir).
+            if (door.Role == DoorRole.SectorLink || door.Role == DoorRole.LinkStair || door.Role == DoorRole.Passage)
+            {
+                LedgerEntry entry = DeadEnd(socket, sequence, sector, ref reason);
+                if (entry != null) return entry;
+            }
+
+            // Ana koridora küçük oda doğrudan açılmaz: önce kısa koridor (ucu koridor ucu olur).
             if (onMain || door.Role == DoorRole.SectorLink)
             {
                 BeginShape();
@@ -1086,22 +1773,19 @@ namespace ProjectProceduralPlaytime.Core.Facility
             {
                 for (int v = 0; v < room.VersionCount; v++)
                 {
-                    LedgerEntry entry = TryRoom(socket, sequence, sector, door, room, v, null, FacilityPieceKind.Room, DoorRole.Room, ref reason);
+                    LedgerEntry entry = TryRoom(socket, sequence, sector, door, room, v, null, FacilityPieceKind.Room, DoorRole.Room, false, ref reason);
                     if (entry != null) return entry;
                 }
             }
 
             if (engine.Catalog.TryGet(FacilityTemplates.Alcove, out IGrowthTemplate alcove))
             {
-                LedgerEntry entry = TryRoom(socket, sequence, sector, door, alcove, 0, null, FacilityPieceKind.Alcove, DoorRole.Room, ref reason);
+                LedgerEntry entry = TryRoom(socket, sequence, sector, door, alcove, 0, null, FacilityPieceKind.Alcove, DoorRole.Room, false, ref reason);
                 if (entry != null) return entry;
 
                 // Sektör kutusu dışında kalan kapı: kutusuz dene.
-                if (inside != null)
-                {
-                    entry = TryRoom(socket, sequence, null, door, alcove, 0, null, FacilityPieceKind.Alcove, DoorRole.Room, ref reason);
-                    if (entry != null) return entry;
-                }
+                entry = TryRoom(socket, sequence, sector, door, alcove, 0, null, FacilityPieceKind.Alcove, DoorRole.Room, true, ref reason);
+                if (entry != null) return entry;
             }
 
             return null;
@@ -1199,10 +1883,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 return false;
             }
 
-            foreach (FacilitySector sector in State.Sectors)
+            if (State.SectorOverlaps(box, own, allow))
             {
-                if (sector.Id == own || sector.Id == allow || !FacilityState.Overlap(box, sector.Plan.Box)) continue;
-
                 reason = "başka sektör";
                 return false;
             }

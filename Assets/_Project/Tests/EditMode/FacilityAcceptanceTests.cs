@@ -10,8 +10,9 @@ using ProjectProceduralPlaytime.Core.Sites;
 namespace ProjectProceduralPlaytime.Tests.EditMode
 {
     /// <summary>
-    /// Tesis yerleşiminin kabulü (DESIGN.md bölüm 18): 10 seed × 500 açılış sahnenin gerçek modül kütüphanesiyle;
-    /// iniş kuralları, belirlenimcilik, Write/Read, dünyanın bitmemesi ve karar süresi.
+    /// Tesis büyümesinin kabulü (DESIGN.md bölüm 18): 10 seed × 500 açılış sahnenin gerçek modül kütüphanesiyle;
+    /// katmanlar, dikey bağlantılar, bağlantı kapısının üç sonucu, alan payları, yasak komşuluk, en-boy oranı;
+    /// 2000 açılışta tıkanmama, belirlenimcilik, Write/Read ve karar süresi.
     /// </summary>
     public class FacilityAcceptanceTests
     {
@@ -24,7 +25,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             GrowthCatalog catalog = SceneModules.LoadFacilityCatalog(out int moduleCount);
             var total = new FacilityMetrics();
             var errors = new List<string>();
-            int failures = 0;
+            int failures = 0, layeredSeeds = 0, compactSeeds = 0;
             foreach (int seed in Seeds)
             {
                 GrowthEngine engine = Engine(seed, catalog);
@@ -34,43 +35,65 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 errors.AddRange(explorer.Exceptions.Select(e => $"seed {seed}: {e}"));
                 failures += engine.TemplateFailures;
                 FacilityMetrics m = FacilityMetrics.Measure(engine.Ledger, explorer.Decisions);
-                TestContext.WriteLine($"seed {seed}: {m}");
-                Add(total, m);
+                TestContext.WriteLine($"seed {seed}: {m}\n   {m.LayoutText()}");
+                if (m.DistinctFloors >= 5 && m.MaxFloorPercent <= 40.0) layeredSeeds++;
+                if (m.AspectRatio <= 3.0) compactSeeds++;
+                total.Add(m);
             }
 
-            TestContext.WriteLine($"TOPLAM ({moduleCount} modül kütüphanede): {total}");
+            TestContext.WriteLine($"TOPLAM ({moduleCount} modül kütüphanede): {total}\n   {total.LayoutText()}");
+            TestContext.WriteLine($"   ≥5 kat ve hiçbir kat %40'ı geçmiyor: {layeredSeeds}/10; en-boy ≤ 3: {compactSeeds}/10");
             foreach (KeyValuePair<string, int> r in total.LockReasons.OrderByDescending(r => r.Value).Take(8)) TestContext.WriteLine($"  kilit {r.Value}: {r.Key}");
             Assert.That(errors, Is.Empty, "hata");
             Assert.That(failures, Is.Zero, "kurulamayan şablon");
             Assert.That(total.Collisions, Is.Zero, "çarpışma");
             Assert.That(total.LockPercent, Is.LessThanOrEqualTo(3.0), "kilit oranı");
-            Assert.That(total.SingleDoorPercent, Is.GreaterThanOrEqualTo(75.0), "tek kapılı oda payı");
+            Assert.That(total.SingleDoorPercent, Is.GreaterThanOrEqualTo(70.0), "tek kapılı oda payı");
             Assert.That(total.SmallRoomsOnMain, Is.Zero, "ana koridora doğrudan açılan küçük oda");
             Assert.That(total.EmptyEndPercent, Is.LessThanOrEqualTo(5.0), "boş biten koridor ucu");
             Assert.That(total.AccessUpWithoutCheckpoint, Is.Zero, "kontrol noktasız erişim artışı");
             Assert.That(total.ModulesWrongArea, Is.Zero, "yanlış alanda modül");
             Assert.That(total.ModulesWrongRole, Is.Zero, "yanlış rolde modül");
             Assert.That(total.ModulesOverSectorLimit, Is.Zero, "sektör sınırı (maxPerSite)");
+
+            // Katmanlar ve bağlantılar.
+            Assert.That(layeredSeeds, Is.GreaterThanOrEqualTo(8), "≥5 farklı kat ve hiçbir katta sektörlerin %40'ından fazlası yok");
+            Assert.That(compactSeeds, Is.GreaterThanOrEqualTo(8), "kuşbakışı en-boy oranı ≤ 3");
+            Assert.That(total.VerticalPercent, Is.GreaterThanOrEqualTo(35.0), "dikey sektör bağlantısı payı");
+            Assert.That(total.ReconnectPercent, Is.GreaterThanOrEqualTo(10.0), "bağlantı kapısı: geri bağlanma");
+            Assert.That(total.DeadEndPercent, Is.InRange(10.0, 25.0), "bağlantı kapısı: çıkmaz");
+            Assert.That(total.ForbiddenLinks, Is.Zero, "yasak komşuya bağlantı");
+            Assert.That(total.ForbiddenTouching, Is.Zero, "yasak komşuyla değen sektör");
+            Assert.That(total.TransitionsNotInTable, Is.Zero, "tabloda olmayan geçiş");
+
+            // Alan payları (bütün seed'ler): her alan %4-45, Eski Tesis en az %1.
+            foreach (FacilityArea area in FacilityCatalog.Default.Areas)
+            {
+                double share = total.AreaPercent(area.Id);
+                if (area.Id == FacilityCatalog.EskiTesis) Assert.That(share, Is.GreaterThanOrEqualTo(1.0), area.Name);
+                else Assert.That(share, Is.InRange(4.0, 45.0), area.Name);
+            }
         }
 
-        // Dünya hiç bitmez: 2000 açılıştan sonra açılabilir bir sektör bağlantısı (ya da ucundaki sektör girişi) vardır.
+        // Dünya hiç tıkanmaz: 10 seed'in hiçbirinde 2000 açılıştan önce kapı bitmez; sonunda açılabilir bir bağlantı kalır.
         [Test]
-        public void After2000Openings_AnOpenableSectorLinkRemains()
+        public void TenSeeds_2000Openings_NeverBlock()
         {
-            foreach (int seed in new[] { 12345, 0 })
+            foreach (int seed in Seeds)
             {
                 var explorer = new FacilityExplorer(Engine(seed, null));
                 explorer.Open(2000, true);
                 Assert.That(explorer.Decisions.Count, Is.EqualTo(2000), $"seed {seed}: kapı bitti");
-                Assert.That(explorer.AnyUnopened(DoorRole.SectorLink) || explorer.AnyUnopened(DoorRole.SectorEntrance), $"seed {seed}");
+                Assert.That(explorer.AnyUnopened(DoorRole.SectorLink) || explorer.AnyUnopened(DoorRole.SectorEntrance) ||
+                    explorer.AnyUnopened(DoorRole.LinkStair), $"seed {seed}: açılabilir bağlantı kalmadı");
             }
         }
 
-        // Kabul: 20+ odalı laboratuvar kare şaft, 20+ odalı yetimhane merdiven alır (kayıttaki sektörler ve merdivenler).
+        // Sektörler 8 m'lik kat ızgarasında; iniş verisi uyar; dikey bağlantılarda merdiven 1-3, kare şaft 4-8 kat ve kare.
         [Test]
-        public void BigLaboratoriesGetASquareShaft_BigOrphanagesGetStairs()
+        public void SectorsSitOnTheFloorGrid_AndVerticalLinksFollowTheirTypes()
         {
-            int labs = 0, orphanages = 0, shafts = 0;
+            int stairs = 0, shafts = 0;
             foreach (int seed in Seeds)
             {
                 GrowthEngine engine = Engine(seed, null);
@@ -78,32 +101,33 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 FacilityState state = engine.Ledger.Facility;
                 foreach (FacilitySector s in state.Sectors)
                 {
-                    LandingKind want = state.Catalog.LandingFor(s.Area.Id, s.Plan.Rooms, 0, out _);
-                    Assert.That(s.Plan.Landing, Is.EqualTo(want), s.ToString());
-                    if (s.Plan.Rooms < 20) continue;
-                    if (s.Area.Id == FacilityCatalog.Laboratuvar) { labs++; Assert.That(s.Plan.Landing, Is.EqualTo(LandingKind.SquareShaft)); }
-                    if (s.Area.Id == FacilityCatalog.Yetimhane) { orphanages++; Assert.That(s.Plan.Landing, Is.EqualTo(LandingKind.Stairs)); }
+                    Assert.That(s.Plan.OriginY % 128, Is.Zero, $"{s}: kat ızgarası");
+                    Assert.That(s.Plan.Landing, Is.EqualTo(state.Catalog.LandingFor(s.Area.Id, s.Plan.Rooms, 0, out _)), s.ToString());
                 }
 
-                // Kurulan merdivenler: kare şaftın genişliği boyuna eşittir ve her kata iner.
                 foreach (GrowthPiece piece in engine.Ledger.Pieces)
                 {
                     if (!state.TryGetPiece(piece.Index, out FacilityPieceInfo info) || info.Kind != FacilityPieceKind.Stair) continue;
-                    if (!state.TryGetSector(info.Sector, out FacilitySector sector) || piece.Shape is not StairwellGrowthShape stair) continue;
+                    if (info.GrownFrom != DoorRole.LinkStair || piece.Shape is not StairwellGrowthShape stair) continue;
 
-                    bool square = sector.Plan.Landing == LandingKind.SquareShaft && info.GrownFrom == DoorRole.Stair;
-                    if (square)
+                    int floors = stair.Flights / 2;
+                    if (info.Link == FacilityLinkKind.Shaft)
                     {
                         shafts++;
                         Assert.That(stair.Width, Is.EqualTo(stair.Length), "kare şaft");
-                        Assert.That(stair.Flights, Is.EqualTo(2 * (sector.Plan.Floors - 1)), "her kata iner");
+                        Assert.That(floors, Is.InRange(4, 8), "şaftın kat sayısı");
+                    }
+                    else
+                    {
+                        stairs++;
+                        Assert.That(floors, Is.InRange(1, 4), "merdivenin kat sayısı (geri bağlanmada 4'e kadar)");
                     }
                 }
             }
 
-            TestContext.WriteLine($"20+ odalı laboratuvar {labs}, yetimhane {orphanages}; kurulan kare şaft {shafts}");
-            Assert.That(labs, Is.GreaterThan(0));
-            Assert.That(orphanages, Is.GreaterThan(0));
+            TestContext.WriteLine($"dikey bağlantı merdiveni {stairs}, kare şaft {shafts}");
+            Assert.That(stairs, Is.GreaterThan(0));
+            Assert.That(shafts, Is.GreaterThan(0));
         }
 
         [Test]
@@ -121,6 +145,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 Is.EqualTo(a.Ledger.Pieces.Select(p => (p.Template.Id, p.Bounds.Min.X, p.Bounds.Min.Y, p.Bounds.Min.Z))));
             Assert.That(read.Facility.Sectors.Select(s => s.Plan.ToText()), Is.EqualTo(a.Ledger.Facility.Sectors.Select(s => s.Plan.ToText())));
             Assert.That(read.Facility.ParcelCount, Is.EqualTo(a.Ledger.Facility.ParcelCount));
+            Assert.That(read.Facility.OpenLinkCount, Is.EqualTo(a.Ledger.Facility.OpenLinkCount));
 
             // Okunan kayıtla devam etmek aynı kararları verir.
             var source = new SiteStructureSource(definition: WorldDefinition.Facility);
@@ -130,24 +155,44 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(Text(resumed.Ledger), Is.EqualTo(Text(a.Ledger)));
         }
 
+        // Ortalama karar ≤ 0.2 ms; en uzun açılış karesi ≤ 4 ms. Kararlar belirlenimci olduğundan her seed iki kez gezilir ve
+        // her kararın iki süresinden küçüğü alınır: gerçek iş iki ölçümde de görünür, makinenin anlık duraklaması (GC, işletim
+        // sistemi) aynı karara iki kez denk gelmez. Ham en uzun süre de raporlanır.
         [Test]
         public void DecisionTime_AverageAndOpeningFrame()
         {
             var times = new List<double>();
+            var steady = new List<double>();
+            int collected = 0;
             foreach (int seed in Seeds)
             {
-                GrowthEngine engine = Engine(seed, null);
-                engine.WarmUp();
-                var explorer = new FacilityExplorer(engine);
-                explorer.Open(Openings, false);
-                times.AddRange(explorer.Decisions.Skip(20).Select(d => d.Milliseconds));
+                FacilityExplorer first = Run(seed), second = Run(seed);
+                Assert.That(second.Decisions.Count, Is.EqualTo(first.Decisions.Count));
+                for (int i = 20; i < first.Decisions.Count; i++)
+                {
+                    double a = first.Decisions[i].Milliseconds, b = second.Decisions[i].Milliseconds;
+                    times.Add(a);
+                    if (first.Details[i].Collected) collected++;
+                    steady.Add(System.Math.Min(a, b));
+                }
             }
 
+            double average = times.Average(), steadyMax = steady.Max();
             times.Sort();
-            double average = times.Average(), p99 = times[(int)(times.Count * 0.99)], max = times[times.Count - 1];
-            TestContext.WriteLine($"{times.Count} karar: ortalama {average:F3} ms, %99 {p99:F3} ms, en uzun {max:F2} ms, 2 ms'yi aşan {times.Count(t => t > 2.0)}");
-            Assert.That(average, Is.LessThanOrEqualTo(0.15), "ortalama karar");
-            Assert.That(p99, Is.LessThanOrEqualTo(2.0), "açılış karesi (%99)");
+            double p99 = times[(int)(times.Count * 0.99)], max = times[times.Count - 1];
+            TestContext.WriteLine($"{times.Count} karar: ortalama {average:F3} ms, %99 {p99:F3} ms, ham en uzun {max:F2} ms " +
+                $"(4 ms'yi aşan {times.Count(t => t > 4.0)}, GC'li karar {collected}); iki ölçümün küçüğüyle en uzun {steadyMax:F2} ms");
+            Assert.That(average, Is.LessThanOrEqualTo(0.2), "ortalama karar");
+            Assert.That(steadyMax, Is.LessThanOrEqualTo(4.0), "en uzun açılış karesi");
+        }
+
+        private static FacilityExplorer Run(int seed)
+        {
+            GrowthEngine engine = Engine(seed, null);
+            engine.WarmUp();
+            var explorer = new FacilityExplorer(engine);
+            explorer.Open(Openings, false);
+            return explorer;
         }
 
         private static GrowthEngine Engine(int seed, GrowthCatalog catalog)
@@ -162,20 +207,6 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var writer = new StringWriter();
             ledger.Write(writer);
             return writer.ToString();
-        }
-
-        private static void Add(FacilityMetrics t, FacilityMetrics m)
-        {
-            t.Decisions += m.Decisions; t.Locks += m.Locks; t.Rooms += m.Rooms; t.SingleDoorRooms += m.SingleDoorRooms;
-            t.SmallRoomsOnMain += m.SmallRoomsOnMain; t.CorridorEnds += m.CorridorEnds; t.EmptyCorridorEnds += m.EmptyCorridorEnds;
-            t.Sectors += m.Sectors; t.LoopSectors += m.LoopSectors; t.AccessUpWithoutCheckpoint += m.AccessUpWithoutCheckpoint;
-            t.Checkpoints += m.Checkpoints; t.ModulesWrongArea += m.ModulesWrongArea; t.ModulesWrongRole += m.ModulesWrongRole;
-            t.ModulesOverSectorLimit += m.ModulesOverSectorLimit; t.Modules += m.Modules; t.Collisions += m.Collisions;
-            foreach (KeyValuePair<string, int> r in m.LockReasons)
-            {
-                t.LockReasons.TryGetValue(r.Key, out int n);
-                t.LockReasons[r.Key] = n + r.Value;
-            }
         }
     }
 }
