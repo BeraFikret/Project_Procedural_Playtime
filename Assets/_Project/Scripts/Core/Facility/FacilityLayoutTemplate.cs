@@ -10,7 +10,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
 {
     /// <summary>
     /// Kutular ve kapılarla yazılan biçim ("b=kutu/kutu;d=kapı/kapı", 1/16 m, parça yerel çerçevesi; ilk kapı giriştir
-    /// ve batıya bakar). Koridorlar, bağlantılar ve halka parçaları bununla kurulur. Biçimler metne göre önbellektedir.
+    /// ve batıya bakar). Koridorlar, bağlantılar, halka parçaları ve büyük galeriler bununla kurulur. Kapı "x,y,z,yön";
+    /// standart dışı ölçüde "x,y,z,yön,genişlik,yükseklik" (cm), açık geçitte sonuna ",1". Biçimler metne göre önbellektedir.
     /// </summary>
     public sealed class FacilityLayoutTemplate : ILayoutTemplate
     {
@@ -55,6 +56,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public static Socket Door(int x, int y, int z, SocketFacing facing) =>
             new Socket(0, SocketTypeCatalog.Door, x, y, z, facing, 180, 240);
 
+        /// <summary>Verilen ölçüde kapı (cm; büyük galerinin 6 × 5 m kapısı gibi).</summary>
+        public static Socket Door(int x, int y, int z, SocketFacing facing, int widthCm, int heightCm) =>
+            new Socket(0, SocketTypeCatalog.Door, x, y, z, facing, widthCm, heightCm);
+
+        /// <summary>Kapısız açık geçit (cm; galerinin ağzı ile gövdesi arası gibi).</summary>
+        public static Socket Open(int x, int y, int z, SocketFacing facing, int widthCm, int heightCm) =>
+            new Socket(0, SocketTypeCatalog.Open, x, y, z, facing, widthCm, heightCm);
+
         /// <summary>Kutular ve kapılardan yerleşim metni.</summary>
         public static string Write(IReadOnlyList<GridBox> boxes, IReadOnlyList<Socket> doors)
         {
@@ -74,6 +83,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 if (i > 0) b.Append('/');
                 Socket d = doors[i];
                 b.Append(d.X).Append(',').Append(d.Y).Append(',').Append(d.Z).Append(',').Append((int)d.Facing);
+                bool open = d.Type == SocketTypeCatalog.Open;
+                if (open || d.Width != 180 || d.Height != 240) b.Append(',').Append(d.Width).Append(',').Append(d.Height);
+                if (open) b.Append(",1");
             }
 
             return b.ToString();
@@ -94,7 +106,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     string[] f = item.Split(',');
                     int I(int i) => int.Parse(f[i], NumberStyles.Integer, CultureInfo.InvariantCulture);
                     if (part[0] == 'b') boxes.Add(new GridBox(I(0), I(1), I(2), I(3), I(4), I(5)));
-                    else if (part[0] == 'd') doors.Add(Door(I(0), I(1), I(2), (SocketFacing)I(3)));
+                    else if (part[0] == 'd' && f.Length == 4) doors.Add(Door(I(0), I(1), I(2), (SocketFacing)I(3)));
+                    else if (part[0] == 'd' && f.Length == 6) doors.Add(Door(I(0), I(1), I(2), (SocketFacing)I(3), I(4), I(5)));
+                    else if (part[0] == 'd' && f.Length == 7 && I(6) == 1) doors.Add(Open(I(0), I(1), I(2), (SocketFacing)I(3), I(4), I(5)));
                     else throw new FormatException($"Yerleşim metni bozuk: {layout}");
                 }
             }

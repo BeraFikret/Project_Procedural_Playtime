@@ -98,10 +98,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>
         /// Geçidin argümanı: uzak kapının (kök çerçeve) yeri ve yönü (yön | dx/4 | dz/4, ±512 m); floors &gt; 0 ise uzak kapının
-        /// arkasında henüz kurulmamış merdiven vardır (floors kat, up: geçitten yukarı).
+        /// arkasında henüz kurulmamış merdiven vardır (floors kat, up: geçitten yukarı). big: uzak kapı taşıyıcı ayağın 6 × 5 m
+        /// kapısının karşısıdır (o ölçüde).
         /// </summary>
-        public static int Pack(int dx, int dz, SocketFacing facing, int floors = 0, bool up = false) =>
-            (int)facing | ((dx / 4 + 2048) << 2) | ((dz / 4 + 2048) << 14) | ((floors & 7) << 26) | (up ? 1 << 29 : 0);
+        public static int Pack(int dx, int dz, SocketFacing facing, int floors = 0, bool up = false, bool big = false) =>
+            (int)facing | ((dx / 4 + 2048) << 2) | ((dz / 4 + 2048) << 14) | ((floors & 7) << 26) | (up ? 1 << 29 : 0) | (big ? 1 << 30 : 0);
 
         public static void Unpack(int arg, out int dx, out int dz, out SocketFacing facing, out int floors, out bool up)
         {
@@ -111,5 +112,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             floors = (arg >> 26) & 7;
             up = (arg & (1 << 29)) != 0;
         }
+
+        /// <summary>Uzak kapı ayağın büyük kapısının karşısı mı?</summary>
+        public static bool IsBig(int arg) => (arg & (1 << 30)) != 0;
     }
 }

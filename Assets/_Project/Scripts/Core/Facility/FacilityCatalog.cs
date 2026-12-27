@@ -5,7 +5,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 {
     /// <summary>
     /// Tesis yerleşiminin verisi: alanlar (yönlü komşuluk, yasak komşular, alt bölümler), sektör boyları, bağlantı
-    /// türleri, sektör içi iniş kuralları, çevre kuralları, sayılar ve başlangıç alanı. Kurulurken denetlenir; hatalar
+    /// türleri, sektör içi iniş kuralları, çevre kuralları, taşıyıcı ayak kuralı, sayılar ve başlangıç alanı. Kurulurken denetlenir; hatalar
     /// Türkçedir. Kodda alan adıyla karar yoktur, her şey burada. Değişmez. Başlangıç verisi docs/LORE.md'deki
     /// tablolardır (komşuluk ve yasaklar docs/hedef/referans_uretici.py'den).
     /// </summary>
@@ -28,12 +28,18 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public IReadOnlyList<FacilityContextRule> ContextRules => contextRules;
         public FacilityTuning Tuning { get; }
 
+        /// <summary>Taşıyıcı ayağın kuralı (DESIGN.md bölüm 19); alanı boşsa ayak gelmez.</summary>
+        public FacilitySupportRule Support { get; }
+
+        /// <summary>Taşıyıcı ayağın galerisinin türü (ilk Gallery türü); yoksa null.</summary>
+        public FacilityLinkType GalleryType { get; }
+
         /// <summary>Spawn sektörünün alanı.</summary>
         public string StartAreaId { get; }
 
         public FacilityCatalog(IEnumerable<FacilityArea> areas, IEnumerable<FacilitySizeClass> sizes, IEnumerable<FacilityLinkType> links,
             IEnumerable<LandingRule> landings, string startAreaId, IEnumerable<FacilityContextRule> contextRules = null,
-            FacilityTuning tuning = null)
+            FacilityTuning tuning = null, FacilitySupportRule support = null)
         {
             this.areas = new List<FacilityArea>(areas ?? new FacilityArea[0]).ToArray();
             this.sizes = new List<FacilitySizeClass>(sizes ?? new FacilitySizeClass[0]).ToArray();
@@ -41,6 +47,16 @@ namespace ProjectProceduralPlaytime.Core.Facility
             this.landings = new List<LandingRule>(landings ?? new LandingRule[0]).ToArray();
             this.contextRules = new List<FacilityContextRule>(contextRules ?? DefaultContextRules()).ToArray();
             Tuning = tuning ?? FacilityTuning.Default;
+            Support = support ?? FacilitySupportRule.Default;
+            foreach (FacilityLinkType link in this.links)
+            {
+                if (link != null && link.IsGallery && link.Weight > 0)
+                {
+                    GalleryType = link;
+                    break;
+                }
+            }
+
             StartAreaId = startAreaId ?? string.Empty;
             for (int i = 0; i < this.areas.Length; i++)
             {
@@ -54,11 +70,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Kurmayı dener; hata varsa false ve Türkçe hatalar.</summary>
         public static bool TryCreate(IEnumerable<FacilityArea> areas, IEnumerable<FacilitySizeClass> sizes, IEnumerable<FacilityLinkType> links,
             IEnumerable<LandingRule> landings, string startAreaId, out FacilityCatalog catalog, out List<string> errors,
-            IEnumerable<FacilityContextRule> contextRules = null, FacilityTuning tuning = null)
+            IEnumerable<FacilityContextRule> contextRules = null, FacilityTuning tuning = null, FacilitySupportRule support = null)
         {
             try
             {
-                catalog = new FacilityCatalog(areas, sizes, links, landings, startAreaId, contextRules, tuning);
+                catalog = new FacilityCatalog(areas, sizes, links, landings, startAreaId, contextRules, tuning, support);
                 errors = new List<string>();
                 return true;
             }
@@ -206,9 +222,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     errors.Add($"{link.Id}: dikey bağlantının kat sayısı geçersiz ({link.Min}-{link.Max}; 1-16).");
                 }
 
-                if (link.InnerWidthMeters < 2.5 || link.InnerWidthMeters > 5.0 || link.InnerHeightMeters < 2.5 || link.InnerHeightMeters > 5.0)
+                // Kesit bir kata (8 m) sığmalı: kutu döşemeden (0.5 m) tavanın üstüne kadar en çok 8 m.
+                if (link.InnerWidthMeters < 2.5 || link.InnerWidthMeters > MaxSectionWidthMeters || link.InnerHeightMeters < 2.5 ||
+                    link.InnerHeightMeters > MaxSectionHeightMeters)
                 {
-                    errors.Add($"{link.Id}: kesit 2.5-5 m arasında olmalı ({link.InnerWidthMeters} × {link.InnerHeightMeters}).");
+                    errors.Add($"{link.Id}: kesit genişliği 2.5-{MaxSectionWidthMeters} m, yüksekliği 2.5-{MaxSectionHeightMeters} m arasında olmalı " +
+                        $"({link.InnerWidthMeters} × {link.InnerHeightMeters}; yükseklik bir kata sığmalı).");
                 }
 
                 foreach (string id in link.Areas)
@@ -216,10 +235,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     if (Area(id) == null) errors.Add($"{link.Id}: izinli alan yok: {id}");
                 }
 
-                if (!link.IsVertical && link.Areas.Count == 0 && link.Weight > 0) openHorizontal = true;
+                if (link.Kind == FacilityLinkKind.Horizontal && link.Areas.Count == 0 && link.Weight > 0) openHorizontal = true;
             }
 
             if (links.Length > 0 && !openHorizontal) errors.Add("Tesis verisi: bütün alanlara açık (izinli alanı boş) bir yatay bağlantı türü olmalı.");
+            ValidateSupport(errors);
 
             foreach (LandingRule rule in landings)
             {
@@ -249,6 +269,49 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
 
             return errors;
+        }
+
+        /// <summary>Bağlantı kesitinin en büyük iç ölçüleri (metre): büyük galeri 10 × 7 m; yükseklik bir kata sığar.</summary>
+        public const double MaxSectionWidthMeters = 12.0;
+        public const double MaxSectionHeightMeters = 7.25;
+
+        private void ValidateSupport(List<string> errors)
+        {
+            FacilitySupportRule s = Support;
+            foreach (string id in s.Areas)
+            {
+                if (Area(id) == null) errors.Add($"{s.Id}: ayak kuralında alan yok: {id}");
+            }
+
+            if (!s.Enabled) return;
+
+            if (GalleryType == null) errors.Add($"{s.Id}: ayağın kapıları büyük galeriye açılır; Gallery türünde bir bağlantı türü gerekir.");
+            if (s.MinRooms < 0 || s.LoadHorizontalMeters <= 0 || s.LoadVerticalMeters <= 0 || s.SpacingMeters < 0 || s.PullMeters < 0 || s.AreaGapMeters < 0)
+            {
+                errors.Add($"{s.Id}: ayak kuralının sayıları geçersiz (oda {s.MinRooms}, pencere {s.LoadHorizontalMeters}/{s.LoadVerticalMeters} m, " +
+                    $"aralık {s.SpacingMeters} m, çekim {s.PullMeters} m, alan payı {s.AreaGapMeters} m).");
+            }
+
+            if (s.AboveMin < 0 || s.AboveMax < s.AboveMin || s.AboveMax > 7) errors.Add($"{s.Id}: üstteki kapı sayısı 0-7 olmalı ({s.AboveMin}-{s.AboveMax}).");
+            if (s.FarDoorsMin < 0 || s.FarDoorsMax < s.FarDoorsMin || s.FarDoorsMax > 4) errors.Add($"{s.Id}: galerinin yan kapısı 0-4 olmalı ({s.FarDoorsMin}-{s.FarDoorsMax}).");
+            foreach (int b in s.BelowSteps)
+            {
+                if (b < 1 || b > 31) errors.Add($"{s.Id}: alttaki kapı aralığı 1-31 olmalı ({b}).");
+            }
+
+            foreach (int m in s.ApproachMeters)
+            {
+                if (m < 16 || m > 400) errors.Add($"{s.Id}: yaklaşma galerisi 16-400 m olmalı ({m}).");
+            }
+
+            foreach (FacilitySupportSize size in s.Sizes)
+            {
+                if (size == null || size.DiameterMeters < 64 || size.DiameterMeters > 400 || size.DiameterMeters % 8 != 0 || size.Sides % 4 != 0 ||
+                    size.Sides < 12 || size.Sides > 64 || size.IntervalMeters % 8 != 0 || size.IntervalMeters < 16 || size.IntervalMeters > 120)
+                {
+                    errors.Add($"{s.Id}: ayak boyu geçersiz ({size}); çap 64-400 m ve 8'in katı, kenar 4'ün katı (12-64), aralık 8'in katı (16-120 m).");
+                }
+            }
         }
 
         public const string HalkaAcik = "halka_acik";
@@ -297,6 +360,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             new FacilityLinkType("lojistik_kanal", "lojistik kanalı", FacilityLinkKind.Horizontal, 60, 120, 5.0, 4.0, new[] { Lojistik }, 3),
             new FacilityLinkType("merdiven", "merdiven", FacilityLinkKind.Stairs, 1, 3, 4.0, 3.0, null, 3),
             new FacilityLinkType("kare_saft", "kare şaft", FacilityLinkKind.Shaft, 4, 8, 4.0, 3.0, null, 1),
+            new FacilityLinkType("buyuk_galeri", "büyük galeri", FacilityLinkKind.Gallery, 50, 150, 10.0, 7.0, null, 1),
         };
 
         public static List<LandingRule> DefaultLandings() => new List<LandingRule>

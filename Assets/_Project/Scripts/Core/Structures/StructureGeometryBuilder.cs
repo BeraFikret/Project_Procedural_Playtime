@@ -416,7 +416,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         // Birden çok açıklıklı duvar (M7): asıl açıklık ve ek açıklıklar kenar boyunca sıralanır; aralarında tam
         // boy duvar, her açıklığın altında ve üstünde parça, yanlarda, üstte ve altta kalınlık yüzleri.
-        // Ek açıklık yalnızca zeminli ve tavanlı odada olur (PrismRoom.WithOpening denetler).
+        // Zeminsiz ya da tavansız bölümde açıklık kesite değmez (PrismRoom.WithOpening denetler).
         private void AddMultiOpeningEdge(
             in PrismRoom room, int edge, EdgeState state, double bottom, double floor, double ceiling, double top)
         {
@@ -467,6 +467,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             AddVertical(innerFrom, footprint.Inner[next], floor, ceiling, outward * -1.0);
             AddVertical(outerFrom, footprint.Outer[next], bottom, top, outward);
+
+            // Üst üste konan şaft bölümünde plaka yoksa duvarın altı / üstü açıkta kalır (açıklıklar kesite değmez).
+            if (!room.HasFloor) AddWholeSection(output.Walls, edge, floor, Down);
+            if (!room.HasCeiling) AddWholeSection(output.Walls, edge, ceiling, Up);
         }
 
         // Kenarın duvar kalınlığı kadarlık yatay kesiti (iç kenardan dış kenara).

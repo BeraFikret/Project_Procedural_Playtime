@@ -57,6 +57,12 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         FacilitySubSection = 39,
         FacilityLanding = 40,
 
+        /// <summary>Taşıyıcı ayak: üst kapı sayısı ve iç dolgu (DESIGN.md bölüm 19).</summary>
+        FacilitySupport = 41,
+
+        /// <summary>Büyük galeri: boy, yan bağlantı kapıları ve alan seçimi.</summary>
+        FacilityGallery = 42,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }

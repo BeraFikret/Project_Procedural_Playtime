@@ -52,6 +52,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private readonly Dictionary<ulong, LinkEntry> links = new Dictionary<ulong, LinkEntry>();
         private readonly List<(int Socket, GridBox Box)> scratch = new List<(int, GridBox)>();
         private readonly List<int> done = new List<int>();
+        private readonly List<FacilitySupport> supports = new List<FacilitySupport>();
+        private readonly Dictionary<ulong, FacilitySupport> supportByEntry = new Dictionary<ulong, FacilitySupport>();
+        private readonly Dictionary<ulong, FacilitySupport> supportOfDoor = new Dictionary<ulong, FacilitySupport>();
+        private readonly List<ulong> supportIds = new List<ulong>();
+        private readonly List<int> supportYs = new List<int>();
         private int stamp;
         private int openLinks;
 
@@ -64,8 +69,53 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public IReadOnlyList<FacilitySector> Sectors => sectors;
 
+        /// <summary>Taşıyıcı ayaklar (planlı ve kurulmuş), kayıttaki sırayla (DESIGN.md bölüm 19).</summary>
+        public IReadOnlyList<FacilitySupport> Supports => supports;
+
+        /// <summary>Kapı bir ayağın kapısı mı (kurulmuş ayakta)?</summary>
+        public bool TryGetSupportOfDoor(ulong socketId, out FacilitySupport support) => supportOfDoor.TryGetValue(socketId, out support);
+
+        /// <summary>Kapının arkası planlı (ya da kurulmuş) bir ayak mı (yaklaşma galerisinin uzak kapısı)?</summary>
+        public bool TryGetSupportBehind(ulong socketId, out FacilitySupport support) => supportByEntry.TryGetValue(socketId, out support);
+
         /// <summary>Hâlâ ayrılmış parsel sayısı (ölçüm).</summary>
         public int ParcelCount => parcels.Count;
+
+        /// <summary>
+        /// Pencerede (sektörün kutu merkezi yatayda ±halfH, giriş katı dikeyde ±halfV) sektörlerin oda sayısı: açılmış ve
+        /// sektör listesinde ayrılmış (planın odaları). Ayağın yükü (DESIGN.md bölüm 19).
+        /// </summary>
+        public int RoomsNear(int x, int y, int z, int halfH, int halfV)
+        {
+            int n = 0;
+            foreach (FacilitySector s in sectors)
+            {
+                GridBox b = s.Plan.Box;
+                int cx = (b.MinX + b.MaxX) / 2, cz = (b.MinZ + b.MaxZ) / 2;
+                if (Math.Abs(cx - x) <= halfH && Math.Abs(cz - z) <= halfH && Math.Abs(s.Plan.OriginY - y) <= halfV) n += s.Plan.Rooms;
+            }
+
+            return n;
+        }
+
+        /// <summary>Merkezi (x, z)'ye yatayda en yakın ayak (planlı ya da kurulmuş); yoksa null.</summary>
+        public FacilitySupport NearestSupport(int x, int z, bool builtOnly)
+        {
+            FacilitySupport best = null;
+            long bestD = long.MaxValue;
+            foreach (FacilitySupport s in supports)
+            {
+                if (builtOnly && !s.IsBuilt) continue;
+
+                long d = s.DistanceSquared(x, z);
+                if (d >= bestD) continue;
+
+                bestD = d;
+                best = s;
+            }
+
+            return best;
+        }
 
         /// <summary>Bütün dünyada açılmamış ve bağlanmamış bağlantı kapısı sayısı (ölçüm).</summary>
         public int OpenLinkCount => openLinks;
@@ -272,6 +322,22 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             byId.TryGetValue(notes.Sector, out FacilitySector sector);
             doors.TryGetValue(entry.SocketId, out FacilityDoor opened);
+
+            // Kurulan ayak: kapıları (yukarıdan aşağıya) kaydına yazılır.
+            FacilitySupport built = null;
+            if (notes.Kind == FacilityPieceKind.SupportShaft && supportByEntry.TryGetValue(entry.SocketId, out built))
+            {
+                supportIds.Clear();
+                supportYs.Clear();
+                foreach (GrowthSocket s in piece.Sockets)
+                {
+                    supportIds.Add(s.Id);
+                    supportYs.Add(s.LocalY);
+                }
+
+                built.MarkBuilt(piece.Index, supportIds, supportYs);
+            }
+
             for (int i = 0; i < piece.Sockets.Length; i++)
             {
                 if (i == entry.EntrySocket) continue;
@@ -296,6 +362,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
                         break;
                     case DoorRole.SectorLink:
                         AddLink(new FacilityLinkDoor(id, socket.LocalX, socket.LocalY, socket.LocalZ, socket.Facing, owner));
+                        break;
+                    case DoorRole.SupportDoor:
+                        // Ayağın kapısı da açılmamış bağlantı kapısı sayılır (tıkanmama, geri bağlanmada çekim).
+                        AddLink(new FacilityLinkDoor(id, socket.LocalX, socket.LocalY, socket.LocalZ, socket.Facing, owner));
+                        if (built != null) supportOfDoor[id] = built;
+                        break;
+                    case DoorRole.SupportShaft:
+                        PlanSupport(id, socket, owner, notes.ArgOf(i));
                         break;
                 }
             }
@@ -335,6 +409,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             // Sektör kutusu dışındaki parçalar (bağlantılar, şaftlar, çıkmazlar, geçitler) doluluğa girer.
             bool outside = notes.Kind == FacilityPieceKind.Link || notes.Kind == FacilityPieceKind.Reconnect ||
                 notes.Kind == FacilityPieceKind.DeadEnd || notes.Kind == FacilityPieceKind.Passage ||
+                notes.Kind == FacilityPieceKind.SupportShaft || notes.Kind == FacilityPieceKind.Gallery ||
                 notes.Kind == FacilityPieceKind.Stair && opened.Role == DoorRole.LinkStair;
             if (outside)
             {
@@ -378,13 +453,27 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 }
             }
 
-            if (notes.Kind == FacilityPieceKind.Link && opened.Sector != 0 && byId.TryGetValue(opened.Sector, out FacilitySector source))
+            bool branch = notes.Kind == FacilityPieceKind.Link || notes.Kind == FacilityPieceKind.Gallery && opened.Role == DoorRole.SectorLink;
+            if (branch && opened.Sector != 0 && byId.TryGetValue(opened.Sector, out FacilitySector source))
             {
                 source.LinksBuilt++;
             }
 
             pieces[piece.Index] = new FacilityPieceInfo(notes.Kind, notes.Sector, notes.Floor, notes.Checkpoint, notes.Target,
                 opened.Role, notes.Link, notes.OtherSector);
+        }
+
+        // Planlı ayak: yaklaşma galerisinin uzak kapısının arkasında (ölçüler argümanda).
+        private void PlanSupport(ulong door, in GrowthSocket socket, ulong sector, int arg)
+        {
+            if (supportByEntry.ContainsKey(door)) return;
+
+            FacilitySupportLayout layout = FacilitySupportLayout.Unpack(arg, 0);
+            FacilityPlacement p = FacilityPlacement.At(socket.LocalX, socket.LocalY, socket.LocalZ, socket.Facing);
+            layout.CenterOf(p, out int cx, out int cz);
+            var support = new FacilitySupport(supports.Count, door, sector, layout, cx, cz, p.Map(layout.Box));
+            supports.Add(support);
+            supportByEntry.Add(door, support);
         }
 
         private void Release(ulong socketId)

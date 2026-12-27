@@ -904,3 +904,49 @@ Notlar:
   - 500 en-yakın açılışta seçilen 15 Gizli → Eski denemesinin 12'si derindeki merdiven kutusunun ya da yeni sektör kutusunun başka sektörlere çarpmasıyla düşer: aşağısı zaten doludur.
   - Eşik ve veri yalnızca ölçüt tutsun diye değiştirilmedi.
 - En uzun açılış karesi, her kararın iki ölçümünün küçüğüdür; ham en uzun 5.14 ms (4800 karardan 6'sı 4 ms'yi aşıyor, 12 kararda çöp toplayıcı çalıştı). Doğrulama önbellekleri (merdiven şekli) iki çalıştırma arasında sıcak kalır. Hücrelerin yeniden kurulması karar karesinden akışa taşındı.
+
+Eski Tesis eşiği kullanıcının isteğiyle ≥ %0.5'e indirildi (taşıyıcı ayak işi, adım 0). Ayakla birlikte 10 seed × 500'de Eski Tesis %4'tür (ayağın en alt kapısı, yakında Gizli varsa, Eski Tesis'e açılır).
+
+## 19. Taşıyıcı ayak
+
+Eski dev yuvarlak şaft (spiral rampa, Catwalks iç dolgusu, korkuluklar, uzak halka) **taşıyıcı ayak** olarak geri geldi: çok seyrek, çok büyük bir kavşak; büyük galeriler orada birleşir (`docs/LORE.md`, "Taşıyıcı ayak"). Eski site iskeleti geri gelmedi: ayak tesisin içinde büyüyen, kayda yazılan bir parçadır. Yeni geometri sistemi yok; `Shaft`, `RampPlanner`, `ShaftInterior` aynen kullanılır.
+
+### Doğuş (veri satırı: `FacilitySupportRule`, `LoreAsset` → "Support Rule")
+- Personel, Lojistik, Üst Düzey ya da Gizli'nin **sektör bağlantı kapısı** açılınca, her şeyden önce (geri bağlanmadan da önce) ayak denenir. Şartlar: yatayda ±300 m, dikeyde ±150 m penceredeki sektörlerin odaları (açılmış + sektör listesinde ayrılmış, yani planların oda sayısı) ≥ 80; 700 m içinde başka ayak (planlı ya da kurulmuş) yok.
+- Sırayla denenir: çap 192 → 128 m; derinlik (alttaki kapı aralığı 18/14/10/7; başlangıç yeri hash'le seçilir, oradan yalnızca kısalır); yaklaşma galerisinin boyu 150/110/80/50 m. Hiçbiri sığmazsa olağan dal; aynı kapıda bir daha denenmez (her kapı bir kez karar verir), sonraki kapıda yeniden denenir. Halka Açık ve Eski Tesis'ten ayak çıkmaz.
+- Bağlantı kapısının arkasına **yaklaşma galerisi** gelir; ucundaki 6 × 5 m'lik büyük kapının (rol `A`) arkası ayağın bütün hacmidir: kayıtta parsel olarak ayrılır, hiçbir sektör ve parça giremez. Kapıların önündeki ağızlar (16 m) da ayrılır; en az üçü boş olmalıdır. Büyük kapı açılınca ayak kurulur (`f_support_shaft`, yerleşim metni `u=çap,kenar,aralık,üst,alt,seed`).
+
+### Biçim (`FacilitySupportLayout`, `FacilitySupportShape`)
+- 48 kenarlı Ø192 m (kapı aralığı 32 m) ya da 32 kenarlı Ø128 m (24 m); kapaklı; iç dolgu Catwalks. Girişin üstünde 1-4, altında 7-18 kapı aralığı; kapılar 8 m'lik kat ızgarasında.
+- Kapılar rampanın dönüş yönünde dört ana yöne dağılır, her biri bir öncekinden çeyrek tur sonra (girişten aşağı: batı, güney, doğu, kuzey...). Kenar sayısı 4'ün katı olduğundan kenar `e·N/4` tam ana yöne bakar; kapı `k`'nın yönü `Rotate(Batı, k - üst)`.
+- Kapı başına bir bölüm (`Shaft` büyük kapılı kurucusu): kapı bölümünün kenarında 6 × 5 m'lik ek açıklıktır, hücre portalı `ExtraSlotOf(k, 0)`. Zeminsiz/tavansız bölümde açıklık bölüm sınırına değmez (`PrismRoom.WithOpening` denetler; geometri kesitin uçlarını kapatır).
+- Dış yüz `((R·CosQ16(N)) >> 16) + 16` (tamsayı, aşağı yuvarlanır; ≤ 1/16 m fark, eski gövdeler gibi). Taban en alt kapının 1 m altındadır (8 m'lik dik son parça, 18°, olmaz).
+- Rampa planı ölçüler başına bir kez denenir (önbellek). Şaft, rampa ve iç dolgu ilk istendiğinde ya da `Prefetch` ile arka planda kurulur (sonuç aynı).
+
+### Büyük galeri (bağlantı türü `buyuk_galeri`, tür `Gallery`)
+- İç kesit 10 × 7 m, 50-150 m; bir kata (8 m) sığar. Kesit sınırı 12 × 7.25 m'ye genişledi (`FacilityCatalog.MaxSection*`). Olağan dalda seçilmez.
+- 6 m'lik kayar çift kanat 11.8 m duvar ister: büyük kapının olduğu uçta 12.5 m genişliğinde, 16 m'lik **ağız**; gövdeyle arası kapısız açık geçit (`open` 8 × 6 m), kontrol noktasında standart kapı.
+- Ayağın her kapısı (rol `G`) yalnızca galeriye açılır; galeri kapı açılana kadar yoktur. Uzak ucunda yeni sektörün girişi, ucuna yakın yan duvarlarda 2-4 sektör bağlantı kapısı. Sektör sığmazsa uçta da bağlantı kapısı; hiçbiri sığmazsa ağız çıkmazı; o da sığmazsa kilit (büyük kapının arkasına standart kapılı parça gelmez).
+- Alanı: kapının yatayda ±160 m'sindeki, kapının katında ya da üstündeki en yakın sektörün alanı; o 40 m'den yukarıdaysa o alanın komşuluk tablosundaki AŞAĞI satırlarından; en alt kapıda yakında Gizli varsa Gizli'nin aşağısı (Eski Tesis). Erişim artıyorsa ağızla gövde arası kontrol noktasıdır.
+- Yeni sektör kutusu yasak komşusunun kutusuna değmez (`PlanSector`; galeriler alanı çevreyi okumadan seçtiği için gerekli oldu).
+
+### Çekim
+Ayağa 200 m (dış duvardan) yakın bir bağlantı kapısı geri bağlanırken önce kurulmuş ayağın açılmamış kapılarını dener: aynı katta düz/L/Z yol, kat farkında koridor + merdiven + koridor; son parça galeri kesitinde 16 m'lik ağızdır ve uzak kapısı büyük kapının tam karşısıdır (kural a bağlar). Ayağın kapıları açılmamış bağlantı kapısı sayılır (tıkanmama); olağan geri bağlanma onları atlar.
+
+### Harita
+Yandan kesitte ayak açık gri, koyu çerçeveli, yarım aralıkta bir dönen zikzakla; galeriler kalın çerçeveli; açılmamış ayak kapıları siyah nokta. Üstten ayak kestiği her katta koyu gri daire (açık halka: rampa). Menü 400 (yakından gezen sıra) ve 1000 (karışık sıra, `_rastgele`) açılış yazar: yakından gezen sıra uzaktaki büyük kapıya ve ayağın kapılarına nadiren varır. Hedefle (`docs/hedef/hedef_ayak.png`) karşılaştırma: tur 1'de ayak hep en derin seçenekle tesisin ~3 katı boyundaydı (hedefte ~1.5 katı); tur 2'de derinliğin başlangıcı hash'le seçildi, ayak tesis boyuna indi, galeriler birkaç alandan ayağa bağlanıyor. İki turda durdu.
+
+### Kabul ölçümleri (EditMode, `SupportShaftTests`)
+| Ölçüt | Hedef | Sonuç |
+|---|---|---|
+| 10 seed × 500: ayaklı seed / seed başına en çok | ≥ 6 / ≤ 2 | 10 / 1 |
+| 10 seed × 2000: seed başına ayak | 1-6 | 1-2 |
+| İki ayak arası | ≥ 700 m | en yakın 760 m |
+| Açılmış ayak başına galeri / farklı alan | ≥ 3 / ≥ 2 | 13.2 / 3.1 |
+| Ardışık kapılar arası rampa yürüyüşü | ≤ 180 m | Ø192: 139 m, Ø128: 88 m |
+| Rampa eğimi | ≤ 16° | orta çizgi 15.8°, iç kenar 16.3° |
+| Ayağın hacminde parça / çarpışma / tıkanan dünya | 0 / 0 / 0 | 0 / 0 / 0 |
+| Aynı seed + sıra = aynı kayıt; Write/Read → aynı ayak ve galeriler | tutar | tutar |
+| Bölüm 18'in ölçütleri | tutar | tutar (ortalama karar 0.11 ms) |
+
+Kapıların hepsi yürüyerek ulaşılabilir: rampa planı bütün kapıların sahanlıklarından geçer ve her kapının soketi hücrenin aynı numaralı portalıyla aynı yerdedir (test her boy, her derinlik ve iki dönüş için denetler).

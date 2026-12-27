@@ -39,29 +39,34 @@ namespace ProjectProceduralPlaytime.EditorTools
         public static void ExportDefaultMaps()
         {
             foreach (int s in DefaultSeeds) Debug.Log(Export(s, 400));
+
+            // Taşıyıcı ayak (DESIGN.md bölüm 19): 1000 açılış, karışık sırayla (yakından gezen sıra uzaktaki büyük kapıya
+            // ve ayağın kapılarına nadiren varır); ayaklar ve galerileri görünür.
+            foreach (int s in DefaultSeeds) Debug.Log(Export(s, 1000, false));
             Debug.Log(Export(DefaultSeeds[0], 100));
             Debug.Log(Export(DefaultSeeds[0], 200));
         }
 
         /// <summary>Haritayı yazar; ölçüm özetini döndürür. Sahneye ve asset'lere dokunmaz.</summary>
-        public static string Export(int worldSeed, int count)
+        public static string Export(int worldSeed, int count, bool nearest = true)
         {
             var source = new SiteStructureSource(definition: WorldDefinition.Facility);
             GrowthEngine engine = source.Growth(worldSeed);
             var explorer = new FacilityExplorer(engine);
-            explorer.Open(count, true);
+            explorer.Open(count, nearest);
             Directory.CreateDirectory(OutputFolder);
-            string title = $"SEED {worldSeed}, {count} ACILIS";
-            WritePng(FacilitySection.Render(engine.Ledger, title, true), $"seed{worldSeed}_{count}_guney.png");
-            WritePng(FacilitySection.Render(engine.Ledger, title, false), $"seed{worldSeed}_{count}_bati.png");
+            string title = $"SEED {worldSeed}, {count} ACILIS{(nearest ? string.Empty : " (KARISIK SIRA)")}";
+            string tag = nearest ? $"{count}" : $"{count}_rastgele";
+            WritePng(FacilitySection.Render(engine.Ledger, title, true), $"seed{worldSeed}_{tag}_guney.png");
+            WritePng(FacilitySection.Render(engine.Ledger, title, false), $"seed{worldSeed}_{tag}_bati.png");
             int floor = 0;
             foreach (FacilityMapImage image in FacilityMap.Render(engine.Ledger, title))
             {
-                WritePng(image, $"seed{worldSeed}_{count}_kat{floor++}_{image.FloorMeters:0.#}m.png");
+                WritePng(image, $"seed{worldSeed}_{tag}_kat{floor++}_{image.FloorMeters:0.#}m.png");
             }
 
             FacilityMetrics m = FacilityMetrics.Measure(engine.Ledger, explorer.Decisions, false);
-            return $"Harita (seed {worldSeed}, {count} açılış): 2 kesit, {floor} kat, {Path.GetFullPath(OutputFolder)}. {m}";
+            return $"Harita (seed {worldSeed}, {count} açılış): 2 kesit, {floor} kat, {Path.GetFullPath(OutputFolder)}. {m}; ayak {m.Supports} (kurulu {m.SupportsBuilt}, galeri {m.SupportGalleries})";
         }
 
         private static void WritePng(FacilityMapImage image, string name)

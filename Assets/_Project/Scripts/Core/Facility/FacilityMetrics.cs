@@ -42,6 +42,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public int ForbiddenTouching;
         public int TransitionsNotInTable;
 
+        /// <summary>Taşıyıcı ayaklar (planlı + kurulmuş), kurulmuşlar ve ayak kapılarından açılan galeriler (DESIGN.md bölüm 19).</summary>
+        public int Supports;
+        public int SupportsBuilt;
+        public int SupportGalleries;
+
         // Sektörlerin giriş katı (8 m ızgara) başına sayı; alan başına sektör.
         public readonly Dictionary<int, int> SectorsPerFloor = new Dictionary<int, int>();
         public readonly Dictionary<string, int> SectorsPerArea = new Dictionary<string, int>();
@@ -117,7 +122,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
                     if (kind == FacilityPieceKind.Reconnect) m.LinkReconnects++;
                     else if (kind == FacilityPieceKind.DeadEnd) m.LinkDeadEnds++;
-                    else if (kind == FacilityPieceKind.Link) m.LinkBranches++;
+                    else if (kind == FacilityPieceKind.Link || kind == FacilityPieceKind.Gallery) m.LinkBranches++;
                     else m.LinkOthers++;
                 }
 
@@ -177,6 +182,18 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     }
                 }
 
+                // Ayağın galerisi: ayağın alanından galerinin sektörüne erişim artıyorsa kontrol noktası gerekir.
+                if (info.Kind == FacilityPieceKind.Gallery && info.GrownFrom == DoorRole.SupportDoor)
+                {
+                    m.SupportGalleries++;
+                    if (info.Checkpoint) m.Checkpoints++;
+                    if (state.TryGetSector(info.OtherSector, out FacilitySector leg) && state.TryGetSector(info.Sector, out FacilitySector to) &&
+                        to.Area.Access > leg.Area.Access && !info.Checkpoint)
+                    {
+                        m.AccessUpWithoutCheckpoint++;
+                    }
+                }
+
                 ModuleDefinition module = Lore.LoreGrowthRules.ModuleOf(piece.Template);
                 if (module == null) continue;
 
@@ -195,6 +212,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
 
             m.Sectors = state.Sectors.Count;
+            foreach (FacilitySupport s in state.Supports)
+            {
+                m.Supports++;
+                if (s.IsBuilt) m.SupportsBuilt++;
+            }
+
             long minX = long.MaxValue, maxX = long.MinValue, minZ = long.MaxValue, maxZ = long.MinValue;
             foreach (FacilitySector sector in state.Sectors)
             {
@@ -268,6 +291,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             LinkDecisions += m.LinkDecisions; LinkReconnects += m.LinkReconnects; LinkDeadEnds += m.LinkDeadEnds;
             LinkBranches += m.LinkBranches; LinkOthers += m.LinkOthers; SectorLinks += m.SectorLinks; VerticalLinks += m.VerticalLinks;
             ForbiddenLinks += m.ForbiddenLinks; ForbiddenTouching += m.ForbiddenTouching; TransitionsNotInTable += m.TransitionsNotInTable;
+            Supports += m.Supports; SupportsBuilt += m.SupportsBuilt; SupportGalleries += m.SupportGalleries;
             foreach (KeyValuePair<string, int> r in m.LockReasons)
             {
                 LockReasons.TryGetValue(r.Key, out int n);
@@ -295,7 +319,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return $"bağlantı kapısı {LinkDecisions}: geri bağlanma %{ReconnectPercent:F1}, çıkmaz %{DeadEndPercent:F1}, dal %{BranchPercent:F1}, " +
                 $"diğer {LinkOthers}; sektör bağlantısı {SectorLinks} (dikey %{VerticalPercent:F1}); kat {DistinctFloors} (en dolu %{MaxFloorPercent:F0}); " +
                 $"en-boy {AspectRatio:F2}; yasak bağlantı {ForbiddenLinks}, yasak değen {ForbiddenTouching}, tabloda olmayan {TransitionsNotInTable};" +
-                $" alanlar{areas}";
+                $" ayak {Supports} (kurulu {SupportsBuilt}, galeri {SupportGalleries}); alanlar{areas}";
         }
 
         public override string ToString() =>

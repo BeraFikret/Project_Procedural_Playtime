@@ -9,7 +9,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
     /// <summary>
     /// Tesisin kat kat üstten haritası (DESIGN.md bölüm 18, "Yerleşim Haritası Çıkar"): alan rengiyle dolgu; koridor
     /// koyu, oda açık, iniş (hol, merdiven, şaft) çizgili, kontrol noktası kırmızı, sektörler arası bağlantı gri;
-    /// sektör kutusu ince çerçeve. Ölçek çubuğu ve açıklama içerir. Yalnızca pikseller (RGBA, satır 0 = kuzey); PNG'ye
+    /// sektör kutusu ince çerçeve; taşıyıcı ayak (DESIGN.md bölüm 19) kestiği her katta koyu gri daire. Ölçek çubuğu ve açıklama içerir. Yalnızca pikseller (RGBA, satır 0 = kuzey); PNG'ye
     /// Editor çevirir.
     /// </summary>
     public static class FacilityMap
@@ -21,6 +21,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private const int LinkColor = 0x8A8A8A;
         private const int CheckpointColor = 0xE02828;
         private const int TextColor = 0xF0F0F0;
+        private const int LegColor = 0x4A4A4A;
+        private const int LegRamp = 0x8A8A8A;
+        private const int LegFrame = 0x2A2A2A;
 
         /// <summary>Kayıttaki parçaları katlara ayırıp çizer (her kat bir resim, yukarıdan aşağı).</summary>
         public static List<FacilityMapImage> Render(WorldLedger ledger, string title, double metersPerPixel = 0.5)
@@ -29,7 +32,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             var levels = new SortedSet<int>();
             foreach (GrowthPiece piece in ledger.Pieces)
             {
-                if (!state.TryGetPiece(piece.Index, out FacilityPieceInfo info) || info.Kind == FacilityPieceKind.Stair) continue;
+                if (!state.TryGetPiece(piece.Index, out FacilityPieceInfo info) || Spans(info.Kind)) continue;
 
                 levels.Add(LevelOf(piece));
             }
@@ -46,11 +49,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         private static bool OnLevel(GrowthPiece piece, FacilityPieceInfo info, int level)
         {
-            if (info.Kind != FacilityPieceKind.Stair) return LevelOf(piece) == level;
+            if (!Spans(info.Kind)) return LevelOf(piece) == level;
 
             double y = level / 10.0 + 0.5;
             return piece.Bounds.Min.Y <= y && piece.Bounds.Max.Y >= y;
         }
+
+        // Birden çok katı kesen parçalar (merdiven, taşıyıcı ayak) kesildikleri her katta çizilir.
+        private static bool Spans(FacilityPieceKind kind) => kind == FacilityPieceKind.Stair || kind == FacilityPieceKind.SupportShaft;
 
         private static FacilityMapImage RenderLevel(WorldLedger ledger, string title, int level, double metersPerPixel)
         {
@@ -99,6 +105,18 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
                     bool corridor = IsCorridor(info.Kind);
                     if (corridor != (pass == 0)) continue;
+
+                    // Taşıyıcı ayak: üstten daire (koyu gri, açık halka: rampanın yolu).
+                    if (info.Kind == FacilityPieceKind.SupportShaft && piece.Shape is FacilitySupportShape leg)
+                    {
+                        Aabb b = piece.Boxes[0];
+                        int cx = (Px(b.Min.X) + Px(b.Max.X)) / 2, cz = (Pz(b.Min.Z) + Pz(b.Max.Z)) / 2;
+                        int r = (int)Math.Round(leg.Layout.DiameterMeters * 0.5 / scale);
+                        image.Disc(cx, cz, r + 1, LegFrame);
+                        image.Disc(cx, cz, r - 1, LegRamp);
+                        image.Disc(cx, cz, Math.Max(1, r - (int)Math.Round(4.0 / scale)), LegColor);
+                        continue;
+                    }
 
                     state.TryGetSector(info.Sector, out FacilitySector sector);
                     int area = sector?.Area?.ColorRgb ?? 0xBBBBBB;
@@ -171,6 +189,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
             y += 13;
             image.Frame(x, y, x + 14, y + 9, Shade(Sample, 0.45));
             image.Text(x + 20, y + 1, "SEKTOR KUTUSU", TextColor);
+            y += 13;
+            image.Disc(x + 7, y + 4, 5, LegRamp);
+            image.Disc(x + 7, y + 4, 3, LegColor);
+            image.Text(x + 20, y + 1, "TASIYICI AYAK", TextColor);
             y += 22;
 
             // Ölçek çubuğu: 50 m.
@@ -186,7 +208,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         private static bool IsCorridor(FacilityPieceKind kind) =>
             kind == FacilityPieceKind.MainCorridor || kind == FacilityPieceKind.SideCorridor || kind == FacilityPieceKind.Loop ||
-            kind == FacilityPieceKind.Stub || kind == FacilityPieceKind.Link;
+            kind == FacilityPieceKind.Stub || kind == FacilityPieceKind.Link || kind == FacilityPieceKind.Gallery || kind == FacilityPieceKind.SupportShaft;
 
         // Kök çerçevedeki ızgara kutusunun dünya kutusu (tesiste bütün parçalar aynı çerçevededir).
         private static Aabb WorldBox(WorldLedger ledger, in GridBox box) =>

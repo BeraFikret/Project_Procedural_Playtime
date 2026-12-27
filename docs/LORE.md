@@ -85,6 +85,18 @@ Sektör bağlantısı açılınca çevre okunur: yatayda 100 m, dikeyde 48 m. Ok
 - Bağlantı kapısı açılınca sırayla: (a) **geri bağlanma**: yakındaki açılmamış bir bağlantı kapısına koridorla (kat farkı varsa koridor + merdiven + koridor) ulaşılır; (b) **çıkmaz**: kısa koridor, niş ya da depo (kilitli kapı değildir, gezilir); çevre doldukça olasılığı artar; (c) **yeni dal**: yeni sektör.
 - Odaların çoğu (%75) tek kapılıdır. İkinci kapı aynı üç sonucu küçük ölçekte dener: yakındaki açılmamış bir kapıya bağlanır, destek odasına ya da nişe açılır, ya da yeni bir yan koridor başlar.
 
+## Taşıyıcı ayak
+
+Tesis kayanın içine asılı durur; ağırlığını birkaç dev **taşıyıcı ayak** taşır: kayaya oyulmuş, içinde spiral rampa ve iskele (catwalk) olan yuvarlak kuyular. Kurulurken malzeme ve insanlar bunlardan inip çıktı; büyük galeriler (10 × 7 m, araç geçer) ayaklarda birleşir.
+
+- Ayak yalnızca kalabalık, çalışan bir bölgede gerekir (çevrede ≥ 80 oda) ve seyrektir (iki ayak arası ≥ 700 m): her ayak büyük bir yükü taşır.
+- Halka Açık'tan ayağa çıkılmaz (ziyaretçi taşıyıcı yapıyı görmez); Eski Tesis'ten de çıkılmaz (mühürlüdür, ayaklar ondan sonra yapıldı).
+- Ayağın kapıları dev 6 × 5 m'lik kapılardır; arkalarında hep büyük bir galeri vardır, dar koridor açılmaz.
+- Galerinin alanı ayağın o yüksekliğinde çevresindekidir; üstte yakın bir bölüm yoksa aşağıya doğru komşuluk sürer. En alt kapı, yakında Gizli varsa, Eski Tesis'e iner: ayak eski yapının üstüne oturtulmuştur.
+- Yakındaki bağlantılar ayağa çekilir: ayak bir kavşaktır, insanlar yolu oradan kısaltır.
+
+Açık sorular: ayakların sayısı ve kimin yaptırdığı; ayakta bir asansör ya da vinç olup olmadığı (docs/ILERIDE.md).
+
 ## Kurallar ve gerekçeleri
 
 | # | Şart | Etki | Gerekçe |

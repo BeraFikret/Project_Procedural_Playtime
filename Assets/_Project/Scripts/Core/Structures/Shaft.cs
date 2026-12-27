@@ -94,8 +94,69 @@ namespace ProjectProceduralPlaytime.Core.Structures
             solids = CreateSolids();
         }
 
+        /// <summary>
+        /// Büyük kapılı şaft (taşıyıcı ayak): her kapı kendi bölümündedir, bölüm sınırı ardışık iki kapının arasındadır
+        /// (alttakinin üst kenarı ile üsttekinin eşiğinin ortası, 0.25 m adımlı). Kapı, bölümün o kenarında ortalanmış ek
+        /// açıklıktır (verilen tür ve ölçüde). Bölümler kapıların yüksekliğine göre yukarıdan aşağıya sıralıdır; s.
+        /// bölümün kapısının portal numarası CellPortal.ExtraSlotOf(s, 0). Talep karşılanamıyorsa ArgumentException.
+        /// </summary>
+        public Shaft(ShaftSpec spec, double centerX, double centerZ, IReadOnlyList<RampPortal> doors,
+            IReadOnlyList<RampSegment> plan, ICollection<int> openRails, string doorType, int doorWidthCentimeters,
+            int doorHeightCentimeters)
+        {
+            Spec = spec ?? throw new ArgumentNullException(nameof(spec));
+            if (doors == null) throw new ArgumentNullException(nameof(doors));
+            if (plan == null) throw new ArgumentNullException(nameof(plan));
+
+            segments = new RampSegment[plan.Count];
+            for (int i = 0; i < segments.Length; i++) segments[i] = plan[i];
+            this.openRails = openRails;
+            rooms = CreateDoorSections(spec, doors, centerX, centerZ, doorType, doorWidthCentimeters, doorHeightCentimeters,
+                out portalSlots);
+            solids = CreateSolids();
+        }
+
         public StructureCell ToCell(PortalLink[] links = null, ICellInterior interior = null) =>
             new StructureCell(Spec.Id, CellKind.Shaft, rooms, solids, links, interior);
+
+        // Kapı başına bir bölüm; sınırlar ardışık kapıların arasında. Kapı bölümün kenarında ek açıklıktır.
+        private static PrismRoom[] CreateDoorSections(ShaftSpec spec, IReadOnlyList<RampPortal> doors, double centerX, double centerZ,
+            string type, int widthCm, int heightCm, out int[] slots)
+        {
+            if (doors.Count == 0) throw new ArgumentException("En az bir kapı gerekir.", nameof(doors));
+
+            var order = new int[doors.Count];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            Array.Sort(order, (a, b) => doors[a].Y != doors[b].Y ? doors[b].Y.CompareTo(doors[a].Y) : doors[a].Edge.CompareTo(doors[b].Edge));
+
+            int doorUnits = (heightCm * StructureUnits.PerMeter + 99) / 100;
+            var bounds = new int[order.Length + 1];
+            bounds[0] = spec.TopY;
+            bounds[order.Length] = spec.FloorY;
+            for (int s = 1; s < order.Length; s++)
+            {
+                int upper = doors[order[s - 1]].Y, lower = doors[order[s]].Y;
+                int split = Coordinates.WorldMath.FloorDiv(upper + lower + doorUnits, 2 * PrismRoom.VerticalStep) * PrismRoom.VerticalStep;
+                if (split - lower - doorUnits < PrismRoom.VerticalStep || upper - split < PrismRoom.VerticalStep)
+                {
+                    throw new ArgumentException($"{doors[order[s]]}: iki kapı arası bölümlere ayrılamıyor.", nameof(doors));
+                }
+
+                bounds[s] = split;
+            }
+
+            var result = new PrismRoom[order.Length];
+            slots = new int[doors.Count];
+            for (int s = 0; s < order.Length; s++)
+            {
+                RampPortal door = doors[order[s]];
+                PrismRoom room = CreateSection(spec, bounds[s + 1], bounds[s], centerX, centerZ);
+                result[s] = room.WithOpening(RoomOpening.InWall(type, door.Edge, 0, door.Y - room.FloorY, widthCm, heightCm));
+                slots[order[s]] = CellPortal.ExtraSlotOf(s, 0);
+            }
+
+            return result;
+        }
 
         private static PrismRoom CreateSection(ShaftSpec spec, int bottom, int top, double centerX, double centerZ)
         {

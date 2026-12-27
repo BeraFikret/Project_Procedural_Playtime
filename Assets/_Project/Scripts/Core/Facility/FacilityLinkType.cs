@@ -38,7 +38,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public int Weight { get; }
         public IReadOnlyList<string> Areas => areas;
 
-        public bool IsVertical => Kind != FacilityLinkKind.Horizontal;
+        public bool IsVertical => Kind == FacilityLinkKind.Stairs || Kind == FacilityLinkKind.Shaft;
+
+        /// <summary>Taşıyıcı ayağın büyük galerisi mi (sıradan dallarda seçilmez)?</summary>
+        public bool IsGallery => Kind == FacilityLinkKind.Gallery;
 
         /// <summary>Hedef alan bu türde izinli mi (liste boşsa hepsi)?</summary>
         public bool Allows(string areaId) => areas.Length == 0 || System.Array.IndexOf(areas, areaId) >= 0;

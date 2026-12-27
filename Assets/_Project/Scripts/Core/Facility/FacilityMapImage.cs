@@ -110,6 +110,31 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
         }
 
+        /// <summary>Düz çizgi (Bresenham; dışarı taşan pikseller atlanır).</summary>
+        public void Line(int x0, int y0, int x1, int y1, int rgb)
+        {
+            int dx = Math.Abs(x1 - x0), dy = -Math.Abs(y1 - y0);
+            int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, error = dx + dy;
+            while (true)
+            {
+                Set(x0, y0, rgb);
+                if (x0 == x1 && y0 == y1) return;
+
+                int e2 = 2 * error;
+                if (e2 >= dy)
+                {
+                    error += dy;
+                    x0 += sx;
+                }
+
+                if (e2 <= dx)
+                {
+                    error += dx;
+                    y0 += sy;
+                }
+            }
+        }
+
         /// <summary>Kalın çerçeve (thickness piksel, içe doğru).</summary>
         public void Frame(int x0, int y0, int x1, int y1, int rgb, int thickness)
         {

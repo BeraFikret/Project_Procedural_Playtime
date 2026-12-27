@@ -9,7 +9,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
     /// <summary>
     /// Tesisin yandan kesiti (DESIGN.md bölüm 18, docs/hedef/hedef_kesit.png biçiminde): beyaz zemin, her parça alanının
     /// renginde çerçeve ve açık, yarı saydam dolgu (üst üste binenler koyulaşır), merdiven ve şaftlar koyu dolgu,
-    /// açılmamış bağlantı kapıları siyah nokta. Güneyden bakışta yatay eksen doğu (X), batıdan bakışta güney (-Z);
+    /// açılmamış bağlantı kapıları siyah nokta; taşıyıcı ayak açık gri, koyu çerçeveli ve rampa zikzaklı (DESIGN.md bölüm 19),
+    /// büyük galeriler kalın çerçeveli. Güneyden bakışta yatay eksen doğu (X), batıdan bakışta güney (-Z);
     /// dikey eksen yükseklik. Yalnızca pikseller (satır 0 = üst); PNG'ye Editor ya da araç çevirir.
     /// </summary>
     public static class FacilitySection
@@ -19,6 +20,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private const int MaxPixels = 4000;
         private const int Background = 0xFFFFFF;
         private const int Ink = 0x000000;
+        private const int LegFill = 0xE0E0E0;
+        private const int LegFrame = 0x404040;
+        private const int LegLine = 0x808080;
 
         /// <summary>Kesit (south: güneyden, değilse batıdan bakış).</summary>
         public static FacilityMapImage Render(WorldLedger ledger, string title, bool south, double metersPerPixel = 0.3)
@@ -64,12 +68,19 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 state.TryGetSector(info.Sector, out FacilitySector sector);
                 int color = sector?.Area?.ColorRgb ?? 0x808080;
                 bool shaft = info.Kind == FacilityPieceKind.Stair;
+                if (info.Kind == FacilityPieceKind.SupportShaft && piece.Shape is FacilitySupportShape leg)
+                {
+                    DrawLeg(image, piece.Boxes[0], leg.Layout, south, line, Px, Py);
+                    continue;
+                }
+
+                int frame = info.Kind == FacilityPieceKind.Gallery ? line + 1 : line;
                 foreach (Aabb box in piece.Boxes)
                 {
                     int x0 = Px(H(box.Min, box.Max, south, true)), x1 = Px(H(box.Min, box.Max, south, false));
                     int y0 = Py(box.Max.Y), y1 = Py(box.Min.Y);
                     image.Blend(x0, y0, x1, y1, color, shaft ? 450 : 160);
-                    image.Frame(x0, y0, x1, y1, color, line);
+                    image.Frame(x0, y0, x1, y1, color, frame);
                 }
             }
 
@@ -83,7 +94,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
                     GrowthSocket socket = piece.Sockets[s];
                     if (ledger.TryGetEntry(socket.Id, out _) || !state.TryGetDoor(socket.Id, out FacilityDoor door)) continue;
-                    if (door.Role != DoorRole.SectorLink && door.Role != DoorRole.LinkStair && door.Role != DoorRole.SectorEntrance) continue;
+                    if (door.Role != DoorRole.SectorLink && door.Role != DoorRole.LinkStair && door.Role != DoorRole.SectorEntrance &&
+                        door.Role != DoorRole.SupportDoor)
+                    {
+                        continue;
+                    }
 
                     double y = StructureUnits.ToMeters(socket.Y) + 1.0;
                     var p = new Vec3(socket.X, y, socket.Z);
@@ -94,6 +109,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             // Açıklama: alanlar, başlık, ölçek.
             int lx = 14, ly = 12;
+            image.Fill(lx, ly, lx + 16, ly + 14, LegFrame);
+            image.Text(lx + 24, ly, "TASIYICI AYAK", 0x202020, 2);
+            ly += 18;
             foreach (FacilityArea area in state.Catalog.Areas)
             {
                 image.Fill(lx, ly, lx + 16, ly + 14, area.ColorRgb);
@@ -108,6 +126,26 @@ namespace ProjectProceduralPlaytime.Core.Facility
             image.Fill(tx, 60, tx + bar, 64, 0x202020);
             image.Text(tx, 70, $"50 M (1 PIKSEL = {scale:0.##} M), KATLAR 8 M", 0x202020, 2);
             return image;
+        }
+
+        // Taşıyıcı ayak: açık gri dolgu, koyu çerçeve; rampanın yandan görünüşü yarım aralıkta bir yatay geçen zikzak.
+        private static void DrawLeg(FacilityMapImage image, in Aabb box, FacilitySupportLayout layout, bool south, int line,
+            Func<double, int> px, Func<double, int> py)
+        {
+            int x0 = px(H(box.Min, box.Max, south, true)), x1 = px(H(box.Min, box.Max, south, false));
+            int y0 = py(box.Max.Y), y1 = py(box.Min.Y);
+            image.Fill(x0, y0, x1, y1, LegFill);
+            image.Frame(x0, y0, x1, y1, LegFrame, line + 1);
+            double step = layout.IntervalMeters / 2.0;
+            int inset = Math.Max(3, (x1 - x0) / 60);
+            bool right = true;
+            for (double y = box.Max.Y - 1.0; y - step > box.Min.Y; y -= step)
+            {
+                int a = py(y), b = py(y - step);
+                image.Line(right ? x0 + inset : x1 - inset, a, right ? x1 - inset : x0 + inset, b, LegLine);
+                if (line > 1) image.Line(right ? x0 + inset : x1 - inset, a + 1, right ? x1 - inset : x0 + inset, b + 1, LegLine);
+                right = !right;
+            }
         }
 
         // Yatay eksen: güneyden X, batıdan -Z (sağ taraf güney).

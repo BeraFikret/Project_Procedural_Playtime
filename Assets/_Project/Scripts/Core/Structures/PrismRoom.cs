@@ -323,7 +323,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>
         /// Ek açıklık. Duvarda: kenarın köşelerinden 0.5 m, asıl açıklıktan ve diğerlerinden 0.25 m uzak, tavanın
         /// altında. Zeminde/tavanda: oda dikdörtgen ve 90°'nin katı dönük, delik iç yüzden 0.25 m içeride, diğer
-        /// deliklere değmiyor. Yalnızca zeminli ve tavanlı odada. Sığmazsa hata verir.
+        /// deliklere değmiyor; yalnızca zeminli ve tavanlı odada. Duvar açıklığı zeminsiz ya da tavansız şaft bölümünde de
+        /// olur (bölümün alt ve üst kesitine değmeden). Sığmazsa hata verir.
         /// </summary>
         public PrismRoom WithOpening(in RoomOpening opening, SocketTypeCatalog catalog = null)
         {
@@ -356,7 +357,15 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         private string WhyNot(in RoomOpening opening, SocketTypeDefinition type)
         {
-            if (!HasFloor || !HasCeiling) return "oda zeminsiz ya da tavansız";
+            // Zemin/tavan deliği yalnızca plakalı odada; duvar açıklığı üst üste konan şaft bölümlerinde de olur
+            // (açıklık bölümün alt ve üst kesitine değmemeli).
+            if (opening.IsHorizontal && (!HasFloor || !HasCeiling)) return "oda zeminsiz ya da tavansız";
+            if (!opening.IsHorizontal && !HasFloor && opening.Sill <= 0) return "zeminsiz bölümde açıklık bölümün altına değiyor";
+            if (!opening.IsHorizontal && !HasCeiling && (long)opening.Sill * FineScale + (long)opening.Height * CmScale >= (long)Height * FineScale)
+            {
+                return "tavansız bölümde açıklık bölümün üstüne değiyor";
+            }
+
             if (type.IsHorizontal != opening.IsHorizontal) return "tür yüzeyle uyuşmuyor";
             if (opening.Width <= 0 || opening.Height <= 0) return "ölçüler pozitif olmalı";
             if ((openings?.Length ?? 0) >= CellPortal.MaxExtraOpenings) return "odada çok fazla ek açıklık";

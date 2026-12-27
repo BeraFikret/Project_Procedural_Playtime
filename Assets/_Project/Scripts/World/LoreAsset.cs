@@ -8,7 +8,8 @@ namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
     /// Tesis verisi Inspector'da düzenlenebilir (DESIGN.md bölüm 18): alanlar (AreaAsset, Prefabs/Alanlar/&lt;Alan&gt;/),
-    /// sektör bağlantısı türleri, sektör içi iniş kuralları, çevre kuralları, büyümenin sayıları ve kural satırları. Yeni
+    /// sektör bağlantısı türleri, sektör içi iniş kuralları, çevre kuralları, taşıyıcı ayak kuralı, büyümenin sayıları ve
+    /// kural satırları. Yeni
     /// asset başlangıç verisiyle (docs/LORE.md) dolar; alan listesi boşsa başlangıç alanları kullanılır. Kural, bağlantı
     /// türü ya da iniş kuralı eklemek için kod gerekmez: satır eklenir.
     /// </summary>
@@ -28,6 +29,8 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private List<LandingRuleData> landingRules = new List<LandingRuleData>();
         [Tooltip("Çevre kuralları: sektör bağlantısı açılınca okunan çevreye göre (docs/LORE.md, \"Çevreye bakma\").")]
         [SerializeField] private List<ContextRuleData> contextRules = new List<ContextRuleData>();
+        [Tooltip("Taşıyıcı ayağın kuralı (DESIGN.md bölüm 19). Kimliği boşsa başlangıç kuralı; alan listesi boşsa ayak yok.")]
+        [SerializeField] private SupportRuleData supportRule = new SupportRuleData();
         [Header("Büyümenin sayıları")]
         [Tooltip("Çevre penceresi: yatay yarı genişlik (m).")]
         [SerializeField] private int contextHorizontalMeters = 100;
@@ -67,6 +70,7 @@ namespace ProjectProceduralPlaytime.World
             foreach (LandingRule l in facility.LandingRules) landingRules.Add(LandingRuleData.From(l));
             contextRules = new List<ContextRuleData>();
             foreach (FacilityContextRule c in facility.ContextRules) contextRules.Add(ContextRuleData.From(c));
+            supportRule = SupportRuleData.From(facility.Support);
             FacilityTuning n = facility.Tuning;
             contextHorizontalMeters = n.ContextHorizontalMeters;
             contextVerticalMeters = n.ContextVerticalMeters;
@@ -98,6 +102,10 @@ namespace ProjectProceduralPlaytime.World
                 IEnumerable<FacilityArea> list = a.Count > 0 ? a : (IEnumerable<FacilityArea>)d.Areas;
                 var l = new List<FacilityLinkType>();
                 foreach (LinkTypeData t in linkTypes) l.Add(t.ToLinkType());
+
+                // Eski asset'te büyük galeri satırı yoksa başlangıç satırı eklenir (ayağın kapıları galeriye açılır).
+                if (l.Count > 0 && d.GalleryType != null && !l.Exists(t => t.IsGallery)) l.Add(d.GalleryType);
+                FacilitySupportRule support = supportRule != null && !string.IsNullOrEmpty(supportRule.id) ? supportRule.ToRule() : null;
                 var r = new List<LandingRule>();
                 foreach (LandingRuleData x in landingRules) r.Add(x.ToRule());
                 var c = new List<FacilityContextRule>();
@@ -106,7 +114,7 @@ namespace ProjectProceduralPlaytime.World
                     landingDoorPerMille, areaChangeSidePerMille, roomLinkPerMille);
                 catalog = new FacilityCatalog(list, d.Sizes, l.Count > 0 ? l : (IEnumerable<FacilityLinkType>)d.LinkTypes,
                     r.Count > 0 ? r : (IEnumerable<LandingRule>)d.LandingRules, string.IsNullOrEmpty(startArea) ? d.StartAreaId : startArea,
-                    c.Count > 0 ? c : (IEnumerable<FacilityContextRule>)d.ContextRules, tuning);
+                    c.Count > 0 ? c : (IEnumerable<FacilityContextRule>)d.ContextRules, tuning, support);
                 return true;
             }
             catch (ArgumentException exception)

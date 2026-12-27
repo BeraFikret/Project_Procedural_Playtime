@@ -26,12 +26,18 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public const string HallTurn = "f_hall_turn";
         public const string Alcove = "f_alcove";
 
+        /// <summary>Büyük galeri (10 × 7 m, büyük kapılı ucunda 12 m genişliğinde ağız) ve taşıyıcı ayak (DESIGN.md bölüm 19).</summary>
+        public const string Gallery = "f_gallery";
+        public const string SupportShaft = "f_support_shaft";
+
         public const string CorridorTag = "f_corridor";
         public const string RoomTag = "f_room";
         public const string SupportTag = "f_support";
         public const string HubTag = "f_hub";
         public const string HallTag = "f_hall";
         public const string StairTag = "f_stair";
+        public const string GalleryTag = "f_gallery";
+        public const string SupportShaftTag = "f_support_shaft";
 
         private const int Low = -8;
         private const int Top3 = 52;
@@ -46,6 +52,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 new FacilityLayoutTemplate(Loop, "halka koridoru", CorridorTag, CellKind.Corridor, types),
                 new FacilityLayoutTemplate(Stub, "kısa koridor", CorridorTag, CellKind.Corridor, types),
                 new FacilityStairTemplate(Stair, "merdiven", StairTag),
+                new FacilityLayoutTemplate(Gallery, "büyük galeri", GalleryTag, CellKind.Corridor, types),
+                new FacilitySupportTemplate(SupportShaft, "taşıyıcı ayak", SupportShaftTag),
                 Fixed(Room, "oda", RoomTag, types,
                     Shape(Box(128, 64, Top3)), Shape(Box(128, 48, Top3)), Shape(Box(96, 64, Top3))),
                 Fixed(RoomWithSupport, "destekli oda", RoomTag, types,

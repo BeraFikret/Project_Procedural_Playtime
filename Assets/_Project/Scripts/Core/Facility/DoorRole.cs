@@ -51,5 +51,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>Geçit: ayrılmış parseli tam dolduran koridor; uzak ucu başka bir kapının tam karşısındadır.</summary>
         Passage = 'P',
+
+        /// <summary>Ayağa giden galerinin uzak büyük kapısı: arkası ayaktır (ölçüler argümanda, hacmi parselde).</summary>
+        SupportShaft = 'A',
+
+        /// <summary>Taşıyıcı ayağın büyük kapısı: açılınca büyük galeri (uzak ucunda bağlantı kapıları ve sektör).</summary>
+        SupportDoor = 'G',
     }
 }

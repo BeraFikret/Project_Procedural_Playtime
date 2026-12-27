@@ -28,5 +28,11 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>Geçit: parseli dolduran koridor (koridor + merdiven + koridorun son parçası).</summary>
         Passage = 'Q',
+
+        /// <summary>Taşıyıcı ayak: çok büyük, kapaklı, yuvarlak rampalı şaft (DESIGN.md bölüm 19).</summary>
+        SupportShaft = 'T',
+
+        /// <summary>Büyük galeri (10 × 7 m): ayağa giden ya da ayağın kapısından açılan yol.</summary>
+        Gallery = 'Z',
     }
 }
