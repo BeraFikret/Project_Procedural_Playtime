@@ -3,6 +3,8 @@
 An infinite, Backrooms-style procedurally generated underground world in Unity. Two pipelines exist: **Structures** (default: a tree of sites on a 640 m grid, each a spiral shaft with trunk corridors to its neighbours; everything behind a door grows only when the player opens it, see `DESIGN.md`, sections 12 and 16) and **LegacyGrid** (the old cell grid with levels and volumes). Keep the Legacy code and its tests green. The `WorldMode` object in the scene selects which one runs.
 **v1.0 goal:** an endless walkable world that is deterministic, hidden behind fog, and stays fast by loading and unloading chunks around the player. See `DESIGN.md` for the design decisions.
 
+Before any content or rule work (rooms, regions, departments, growth rules), read `docs/LORE.md`.
+
 ## Tech
 - Unity **6000.6.7f1** (Unity 6.6)
 - Render pipeline: **URP 17.6.0** (`Assets/Settings/PC_RPAsset`, `Mobile_RPAsset`, assigned per Quality level)
@@ -101,6 +103,7 @@ Assets/_Project/
   Prefabs/
   Materials/
   Scenes/
+docs/LORE.md        (story context, regions and rule rationales; open questions)
 docs/learning/      (Turkish notes for the user; 10-kendi-odam.md: adding your own room; 11-kapi-acilinca.md: growth on door opening)
 ```
 Create folders only when a file goes into them; no empty folders. Don't move existing assets without asking.
