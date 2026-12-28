@@ -969,19 +969,20 @@ Ham kare süresi `-nographics` toplu çalıştırmada 20 ms'ye kadar çıkar: fi
 Ayak artık sonu görünmeyen bir boşluktur: taban ve kapak yok. Kapı sayısı ve aralığı aynı (üstte 1-4, altta 7-18).
 - **Uzantılar:** boru en üst kapının 600 m üstüne, en alt kapının 1200 m altına çıplak duvar olarak uzar (sis 512 m'de biter, uçlar görünmez). Bütün sütun (uzantılar dahil) kayıtta ayrılır; hiçbir sektör giremez. Yerleşim metni 8 alanlı: `u=çap,kenar,aralık,üst,alt,seed,üstUzantı,altUzantı`; 6 alanlı eski metin kapalı ayak olarak okunur. Yedek önlemler (galeri boyuna 200 m, üst uzantıyı 560 m'ye indirmek) gerekmedi: ayak oranı düşmedi.
 - **Rampa** en alt kapının sahanlığında biter (`ShaftSpec.HasFloor = false`: `RampPlanner` tabana inmez). Rampanın ucu korkulukla kapalıdır (`Shaft.CreateBottomRail`), sahanlığın iç kenarında da korkuluk var; en üst sahanlık aynı.
-- **Sonsuz düşüş (`EndlessFall`, Player üzerinde ayrı bileşen; `CharacterMovement` değişmedi):** D = en alt kapının yüksekliği. Oyuncu ayağın içinde D-640 m'nin altına inince 64 m yukarı taşınır: hız, dönüş ve kamera aynı (gövde ve transform birlikte kayar, kamera yumuşatması atlamaz). Orada 512 m içinde kapı, rampa ya da küp yoktur, taşınma görünmez. En yüksek düşme hızı 60 m/sn (sınırdayken yerçekimi dengelenir). Ara vermeden 10 s düşen oyuncu son durduğu güvenli sahanlığa döner. **GEÇİCİ** (ileride ölüm); süre veride. Noclip açıkken ne taşınma ne dönüş çalışır.
-- **Doğrulama** (`FacilityCatalog.ValidateOpening`): taşınma adımı 32'nin katı, taşınma + görüş ≤ alt uzantı, küplerin alt sınırı ≤ D-(640-64-512) = D-64.
+- **Sonsuz düşüş (`EndlessFall`, Player üzerinde ayrı bileşen; `CharacterMovement` değişmedi):** D = en alt kapının yüksekliği. Oyuncu ayağın içinde D-500 m'ye inince 96 m yukarı, D-404'e taşınır (96 = 32'nin katı, chunk ızgarası bozulmaz): hız, dönüş ve kamera aynı (gövde ve transform birlikte kayar, kamera yumuşatması atlamaz). Bu 4 kez olur; 4. taşınmadan sonra yeniden D-500'e inen oyuncu son bastığı güvenli sahanlığa döner. **GEÇİCİ** (ileride ölüm). Sayaç güvenli bir yere basınca ya da noclip açılınca sıfırlanır. Derinlik, adım ve tekrar sayısı veride; eski 10 s'lik süre kuralı kalktı (~415 m'de devreye girdiği için taşınma hiç çalışmıyordu). En yüksek düşme hızı 60 m/sn (sınırdayken yerçekimi dengelenir). Noclip açıkken ne taşınma ne dönüş çalışır.
+- **Sis (ayağın dibinde):** oyuncu ayağın içinde D-100'ün altına indikçe sis yumuşakça (smoothstep) yaklaşır: D-100'de normal (256-512 m), D-400'de bitişi 330 m, başlangıcı bitişin yarısı; D-400 ile D-500 arası sabit. Taşınmanın iki ucu (D-500, D-404) sabit bölgededir, sis taşınmada değişmez. D-404'ten yukarı bakınca D-60'taki en alt küp 344 m uzakta, sisin ötesindedir. Yalnızca bu ayağın sütununda ve en alt kapının altında; yukarı çıkınca ya da sahanlığa dönünce normale döner; noclip'te de aynı. `EndlessFall` yalnızca yaklaştırdığı sisi `RenderSettings`'e yazar ve geri verir; normal sisi `WorldAtmosphere` kurar. F3'teki "Sis" uygulanan sisi gösterir.
+- **Doğrulama** (`FacilityCatalog.ValidateOpening`): taşınma adımı 32'nin katı ve derinlikten küçük; sis aralığı geçerli, yaklaşmış sis ≤ görüş; taşınma sonrası derinlik (404) ≥ sisin sabit bölgesi (400); taşınma derinliği + yaklaşmış sis ≤ alt uzantı (830 ≤ 1200); **(taşınma sonrası derinlik - en alt küpün derinliği) ≥ yaklaşmış sis bitişi**, yani küpler en çok D-74'e iner (veride 60).
 
 ### Asılı küpler (`HangingRule`, `HangingPlanner`, `HangingSite`)
 Hazır laboratuvarların ileride oturacağı yer. Düz gri küp, collider'lı, hiçbir şeye bağlı değil (köprü yok, kapı yok).
-- Kenar: çapın %10'u ± %20, 0.25 m ızgarada. Yatayda rastgele, merkezden kaçık olabilir. Dikeyde en üst kapının 60 m üstünden en alt kapının 60 m altına kadar (bkz. sapma). 20 m'lik dilimler; dilim başına aday, yoğunluk bandın dolgusuna göre: seyrek/boş bantta %60, dolu bantta (bağlantılı ve düzey ≥ 2) %25 (veri satırları).
+- Kenar: çapın %10'u ± %20, 0.25 m ızgarada. Yatayda rastgele, merkezden kaçık olabilir. Dikeyde en üst kapının 60 m üstünden en alt kapının 60 m altına kadar (bkz. sapma; yeni sisle 74 m'ye kadar izinli, küpler değişmedi). 20 m'lik dilimler; dilim başına aday, yoğunluk bandın dolgusuna göre: seyrek/boş bantta %60, dolu bantta (bağlantılı ve düzey ≥ 2) %25 (veri satırları).
 - Kurallar: rampanın iç kenarından ≥ 4 m, catwalk parçalarından ≥ 3 m, birbirinden ≥ 12 m; bağlantı köprüsünü ve göbeği kapatmaz.
 - **Önce küpler:** `ShaftInterior` küpleri bantlardan önce planlar; dokundukları bantlara `InteriorObstacle` olarak verilir, `InteriorPlanner.Fits` onlara çarpan parçayı reddeder. Çakışan iki aday arasında hash önceliği karar verir (komşu dilimler çift çift karşılaştırılır): sonuç seed'in saf fonksiyonudur, kurma sırasına bağlı değildir.
 - Her küp bir **asılı yer** kaydıdır: konum, boy, 90° dönüş, varyant (0-2). Prefab sistemi yok; yalnızca kayıt. Uzak halkada da görünür (detay değil).
 - Bant özelliğine eklenen düzey ve eksen alan + yöntemdir (`GetLevel`, `GetAxisCosQ16`): altın özet public özellikleri okur, kapalı şaftların özeti değişmez.
 
 ### Tuşlar ve harita
-- N ve Shift+N noclip kapalıyken de çalışır (noclip'i kendileri açar, sonra ışınlar). Shift+N çalışırken ekranın üstünde kısa bir yazı görünür; iş bir sonraki karede yapılır ki yazı önce görünsün. F3'te tek satır tuş listesi: V, N, Shift+N, B.
+- N ve Shift+N noclip kapalıyken de çalışır (noclip'i kendileri açar, sonra ışınlar). Shift+N çalışırken ekranın üstünde kısa bir yazı görünür; iş bir sonraki karede yapılır ki yazı önce görünsün. F3'te tek satır tuş listesi: V, N, Shift+N, B. F3 kutusu metne göre büyür (genişlik ekrana göre, en çok 900 px; uzun satır alta kayar).
 - Yandan kesitte ucu açık ayak yalnızca kapı aralığı ± 150 m çizilir; uçlar açık (üst ve alt çizgi yok), zikzak yalnızca kapıların arasında, küpler gri kare. Menü (batchmode) önceki haritaları siler, seed 12345, 0, -7 için 1000 karışık açılışla yalnızca kesitleri yazar.
 
 ### Kabul ölçümleri (ucu açık)
@@ -991,13 +992,14 @@ Hazır laboratuvarların ileride oturacağı yer. Düz gri küp, collider'lı, h
 | 10 seed × 2000: seed başına ayak | 1-6 | 1-2 (toplam 12 kurulu) |
 | Tıkanan dünya / sütunda parça | 0 / 0 | 0 / 0 |
 | En alt ve en üst sahanlıktan bakış: görüşte taban/kapak (ışın) | 0 | 0 / 864 ışın |
-| Düşüş, 30 s (dönüş kapalı) | yere çarpmaz; hız ve bakış sürekli; taşınma karesinde görünen küme aynı | 16 taşınma, en yüksek hız 60.0 m/sn, görüşte içerik 0, küme farkı 0 |
-| Dönüş açık | 10 s içinde son sahanlıkta | 9.98 s, 0.00 m |
+| En alt sahanlıktan atla (PlayMode `OpenShaftFallTests`) | tam 4 taşınma, sonra sahanlık, ~18 s; yere çarpmaz; hız ve bakış sürekli | 4 taşınma, 17.80 s sonra son sahanlıkta (0.00 m); en yüksek hız 60.0 m/sn; sis derinlikle sıçramasız; dönünce sis 256-512 m |
+| Taşınma karesinden önce ve sonra, sis bitişi içinde (her yön) kapı, rampa, catwalk ya da küp | 0 | 0 (taşınmada sis bitişi 330 m; görünen küme farkı 0) |
+| Noclip açıkken taşınma / dönüş | 0 / 0; sayaç sıfırlanır, sis yaklaşır | 0 / 0; sayaç 0, sis 165-330 m |
 | Küpler: çarpışma / köprü-göbek kapatma | 0 / 0 | 0 / 0 |
 | Küpler: rampa ≥ 4 m, catwalk ≥ 3 m, arası ≥ 12 m | tutar | 4.20 / 3.13 / 12.13 m (en yakın) |
 | Ayak başına küp | ≥ 4 ortalama | 9.3 (en az 4; 58 m'de bir) |
 | Aynı seed + sıra = aynı kayıt; Write/Read | tutar | tutar |
 | Akışın en uzun karesi | önce / sonra | yürüyüş 2.1 ms / düşüş 2.0 ms |
 
-- **Sapma: küplerin alt sınırı en alt kapının 120 m altı değil, 60 m altı.** Taşınma D-640'ta 64 m yukarı yapılır; yeni yerde (D-576) görüş 512 m'dir ve D-64'e kadar uzanır. D-120'ye inen küp taşınmadan hemen sonra sisin içinde belirirdi, taşınma görünür olurdu. 120 m için taşınma derinliği ≥ 696 m olmalıdır (veride değiştirilebilir; doğrulama izin verir).
-- **Açık:** taşınmadan sonra uzak halkanın üst ucunda (480-512 m) bir chunk katmanı bir kare gecikebilir (boşaltma payı 1); test görünen kümeyi 416 m içinde karşılaştırır. O uzaklıkta sis tamdır.
+- **Sapma: küplerin alt sınırı en alt kapının 120 m altı değil, 60 m altı.** Yeni sisle sınır 74 m (404 - 330); 120 m için yaklaşmış sis ≤ 284 m ya da taşınma sonrası derinlik ≥ 450 m olmalıdır (veride değiştirilebilir; doğrulama izin verir).
+- Taşınmada görünen küme, yaklaşmış sisin bitişi (330 m) içinde karşılaştırılır; uzak halka 512 m'ye kadar yüklü kaldığı için taşınmadan sonra bu bölgede eksik parça olmaz.

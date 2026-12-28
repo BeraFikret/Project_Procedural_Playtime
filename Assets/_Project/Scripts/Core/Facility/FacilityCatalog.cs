@@ -329,20 +329,31 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             if (o.TopExtensionMeters < 16 || o.BottomExtensionMeters < 16) errors.Add($"{s.Id}: uzantılar en az 16 m olmalı.");
             if (o.WrapStepMeters <= 0 || o.WrapStepMeters % 32 != 0) errors.Add($"{s.Id}: taşıma adımı 32 m'nin (chunk) pozitif katı olmalı ({o.WrapStepMeters}).");
-            if (o.WrapDepthMeters + o.ViewMeters > o.BottomExtensionMeters)
+            if (o.WrapRepeats < 0 || o.MaxFallSpeed <= 0) errors.Add($"{s.Id}: taşınma sayısı negatif, düşme hızı sıfır olmamalı.");
+            if (o.WrapStepMeters >= o.WrapDepthMeters) errors.Add($"{s.Id}: taşınma adımı derinlikten küçük olmalı ({o.WrapStepMeters} ≥ {o.WrapDepthMeters} m).");
+
+            // Sis: D-FogFrom'da normal, D-FogFull'da en yakın; taşınmanın iki ucu da sabit bölgede olmalı (sis taşınmada değişmez).
+            if (o.FogFromMeters < 0 || o.FogFullMeters <= o.FogFromMeters) errors.Add($"{s.Id}: sis aralığı geçersiz ({o.FogFromMeters}-{o.FogFullMeters} m).");
+            if (o.FogNearEndMeters <= 0 || o.FogNearEndMeters > o.ViewMeters) errors.Add($"{s.Id}: yaklaşmış sis 0 ile görüş arasında olmalı ({o.FogNearEndMeters} m).");
+            if (o.WrapTargetMeters < o.FogFullMeters)
             {
-                errors.Add($"{s.Id}: taşınma bölgesinden borunun ucu görünür ({o.WrapDepthMeters} + {o.ViewMeters} > {o.BottomExtensionMeters} m).");
+                errors.Add($"{s.Id}: taşınma sonrası derinlik sisin sabit bölgesinde değil ({o.WrapTargetMeters} < {o.FogFullMeters} m).");
             }
 
-            if (o.WrapVisibleTopMeters < 0) errors.Add($"{s.Id}: taşınma bölgesinden en alt kapı görünür ({o.WrapDepthMeters} - {o.WrapStepMeters} < {o.ViewMeters} m).");
-            if (o.MaxFallSpeed <= 0 || o.ReturnSeconds <= 0) errors.Add($"{s.Id}: düşme hızı ve geri dönüş süresi pozitif olmalı.");
+            if (o.WrapDepthMeters + o.FogNearEndMeters > o.BottomExtensionMeters)
+            {
+                errors.Add($"{s.Id}: taşınma bölgesinden borunun ucu görünür ({o.WrapDepthMeters} + {o.FogNearEndMeters} > {o.BottomExtensionMeters} m).");
+            }
+
+            if (o.WrapClearMeters < 0) errors.Add($"{s.Id}: taşınma sonrası en alt kapı sisin içinde ({o.WrapTargetMeters} < {o.FogNearEndMeters} m).");
 
             HangingRule h = o.Hanging;
             if (!h.Enabled) return;
 
-            if (h.BelowMeters > o.WrapVisibleTopMeters)
+            // (taşınma sonrası derinlik - en alt küpün derinliği) ≥ yaklaşmış sis bitişi.
+            if (h.BelowMeters > o.WrapClearMeters)
             {
-                errors.Add($"{s.Id}: küpler en alt kapının en çok {o.WrapVisibleTopMeters} m altına inebilir (taşınma bölgesinden görünürdü; {h.BelowMeters}).");
+                errors.Add($"{s.Id}: küpler en alt kapının en çok {o.WrapClearMeters} m altına inebilir ({o.WrapTargetMeters} - {h.BelowMeters} < {o.FogNearEndMeters} m; taşınmadan sonra görünürdü).");
             }
 
             if (h.SizePerMille > 300 || h.VariationPercent < 0 || h.VariationPercent > 50 || h.GridUnits <= 0) errors.Add($"{s.Id}: küp ölçüsü geçersiz.");

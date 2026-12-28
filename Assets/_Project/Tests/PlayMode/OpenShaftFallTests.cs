@@ -15,37 +15,40 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
     /// <summary>
     /// Ucu açık taşıyıcı ayakta sonsuz düşüş (DESIGN.md bölüm 19): en alt kapının sahanlığının ucundan (korkuluğun ötesi)
-    /// atlanır. Geri dönüş kapalıyken 30 saniye hiçbir şeye çarpmaz; hız (en çok 60 m/sn) ve bakış sürekli; her taşınma
-    /// karesinde görüş içinde kapı, rampa ya da küp yoktur ve görünen parça kümesi (kameraya göre) aynıdır. Geri dönüş
-    /// açıkken 10 saniyede son basılan sahanlığa dönülür. Uzak halka açık (sahnedeki gibi).
+    /// atlanır. Tam 4 taşınma, sonra son basılan sahanlık (~18 s); hiçbir şeye çarpmaz, hız (en çok 60 m/sn) ve bakış
+    /// sürekli; taşınma karesinden önce ve sonra yaklaşmış sisin içinde kapı, rampa, catwalk ya da küp yoktur ve görünen
+    /// parça kümesi (kameraya göre) aynıdır. Noclip açıkken taşınma ve dönüş yok. Uzak halka açık (sahnedeki gibi).
     /// </summary>
     public sealed class OpenShaftFallTests : StructureTestBase
     {
         private const string LibraryPath = "Assets/_Project/Prefabs/ModuleTest/ModuleTestLibrary.asset";
         private const int LegSeed = 12345;
         private const int Openings = 1000;
-        private const float FallSeconds = 30f;
-        private const float CompareMeters = 480f;
-        private const float ViewMeters = 512f;
-
         private readonly List<ChunkView3D> shown = new List<ChunkView3D>();
+        private float lowestDoorY;
 
         [UnityTest]
         [Timeout(1800000)]
-        public IEnumerator EnAltKapidanAtla_OtuzSaniyeCarpmaz_HizVeBakisSurekli_TasinmaGorunmez()
+        public IEnumerator EnAltKapidanAtla_DortTasinma_SonraSahanlik_SisIcindeIcerikYok()
         {
-            yield return Prepare(false);
+            yield return Prepare();
             EndlessFall fall = targetObject.GetComponent<EndlessFall>();
+            FacilitySupportOpening open = streamer.Growth.Ledger.Facility.Catalog.Support.Open;
+            Vector3 safe = fall.LastSafePosition;
             Quaternion rotation = body.rotation;
             float startX = body.position.x, startZ = body.position.z;
-            float previousVy = 0f, top = 0f, worstMs = 0f;
-            int frames = 0, wraps = 0, mismatched = 0, contentInView = 0;
-            HashSet<(ulong, int, int, int)> before = Snapshot(out bool contentBefore);
+            float previousVy = 0f, previousDepth = fall.FogDepthMeters, previousFog = fall.FogEndMeters, top = 0f, worstMs = 0f;
+            float worstFogStep = 0f, fogAtWrap = 0f;
+            int frames = 0, wraps = 0, mismatched = 0, contentInFog = 0;
+            HashSet<(ulong, int, int, int)> before = Snapshot(fall.FogEndMeters, open.WrapStepMeters, out bool contentBefore);
             float start = Time.time;
             int seenWraps = fall.WrapCount;
-            while (Time.time - start < FallSeconds)
+            while (fall.ReturnCount == 0)
             {
                 yield return null;
+                Assert.Less(Time.time - start, 30f, $"geri dönmedi ({fall.WrapCount} taşınma)");
+                if (fall.ReturnCount > 0) break;
+
                 frames++;
                 worstMs = Mathf.Max(worstMs, streamer.LastBuildMs + (streamer.LastRefreshFrame == Time.frameCount ? streamer.LastRefreshMs : 0f));
                 float vy = body.linearVelocity.y;
@@ -56,62 +59,101 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 top = Mathf.Max(top, -vy);
                 previousVy = vy;
 
-                HashSet<(ulong, int, int, int)> now = Snapshot(out bool content);
+                float fog = fall.FogEndMeters;
+                Assert.That(RenderSettings.fogEndDistance, Is.EqualTo(fog).Within(0.01f), "sis uygulanmadı");
+                Assert.That(RenderSettings.fogStartDistance, Is.EqualTo(fall.FogStartMeters).Within(0.01f), "sis başlangıcı uygulanmadı");
+                HashSet<(ulong, int, int, int)> now = Snapshot(fog, open.WrapStepMeters, out bool content);
                 if (fall.WrapCount != seenWraps)
                 {
                     seenWraps = fall.WrapCount;
                     wraps++;
-                    if (contentBefore || content) contentInView++;
+                    fogAtWrap = Mathf.Max(fogAtWrap, Mathf.Max(fog, previousFog));
+                    if (contentBefore || content) contentInFog++;
+                    Assert.That(fog, Is.EqualTo(previousFog).Within(0.01f), "sis taşınma karesinde değişti");
 
-                    // Kameraya göre aynı küme: önceki karenin parçaları iki chunk aşağı kaymış olmalı.
-                    int shift = Mathf.RoundToInt(64f / (float)WorldSettings.Default.ChunkHeightMeters);
+                    // Kameraya göre aynı küme (sisin bitişi içinde): akış taşınma karesinde aynı parçaları gösterir, yeni yerden
+                    // bakınca adım kadar aşağıdadırlar (önceki küme sis + adım uzaklığa kadar toplanır).
+                    int shift = Mathf.RoundToInt(open.WrapStepMeters / (float)WorldSettings.Default.ChunkHeightMeters);
                     var expected = new HashSet<(ulong, int, int, int)>();
                     foreach ((ulong cell, int x, int y, int z) in before) expected.Add((cell, x, y - shift, z));
-                    Keep(expected, CompareMeters - 64f);
+                    Keep(expected, fog);
                     var actual = new HashSet<(ulong, int, int, int)>(now);
-                    Keep(actual, CompareMeters - 64f);
+                    Keep(actual, fog);
                     if (!expected.SetEquals(actual))
                     {
                         mismatched++;
                         TestContext.WriteLine($"taşınma {wraps}: beklenen {expected.Count}, görünen {actual.Count} parça");
                     }
                 }
+                else
+                {
+                    // Sis derinlikle yumuşakça: derinliğin metresi başına en çok 1.5 × 182 / 300 ≈ 0.91 m (smoothstep'in en
+                    // dik yeri); fazlası sıçramadır.
+                    float step = Mathf.Abs(fog - previousFog) - 0.92f * Mathf.Abs(fall.FogDepthMeters - previousDepth);
+                    worstFogStep = Mathf.Max(worstFogStep, step);
+                }
 
                 before = now;
                 contentBefore = content;
+                previousFog = fog;
+                previousDepth = fall.FogDepthMeters;
             }
 
-            TestContext.WriteLine($"{frames} kare, {wraps} taşınma, en yüksek düşme hızı {top:F1} m/sn, akışın en uzun karesi {worstMs:F2} ms; " +
-                                  $"taşınma karesinde görüşte içerik {contentInView}, küme farkı {mismatched}");
-            Assert.That(fall.ReturnCount, Is.Zero);
+            float total = Time.time - start;
+            int wrapsAtReturn = fall.WrapCount;
+            yield return new WaitForSeconds(0.5f);
+            TestContext.WriteLine($"{frames} kare, {wrapsAtReturn} taşınma, {total:F2} s sonra son sahanlıkta (uzaklık {(body.position - safe).magnitude:F2} m); " +
+                                  $"en yüksek düşme hızı {top:F1} m/sn, taşınmada sis bitişi {fogAtWrap:F0} m, sisin içinde içerik {contentInFog}, " +
+                                  $"küme farkı {mismatched}, sisin derinliğe göre en büyük fazla adımı {worstFogStep:F3} m, akışın en uzun karesi {worstMs:F2} ms; dönünce sis {RenderSettings.fogStartDistance:F0}-{RenderSettings.fogEndDistance:F0} m");
+            Assert.That(wrapsAtReturn, Is.EqualTo(open.WrapRepeats), "taşınma sayısı");
             Assert.That(top, Is.LessThanOrEqualTo(60.01f), "düşme hızı");
             Assert.That(top, Is.GreaterThan(59f), "düşme hızı sınıra varmadı");
-            // -640 m'ye ~14 s'de varılır, sonra 60 m/sn ile her 64 m'de bir taşınma.
-            Assert.That(wraps, Is.GreaterThanOrEqualTo(12), "taşınma sayısı");
-            Assert.That(contentInView, Is.Zero, "taşınma karesinde görüş içinde kapı, rampa ya da küp");
+            Assert.That(contentInFog, Is.Zero, "taşınma karesinden önce ya da sonra sisin içinde kapı, rampa, catwalk ya da küp");
             Assert.That(mismatched, Is.Zero, "taşınma karesinde görünen parça kümesi değişti");
-        }
-
-        [UnityTest]
-        [Timeout(900000)]
-        public IEnumerator GeriDonusAcik_OnSaniyedeSonSahanlikta()
-        {
-            yield return Prepare(true);
-            EndlessFall fall = targetObject.GetComponent<EndlessFall>();
-            Vector3 safe = fall.LastSafePosition;
-            float start = Time.time;
-            while (fall.ReturnCount == 0)
-            {
-                yield return null;
-                Assert.Less(Time.time - start, 12f, "geri dönmedi");
-            }
-
-            float waited = Time.time - start;
-            yield return new WaitForSeconds(0.5f);
-            TestContext.WriteLine($"{waited:F2} s sonra geri döndü; sahanlıktan uzaklık {(body.position - safe).magnitude:F2} m");
-            Assert.That(waited, Is.InRange(9.5f, 10.6f), "geri dönüş süresi");
+            Assert.That(fogAtWrap, Is.EqualTo(open.FogNearEndMeters).Within(0.01f), "taşınmada sis yaklaşmamış");
+            Assert.That(worstFogStep, Is.LessThan(0.05f), "sis sıçradı");
+            Assert.That(total, Is.InRange(16f, 20f), "toplam süre");
             Assert.That((body.position - safe).magnitude, Is.LessThan(1f), "son basılan sahanlıkta değil");
             Assert.That(body.linearVelocity.magnitude, Is.LessThan(0.5f), "dönünce düşmeye devam ediyor");
+            Assert.That(fall.WrapsSinceSafe, Is.Zero, "sayaç sıfırlanmadı");
+            Assert.That(RenderSettings.fogEndDistance, Is.EqualTo(streamer.FogEndMeters).Within(0.01f), "dönünce sis normale dönmedi");
+        }
+
+        /// <summary>
+        /// Noclip açılınca sayaç sıfırlanır; noclip açıkken taşınma derinliğinin altında taşınma ve dönüş yok, sis yine
+        /// yaklaşmıştır.
+        /// </summary>
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator NoclipAcikken_TasinmaVeDonusYok_SayacSifirlanir_SisYaklasir()
+        {
+            yield return Prepare();
+            EndlessFall fall = targetObject.GetComponent<EndlessFall>();
+            FacilitySupportOpening open = streamer.Growth.Ledger.Facility.Catalog.Support.Open;
+            var noclip = targetObject.AddComponent<NoclipController>();
+            noclip.Configure(targetObject.transform, null, streamer);
+            fall.Configure(streamer, noclip, ~0);
+            while (fall.WrapCount < 2)
+            {
+                yield return null;
+                Assert.That(fall.ReturnCount, Is.Zero);
+            }
+
+            noclip.SetActive(true);
+            yield return new WaitForFixedUpdate();
+            Assert.That(fall.WrapsSinceSafe, Is.Zero, "noclip açılınca sayaç sıfırlanmadı");
+
+            Vector3 deep = new Vector3(body.position.x, lowestDoorY - open.WrapDepthMeters - 40f, body.position.z);
+            targetObject.transform.position = deep;
+            body.position = deep;
+            float start = Time.time;
+            while (Time.time - start < 2f) yield return null;
+
+            TestContext.WriteLine($"noclip: {fall.WrapCount} taşınma (2'de kaldı), dönüş {fall.ReturnCount}, sis {RenderSettings.fogStartDistance:F0}-{RenderSettings.fogEndDistance:F0} m");
+            Assert.That(fall.WrapCount, Is.EqualTo(2), "noclip açıkken taşındı");
+            Assert.That(fall.ReturnCount, Is.Zero, "noclip açıkken döndü");
+            Assert.That((targetObject.transform.position - deep).magnitude, Is.LessThan(1f), "noclip açıkken yer değişti");
+            Assert.That(RenderSettings.fogEndDistance, Is.EqualTo(open.FogNearEndMeters).Within(0.01f), "noclip'te sis yaklaşmadı");
         }
 
         /// <summary>
@@ -159,7 +201,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         // Ayak kurulana kadar kayıtta açar; gövdeyi en alt sahanlığa koyar (yer kaydedilir), sonra korkuluğun ötesine,
         // sahanlığın ucunun 2 m ilerisine taşır (aşağısında rampa, catwalk ya da küp yok).
-        private IEnumerator Prepare(bool returnEnabled)
+        private IEnumerator Prepare()
         {
             var library = LoadSceneLibrary();
             Assert.IsNotNull(library, "sahnenin modül kütüphanesi yok");
@@ -186,11 +228,14 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             float y = (float)shaft.Segments[last].EndY;
             var landing = new Vector3((float)((a.X + b.X) * 0.5), y + 1.05f, (float)((a.Z + b.Z) * 0.5));
             var jump = new Vector3((float)b.X, y + 1.05f, (float)b.Z) + along * 2f;
+            lowestDoorY = y;
             TestContext.WriteLine($"{leg}: en alt kapı {y:F1} m, atlama noktası {jump}");
 
+            // Normal sis (sahnede WorldAtmosphere kurar).
+            RenderSettings.fogStartDistance = streamer.FogStartMeters;
+            RenderSettings.fogEndDistance = streamer.FogEndMeters;
             var fall = targetObject.AddComponent<EndlessFall>();
             fall.Configure(streamer, null, ~0);
-            fall.ReturnEnabled = returnEnabled;
             body.position = landing;
             targetObject.transform.position = landing;
             streamer.TeleportTarget(landing);
@@ -208,8 +253,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return new WaitForFixedUpdate();
         }
 
-        // Çizilen parçalar, kameraya göre (chunk farkı); görüş içinde yürünen yüzeyli (rampa, catwalk, küp) parça var mı?
-        private HashSet<(ulong, int, int, int)> Snapshot(out bool content)
+        // Çizilen parçalar, kameraya göre (chunk farkı); sisin bitişi içinde yürünen yüzeyli (kapı eşiği, rampa, catwalk,
+        // küp) parça var mı? Uzaklık bütün yönlerde (yukarı ve aşağı bakış).
+        private HashSet<(ulong, int, int, int)> Snapshot(float fogEnd, float margin, out bool content)
         {
             streamer.GetShownViews(shown);
             WorldSettings s = WorldSettings.Default;
@@ -222,11 +268,32 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             {
                 Chunk3Coord c = view.Part.Chunk;
                 float distance = Distance(eye, c);
-                if (distance < ViewMeters && view.HasPlates) content = true;
-                if (distance < CompareMeters) result.Add((view.Part.CellId, c.X - cx, c.Y - cy, c.Z - cz));
+                if (distance < fogEnd && view.HasPlates && PlateDistance(eye, view, c) < fogEnd) content = true;
+                if (distance < fogEnd + margin) result.Add((view.Part.CellId, c.X - cx, c.Y - cy, c.Z - cz));
             }
 
             return result;
+        }
+
+        // Yürünen yüzeylerin (köşelerinin) sıkı kutusuna uzaklık: chunk kutusu kaba kalır (küpün altındaki boş 32 m).
+        private readonly List<Vector3> vertices = new List<Vector3>();
+
+        private float PlateDistance(Vector3 eye, ChunkView3D view, Chunk3Coord c)
+        {
+            WorldSettings s = WorldSettings.Default;
+            var origin = new Vector3(c.X * (float)s.ChunkWorldSizeMeters, c.Y * (float)s.ChunkHeightMeters, c.Z * (float)s.ChunkWorldSizeMeters);
+            view.PlateMesh.GetVertices(vertices);
+            if (vertices.Count == 0) return float.MaxValue;
+
+            Vector3 min = vertices[0], max = vertices[0];
+            foreach (Vector3 v in vertices)
+            {
+                min = Vector3.Min(min, v);
+                max = Vector3.Max(max, v);
+            }
+
+            Vector3 q = Vector3.Max(origin + min, Vector3.Min(origin + max, eye));
+            return (q - eye).magnitude;
         }
 
         // Kümeden kameraya bu uzaklıktan uzak (chunk farkı) parçaları çıkarır.

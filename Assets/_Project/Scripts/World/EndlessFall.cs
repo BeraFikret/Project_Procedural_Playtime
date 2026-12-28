@@ -10,10 +10,15 @@ namespace ProjectProceduralPlaytime.World
     /// Ucu açık taşıyıcı ayakta sonsuz düşüş (DESIGN.md bölüm 19). CharacterMovement'a dokunmaz; oyuncunun gövdesinde ayrı
     /// küçük bir bileşendir. Veriler tesis kataloğundan (LoreAsset → Support Rule → Open).
     /// <para>
-    /// Ayağın sütununda en alt kapının WrapDepth altına inen oyuncu fark edilmeden WrapStep yukarı taşınır: hız, dönüş ve
-    /// kamera aynı kalır (yalnızca konum kayar; orada görüş içinde kapı, rampa ya da küp yoktur). Düşme hızı en çok
-    /// MaxFallSpeed. GEÇİCİ: ReturnSeconds kesintisiz düşen oyuncu son bastığı yere döner (ileride ölüm). Noclip açıkken
-    /// ne taşıma ne geri dönüş çalışır.
+    /// Ayağın sütununda en alt kapının (D) WrapDepth altına inen oyuncu fark edilmeden WrapStep yukarı taşınır: hız, dönüş
+    /// ve kamera aynı kalır (yalnızca konum kayar). Bu WrapRepeats kez olur; sonra yeniden o derinliğe inen oyuncu son
+    /// bastığı güvenli yere döner (GEÇİCİ, ileride ölüm). Sayaç güvenli bir yere basınca ya da noclip açılınca sıfırlanır.
+    /// Düşme hızı en çok MaxFallSpeed. Noclip açıkken ne taşıma ne geri dönüş çalışır.
+    /// </para>
+    /// <para>
+    /// Sis: ayağın içinde D-FogFrom'un altında sis yumuşakça yaklaşır, D-FogFull'da bitişi FogNearEnd (başlangıcı yarısı),
+    /// daha aşağıda sabit. Taşınmanın iki ucu da sabit bölgededir: sis taşınmada değişmez, yaklaşmış sisin içinde kapı,
+    /// rampa, catwalk ya da küp yoktur (yukarı bakarken de). Ayağın dışında ya da yukarıda normal sis. Noclip'te de çalışır.
     /// </para>
     /// </summary>
     [DefaultExecutionOrder(100)]
@@ -26,7 +31,7 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private NoclipController noclip;
         [Tooltip("Basılan yüzeyler (CharacterMovement'ınkiyle aynı: Default + Ground).")]
         [SerializeField] private LayerMask groundMask = ~0;
-        [Tooltip("GEÇİCİ geri dönüş açık mı (süresi tesis verisinde).")]
+        [Tooltip("GEÇİCİ geri dönüş açık mı (taşınma sayısı tesis verisinde); kapalıysa taşınma hiç bitmez.")]
         [SerializeField] private bool returnEnabled = true;
 
         private readonly List<Leg> legs = new List<Leg>();
@@ -36,21 +41,32 @@ namespace ProjectProceduralPlaytime.World
         private int knownPieces = -1;
         private Vector3 lastSafe;
         private bool hasSafe;
+        private bool fogOverridden;
 
         private struct Leg
         {
-            public float X, Z, RadiusSquared, WrapY;
+            public float X, Z, RadiusSquared, LowestY;
         }
 
-        /// <summary>Taşıma sayısı ve son taşımanın karesi (testler, HUD).</summary>
+        /// <summary>Toplam taşıma sayısı ve son taşımanın karesi (testler, HUD).</summary>
         public int WrapCount { get; private set; }
         public int LastWrapFrame { get; private set; } = -1;
+
+        /// <summary>Son güvenli yerden beri taşınma (WrapRepeats'e varınca geri dönüş).</summary>
+        public int WrapsSinceSafe { get; private set; }
 
         /// <summary>Geri dönüş sayısı.</summary>
         public int ReturnCount { get; private set; }
 
-        /// <summary>Kesintisiz havada geçen süre (sn).</summary>
+        /// <summary>Kesintisiz havada geçen süre (sn; yalnızca bilgi).</summary>
         public float AirSeconds { get; private set; }
+
+        /// <summary>Bu bileşenin şu an uyguladığı sis (yaklaşmamışsa normal; testler).</summary>
+        public float FogStartMeters { get; private set; }
+        public float FogEndMeters { get; private set; }
+
+        /// <summary>Sisin hesaplandığı derinlik (en alt kapının altında, m; ayağın dışında 0).</summary>
+        public float FogDepthMeters { get; private set; }
 
         public Vector3 LastSafePosition => lastSafe;
 
@@ -80,6 +96,7 @@ namespace ProjectProceduralPlaytime.World
             if (body == null || body.isKinematic || (noclip != null && noclip.IsActive))
             {
                 AirSeconds = 0f;
+                WrapsSinceSafe = 0;
                 return;
             }
 
@@ -89,6 +106,7 @@ namespace ProjectProceduralPlaytime.World
                 lastSafe = body.position;
                 hasSafe = true;
                 AirSeconds = 0f;
+                WrapsSinceSafe = 0;
             }
             else
             {
@@ -105,15 +123,59 @@ namespace ProjectProceduralPlaytime.World
                 if (body.useGravity) body.AddForce(-Physics.gravity, ForceMode.Acceleration);
             }
 
-            if (open.IsOpen && IsBelowWrap(body.position)) Shift(Vector3.up * open.WrapStepMeters);
+            if (!open.IsOpen || !FindLeg(body.position, out Leg leg) || body.position.y >= leg.LowestY - open.WrapDepthMeters) return;
 
-            if (returnEnabled && hasSafe && AirSeconds >= open.ReturnSeconds)
+            if (returnEnabled && hasSafe && WrapsSinceSafe >= open.WrapRepeats)
             {
+                // Bitiş (GEÇİCİ): son güvenli sahanlık.
                 Teleport(lastSafe + Vector3.up * 0.05f);
                 body.linearVelocity = Vector3.zero;
                 AirSeconds = 0f;
+                WrapsSinceSafe = 0;
                 ReturnCount++;
+                return;
             }
+
+            Shift(Vector3.up * open.WrapStepMeters);
+            WrapsSinceSafe++;
+        }
+
+        // Sis kameranın son konumuna göre (fizikten sonra); noclip'te de.
+        private void LateUpdate()
+        {
+            if (streamer == null) return;
+
+            float normalStart = streamer.FogStartMeters, normalEnd = streamer.FogEndMeters;
+            float start = normalStart, end = normalEnd;
+            FacilitySupportOpening open = Opening();
+            Vector3 p = transform.position;
+            float depth = open.IsOpen && FindLeg(p, out Leg leg) ? leg.LowestY - p.y : 0f;
+            FogDepthMeters = depth;
+            bool near = depth > open.FogFromMeters;
+            if (near)
+            {
+                float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(open.FogFromMeters, open.FogFullMeters, depth));
+                end = Mathf.Lerp(normalEnd, open.FogNearEndMeters, t);
+                start = Mathf.Lerp(normalStart, open.FogNearEndMeters * 0.5f, t);
+            }
+
+            FogStartMeters = start;
+            FogEndMeters = end;
+            if (!near && !fogOverridden) return;
+
+            // Yalnızca yaklaştırdığımız sisi geri verir; başka zaman sise dokunmaz (WorldAtmosphere kurar).
+            RenderSettings.fogStartDistance = start;
+            RenderSettings.fogEndDistance = end;
+            fogOverridden = near;
+        }
+
+        private void OnDisable()
+        {
+            if (!fogOverridden || streamer == null) return;
+
+            RenderSettings.fogStartDistance = streamer.FogStartMeters;
+            RenderSettings.fogEndDistance = streamer.FogEndMeters;
+            fogOverridden = false;
         }
 
         // Kataloğun verisi (yoksa başlangıç verisi).
@@ -138,21 +200,26 @@ namespace ProjectProceduralPlaytime.World
             return false;
         }
 
-        // Ucu açık bir ayağın sütununda, en alt kapının WrapDepth altında mı?
-        private bool IsBelowWrap(Vector3 p)
+        // Konum ucu açık bir ayağın sütununda mı, en alt kapının altında mı?
+        private bool FindLeg(Vector3 p, out Leg found)
         {
             RefreshLegs();
             for (int i = 0; i < legs.Count; i++)
             {
                 Leg leg = legs[i];
                 float dx = p.x - leg.X, dz = p.z - leg.Z;
-                if (dx * dx + dz * dz < leg.RadiusSquared && p.y < leg.WrapY) return true;
+                if (dx * dx + dz * dz < leg.RadiusSquared && p.y < leg.LowestY)
+                {
+                    found = leg;
+                    return true;
+                }
             }
 
+            found = default;
             return false;
         }
 
-        // Kurulu, ucu açık ayakların merkezi, iç yarıçapı ve taşıma çizgisi; kayıt büyüyünce yenilenir.
+        // Kurulu, ucu açık ayakların merkezi, iç yarıçapı ve en alt kapısı; kayıt büyüyünce yenilenir.
         private void RefreshLegs()
         {
             GrowthEngine growth = streamer != null ? streamer.Growth : null;
@@ -166,7 +233,6 @@ namespace ProjectProceduralPlaytime.World
 
             knownPieces = growth.Ledger.Pieces.Count;
             legs.Clear();
-            FacilitySupportOpening open = growth.Ledger.Facility.Catalog.Support.Open;
             foreach (FacilitySupport support in growth.Ledger.Facility.Supports)
             {
                 if (!support.IsBuilt || !support.Layout.IsOpen) continue;
@@ -185,7 +251,7 @@ namespace ProjectProceduralPlaytime.World
                     X = (float)door.X + inward.x * apothem,
                     Z = (float)door.Z + inward.z * apothem,
                     RadiusSquared = inner * inner,
-                    WrapY = lowest - open.WrapDepthMeters,
+                    LowestY = lowest,
                 });
             }
         }

@@ -17,15 +17,21 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Borunun en alt kapının altına uzaması (m).")]
         public int bottomExtensionMeters = 1200;
         [Tooltip("En alt kapının bu kadar altına inen oyuncu yukarı taşınır (m).")]
-        public int wrapDepthMeters = 640;
+        public int wrapDepthMeters = 500;
         [Tooltip("Taşıma adımı (m; 32'nin katı).")]
-        public int wrapStepMeters = 64;
-        [Tooltip("Görüş: sisin bittiği yer (m); yalnızca denetim.")]
+        public int wrapStepMeters = 96;
+        [Tooltip("GEÇİCİ: bu kadar taşınmadan sonra oyuncu son bastığı güvenli yere döner (ileride ölüm).")]
+        public int wrapRepeats = 4;
+        [Tooltip("Normal görüş: sisin bittiği yer (m); yalnızca denetim.")]
         public int viewMeters = 512;
         [Tooltip("En yüksek düşme hızı (m/sn).")]
         public int maxFallSpeed = 60;
-        [Tooltip("GEÇİCİ: bu kadar kesintisiz düşen oyuncu son bastığı yere döner (sn).")]
-        public int returnSeconds = 10;
+        [Tooltip("Sis en alt kapının bu kadar altında yaklaşmaya başlar (m).")]
+        public int fogFromMeters = 100;
+        [Tooltip("Sis en alt kapının bu kadar altında en yakındır, aşağısında sabit (m).")]
+        public int fogFullMeters = 400;
+        [Tooltip("Yaklaşmış sisin bitişi (m); başlangıcı bunun yarısı.")]
+        public int fogNearEndMeters = 330;
 
         [Header("Asılı küpler")]
         [Tooltip("Küp kenarı, şaft çapının binde kaçı.")]
@@ -36,7 +42,7 @@ namespace ProjectProceduralPlaytime.World
         public int cubeGridUnits = 4;
         [Tooltip("Küplerin en üst kapının üstüne çıkabileceği yer (m).")]
         public int cubeAboveMeters = 60;
-        [Tooltip("Küplerin en alt kapının altına inebileceği yer (m); taşınma bölgesinden görünmemeli (en çok 64).")]
+        [Tooltip("Küplerin en alt kapının altına inebileceği yer (m); taşınmadan sonra görünmemeli (en çok taşınma sonrası derinlik - yaklaşmış sis = 74).")]
         public int cubeBelowMeters = 60;
         [Tooltip("Dikey dilim (m); merkezi her dilimde en çok bir küp.")]
         public int cubeSlotMeters = 20;
@@ -54,7 +60,7 @@ namespace ProjectProceduralPlaytime.World
         public int cubeVariants = 3;
 
         public FacilitySupportOpening ToOpening() => new FacilitySupportOpening(topExtensionMeters, bottomExtensionMeters, wrapDepthMeters,
-            wrapStepMeters, viewMeters, maxFallSpeed, returnSeconds,
+            wrapStepMeters, wrapRepeats, viewMeters, maxFallSpeed, fogFromMeters, fogFullMeters, fogNearEndMeters,
             new HangingRule(cubeSizePerMille, cubeVariationPercent, cubeGridUnits, cubeAboveMeters, cubeBelowMeters, cubeSlotMeters,
                 cubeSparseChancePercent, cubeFullChancePercent, cubeFullLevel, cubeRampClearanceMeters, cubeCatwalkClearanceMeters,
                 cubeSpacingMeters, cubeAttempts, cubeVariants));
@@ -65,7 +71,8 @@ namespace ProjectProceduralPlaytime.World
             return new SupportOpeningData
             {
                 topExtensionMeters = o.TopExtensionMeters, bottomExtensionMeters = o.BottomExtensionMeters, wrapDepthMeters = o.WrapDepthMeters,
-                wrapStepMeters = o.WrapStepMeters, viewMeters = o.ViewMeters, maxFallSpeed = o.MaxFallSpeed, returnSeconds = o.ReturnSeconds,
+                wrapStepMeters = o.WrapStepMeters, wrapRepeats = o.WrapRepeats, viewMeters = o.ViewMeters, maxFallSpeed = o.MaxFallSpeed,
+                fogFromMeters = o.FogFromMeters, fogFullMeters = o.FogFullMeters, fogNearEndMeters = o.FogNearEndMeters,
                 cubeSizePerMille = h.SizePerMille, cubeVariationPercent = h.VariationPercent, cubeGridUnits = h.GridUnits,
                 cubeAboveMeters = h.AboveMeters, cubeBelowMeters = h.BelowMeters, cubeSlotMeters = h.SlotMeters,
                 cubeSparseChancePercent = h.SparseChancePercent, cubeFullChancePercent = h.FullChancePercent, cubeFullLevel = h.FullLevel,
