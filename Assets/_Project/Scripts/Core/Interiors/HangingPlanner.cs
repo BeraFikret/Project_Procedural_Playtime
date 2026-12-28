@@ -95,7 +95,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         /// <summary>Küp, bant çerçevesinde pay kadar büyütülmüş kutu olarak (dönmüş karenin sınır kutusu).</summary>
         public static InteriorObstacle ToBandFrame(in HangingSite site, in InteriorBandSpec band, int clearance)
         {
-            long c = band.AxisCosQ16, s = band.AxisSinQ16;
+            long c = band.GetAxisCosQ16(), s = band.GetAxisSinQ16();
             int x = (int)((site.X * c + site.Z * s) >> 16);
             int z = (int)((-site.X * s + site.Z * c) >> 16);
             int half = (int)((site.Half * (Math.Abs(c) + Math.Abs(s)) + 65535) >> 16) + RotationSlack + clearance;
@@ -113,7 +113,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         {
             int middle = (bottom + top) / 2;
             int band = WorldMath.FloorDiv(topDoorY - middle, bandHeight);
-            bool full = band >= 0 && band < bands.Count && bands[band].HasConnector && bands[band].Level >= rule.FullLevel;
+            bool full = band >= 0 && band < bands.Count && bands[band].HasConnector && bands[band].GetLevel() >= rule.FullLevel;
             int chance = full ? rule.FullChancePercent : rule.SparseChancePercent;
             if (SiteRandom.Pick(h, DrawChance, 100) >= chance) return null;
 

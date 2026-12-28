@@ -168,7 +168,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         for (int b = 0; b < interior.BandCount; b++)
                         {
                             InteriorBandSpec bandSpec = interior.GetBandSpec(b);
-                            bool isFull = bandSpec.HasConnector && bandSpec.Level >= rule.FullLevel;
+                            bool isFull = bandSpec.HasConnector && bandSpec.GetLevel() >= rule.FullLevel;
                             if (isFull) full++;
                             else sparse++;
                             if (!bandSpec.HasContent) continue;
@@ -200,7 +200,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         {
                             int band = (topDoor - (s.Y + s.Top) / 2) / interior.BandHeight;
                             bool inFull = band >= 0 && band < interior.BandCount && interior.GetBandSpec(band).HasConnector &&
-                                          interior.GetBandSpec(band).Level >= rule.FullLevel;
+                                          interior.GetBandSpec(band).GetLevel() >= rule.FullLevel;
                             if (inFull) fullCubes++;
                             else sparseCubes++;
                         }
