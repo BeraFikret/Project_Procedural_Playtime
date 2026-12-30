@@ -330,16 +330,22 @@ namespace ProjectProceduralPlaytime.EditorTools
         {
             float tone = name == "Wall" ? 0.75f : name == "Floor" ? 0.65f : name == "Door" ? 0.45f : 0.8f;
             float emission = name == "Ceiling" ? 0.25f : 0f;
-            var baseColor = new Color(tone, tone, tone);
+            MakeMatte(material, new Color(tone, tone, tone), new Color(emission, emission, emission));
+        }
+
+        // Mat, yansımasız düz renk (kit malzemeleri de bununla kurulur). emission siyahsa ışımaz.
+        internal static void MakeMatte(Material material, Color baseColor, Color emission)
+        {
             material.SetColor("_BaseColor", baseColor);
             material.SetColor("_Color", baseColor);
             material.SetFloat("_Smoothness", 0f);
             material.SetFloat("_Metallic", 0f);
 
-            material.SetColor("_EmissionColor", new Color(emission, emission, emission));
-            if (emission > 0f) material.EnableKeyword("_EMISSION");
+            bool glows = emission.maxColorComponent > 0f;
+            material.SetColor("_EmissionColor", emission);
+            if (glows) material.EnableKeyword("_EMISSION");
             else material.DisableKeyword("_EMISSION");
-            material.globalIlluminationFlags = emission > 0f
+            material.globalIlluminationFlags = glows
                 ? MaterialGlobalIlluminationFlags.RealtimeEmissive
                 : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
 

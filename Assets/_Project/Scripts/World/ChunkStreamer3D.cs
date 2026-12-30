@@ -57,6 +57,8 @@ namespace ProjectProceduralPlaytime.World
 
         [Tooltip("Hazır oda modülleri (prefab + Bake). Kapılar açıldıkça büyüme şablonu olarak da seçilir. Boşsa modül yok.")]
         [SerializeField] private ModuleLibrary moduleLibrary;
+        [Tooltip("Koridor ve merdiven kiti (Tools > ProjectProceduralPlaytime > Kit Kur). Boşsa çıplak duvarlar. Yalnızca tesis yerleşiminde.")]
+        [SerializeField] private KitSet kit;
         [Tooltip("Dünyanın yerleşimi: tesis (varsayılan) ya da eski şaft iskeleti.")]
         [SerializeField] private WorldLayout layout = WorldLayout.Facility;
         [Tooltip("Tesis verisi (alanlar, bağlantı türleri, iniş kuralları, kural satırları; docs/LORE.md). Boşsa başlangıç verisi.")]
