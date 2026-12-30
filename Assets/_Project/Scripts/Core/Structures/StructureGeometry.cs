@@ -26,8 +26,19 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Yalnızca çarpışan yüzler; hepsi yürünebilir katılardandır.</summary>
         public MeshBuffer CollisionOnly { get; } = new MeshBuffer();
 
-        /// <summary>HasSplitParts iken çizilen duvarlar: Walls + VisualWalls. Çarpışan duvarlar yalnızca Walls'tur.</summary>
+        /// <summary>Ayrılmış korkuluklar (StructureGeometryBuilder.SeparateRails): çarpışır, çizimi açılıp kapatılabilir.</summary>
+        public MeshBuffer RailWalls { get; } = new MeshBuffer();
+
+        /// <summary>
+        /// HasSplitParts iken çizilen duvarlar: Walls + VisualWalls (ilk RenderWallIndexCount indeks), sonra RailWalls.
+        /// </summary>
         public MeshBuffer RenderWalls { get; } = new MeshBuffer();
+
+        /// <summary>RenderWalls'un korkuluksuz indeks sayısı.</summary>
+        public int RenderWallIndexCount { get; private set; }
+
+        /// <summary>HasSplitParts iken çarpışan duvarlar: Walls + RailWalls.</summary>
+        public MeshBuffer CollisionWalls { get; } = new MeshBuffer();
 
         /// <summary>
         /// HasSplitParts iken çizilen plakalar: önce yukarı bakanlar (Plates'in yukarı yüzleri + VisualPlates,
@@ -41,7 +52,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
         public MeshBuffer CollisionPlates { get; } = new MeshBuffer();
 
         /// <summary>Görüntü ile çarpışma ayrışıyor mu (bu bölgede basamaklı merdiven var mı)?</summary>
-        public bool HasSplitParts => VisualWalls.IndexCount > 0 || VisualPlates.IndexCount > 0 || CollisionOnly.IndexCount > 0;
+        public bool HasSplitParts => VisualWalls.IndexCount > 0 || VisualPlates.IndexCount > 0 || CollisionOnly.IndexCount > 0 ||
+            RailWalls.IndexCount > 0;
 
         /// <summary>Bu bölgede hiç yüz yok; chunk için hiçbir obje gerekmez.</summary>
         public bool IsEmpty => Walls.IndexCount == 0 && Plates.IndexCount == 0 && !HasSplitParts;
@@ -49,16 +61,21 @@ namespace ProjectProceduralPlaytime.Core.Structures
         // Ayrışan parçada çizim ve çarpışma tamponlarını birleştirir; ayrışmayan parçada boş kalırlar.
         internal void ComposeSplit()
         {
-            RenderWalls.Clear();
-            RenderPlates.Clear();
-            CollisionPlates.Clear();
-            RenderPlateUpIndexCount = 0;
+            ClearSplit();
             if (!HasSplitParts) return;
 
             int walls = RenderWalls.AppendVertices(Walls);
             RenderWalls.AppendIndices(Walls, 0, Walls.IndexCount, walls);
             int visualWalls = RenderWalls.AppendVertices(VisualWalls);
             RenderWalls.AppendIndices(VisualWalls, 0, VisualWalls.IndexCount, visualWalls);
+            RenderWallIndexCount = RenderWalls.IndexCount;
+            int rails = RenderWalls.AppendVertices(RailWalls);
+            RenderWalls.AppendIndices(RailWalls, 0, RailWalls.IndexCount, rails);
+
+            int solidWalls = CollisionWalls.AppendVertices(Walls);
+            CollisionWalls.AppendIndices(Walls, 0, Walls.IndexCount, solidWalls);
+            int solidRails = CollisionWalls.AppendVertices(RailWalls);
+            CollisionWalls.AppendIndices(RailWalls, 0, RailWalls.IndexCount, solidRails);
 
             int plates = RenderPlates.AppendVertices(Plates);
             int visualPlates = RenderPlates.AppendVertices(VisualPlates);
@@ -80,11 +97,19 @@ namespace ProjectProceduralPlaytime.Core.Structures
             VisualWalls.Clear();
             VisualPlates.Clear();
             CollisionOnly.Clear();
+            RailWalls.Clear();
             PlateUpIndexCount = 0;
+            ClearSplit();
+        }
+
+        private void ClearSplit()
+        {
             RenderWalls.Clear();
+            CollisionWalls.Clear();
             RenderPlates.Clear();
             CollisionPlates.Clear();
             RenderPlateUpIndexCount = 0;
+            RenderWallIndexCount = 0;
         }
     }
 }

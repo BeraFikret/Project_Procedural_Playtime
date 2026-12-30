@@ -47,7 +47,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         /// <param name="definition">Dünya tanımı (test katmanları için); null ise eski şaft iskeleti (ShaftSites).</param>
         protected void CreateStreamer(
             bool withBody = false, float grace = 3f, float farRange = 0f, WorldDefinition definition = null, ModuleLibrary modules = null,
-            int seed = Seed, int maxPortalHops = -1)
+            int seed = Seed, int maxPortalHops = -1, KitSet kit = null)
         {
             targetObject = new GameObject("Target");
             targetObject.transform.position = ChunkStreamer3D.SpawnPosition;
@@ -72,6 +72,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             // Eski testler eski iskelet dünyasında çalışır; tesis testleri WorldDefinition.Facility verir.
             streamer.UseDefinition(definition ?? WorldDefinition.ShaftSites);
             if (modules != null) streamer.UseModules(modules);
+            if (kit != null) streamer.UseKit(kit);
             streamerObject.SetActive(true);
         }
 

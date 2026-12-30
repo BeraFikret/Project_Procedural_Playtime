@@ -208,8 +208,8 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             double width = piece.Direction % 2 == 0 ? piece.Z1 - piece.Z0 : piece.X1 - piece.X0;
             double edge = rail / width;
             double railHeight = InteriorPlanner.RailHeightMeters * StructureUnits.PerMeter;
-            result.Add(frame.StairBox(piece, 0.0, 1.0, 0.0, edge, piece.YStart, piece.YEnd, railHeight, false, SolidRole.Both, true));
-            result.Add(frame.StairBox(piece, 0.0, 1.0, 1.0 - edge, 1.0, piece.YStart, piece.YEnd, railHeight, false, SolidRole.Both, true));
+            result.Add(frame.StairBox(piece, 0.0, 1.0, 0.0, edge, piece.YStart, piece.YEnd, railHeight, false, SolidRole.Both, true).AsRail());
+            result.Add(frame.StairBox(piece, 0.0, 1.0, 1.0 - edge, 1.0, piece.YStart, piece.YEnd, railHeight, false, SolidRole.Both, true).AsRail());
         }
 
         // Bant çerçevesinden (1/16 m) dünyaya (metre).
@@ -242,7 +242,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
             public ConvexSolid Rail(double x0, double x1, double z0, double z1, double yStart, double yEnd) =>
                 Box(x0, x1, z0, z1, yStart, InteriorPlanner.RailHeightMeters * StructureUnits.PerMeter, false,
-                    SolidRole.Both, true);
+                    SolidRole.Both, true).AsRail();
 
             // Merdivenin [t0, t1] × [s0, s1] parçası; alt yüz ebeveyn ucunda bottomStart, çocuk ucunda bottomEnd
             // yüksekliğindedir (arada doğrusal).

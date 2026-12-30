@@ -19,7 +19,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         // Tür adı → dolu olması gereken referans alanları.
         private static readonly Dictionary<string, string[]> Required = new Dictionary<string, string[]>
         {
-            { "ChunkStreamer3D", new[] { "target", "wallMaterial", "floorMaterial", "ceilingMaterial", "doorMaterial", "moduleLibrary" } },
+            { "ChunkStreamer3D", new[] { "target", "wallMaterial", "floorMaterial", "ceilingMaterial", "doorMaterial", "moduleLibrary", "kit" } },
             { "ChunkStreamer", new[] { "target", "wallMaterial", "floorMaterial", "ceilingMaterial", "topCeilingMaterial" } },
             { "DoorInteractor", new[] { "cameraTransform", "streamer" } },
             { "NoclipController", new[] { "view", "movement", "structureStreamer" } },

@@ -20,7 +20,7 @@ namespace ProjectProceduralPlaytime.World
     /// merkez kule → boş) en yakın şaftının tepesine ışınlar; tesis yerleşiminde en yakın taşıyıcı ayağa (kuruluysa en
     /// üst kapısının sahanlığına, yalnızca planlıysa yaklaşma galerisinde büyük kapının önüne). Shift+N, kurulu ayak
     /// yoksa kayıtta kapı açarak (oyuncu gezmiş gibi, 250'şer, en çok 2000) bir ayak kurulana kadar büyütür; bu dünyayı
-    /// değiştirir, yalnızca deneme içindir. Kapanınca hız sıfırlanır, hepsi eski haline döner.
+    /// değiştirir, yalnızca deneme içindir. K koridor kitini açıp kapatır. Kapanınca hız sıfırlanır, hepsi eski haline döner.
     /// </para>
     /// </summary>
     [DisallowMultipleComponent]
@@ -324,6 +324,9 @@ namespace ProjectProceduralPlaytime.World
             }
 
             if (Input.GetKeyDown(KeyCode.V)) SetActive(!IsActive);
+
+            // K: koridor kitini aç/kapa (noclip'ten bağımsız).
+            if (Input.GetKeyDown(KeyCode.K) && structureStreamer != null) structureStreamer.IsKitShown = !structureStreamer.IsKitShown;
             if (Input.GetKeyDown(KeyCode.N))
             {
                 PressJump(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
