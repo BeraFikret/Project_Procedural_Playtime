@@ -63,6 +63,13 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         /// <summary>Büyük galeri: boy, yan bağlantı kapıları ve alan seçimi.</summary>
         FacilityGallery = 42,
 
+        // Koridor kiti (bölüm 20). Girdi: hücre kimliği; dünyanın yerleşimini etkilemez, yalnızca görünümü.
+        KitWear = 43,
+        KitServices = 44,
+        KitDamage = 45,
+        KitLamps = 46,
+        KitDetails = 47,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }

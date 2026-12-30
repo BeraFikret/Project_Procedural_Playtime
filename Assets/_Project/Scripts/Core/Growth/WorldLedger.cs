@@ -194,6 +194,9 @@ namespace ProjectProceduralPlaytime.Core.Growth
             }
         }
 
+        /// <summary>Bölgeye değen parçaların sıraları (sırasız; hücreleri kurdurmaz).</summary>
+        public void QueryPieces(in Aabb bounds, List<int> output) => CollectPieces(bounds, output);
+
         /// <summary>Satırı uygular (karar motoru da, diskten okuma da yalnızca bunu kullanır).</summary>
         public void Apply(LedgerEntry entry) => Apply(entry, null);
 

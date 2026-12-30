@@ -26,7 +26,10 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Uzak görünümde (LOD) atlanabilir ayrıntı mı (korkuluk, basamak)?</summary>
         public bool IsDetail { get; }
 
-        private ConvexSolid(ConvexFace[] faces, Aabb bounds, bool isWalkable, SolidRole role, bool isDetail)
+        /// <summary>Korkuluk mu? Merdiven boşluğunda kit açıkken yalnızca çarpışır, yerine kit korkuluğu çizilir.</summary>
+        public bool IsRail { get; }
+
+        private ConvexSolid(ConvexFace[] faces, Aabb bounds, bool isWalkable, SolidRole role, bool isDetail, bool isRail = false)
         {
             if (role == SolidRole.Collision && !isWalkable)
             {
@@ -38,7 +41,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
             IsWalkable = isWalkable;
             Role = role;
             IsDetail = isDetail;
+            IsRail = isRail;
         }
+
+        /// <summary>Aynı katı, korkuluk olarak işaretli.</summary>
+        internal ConvexSolid AsRail() => new ConvexSolid(faces, Bounds, IsWalkable, Role, IsDetail, true);
 
         /// <summary>
         /// Başlangıç kesiti (startOuter, startInner) ile bitiş kesiti (endOuter, endInner) arasındaki dilim.
