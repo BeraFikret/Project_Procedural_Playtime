@@ -170,6 +170,20 @@ namespace ProjectProceduralPlaytime.World
             builder.Append(" ms, en uzun ").Append(s.LongestDoorOpenDelayMs.ToString("F0")).Append(" ms");
             builder.Append("   Bekleyen kapı: ").Append(s.PendingDoorCount);
             AppendLore(s);
+            AppendKit(s);
+        }
+
+        // Kit: çizilen örnekler, oyuncunun parçasının alanı ve yıpranması.
+        private void AppendKit(ChunkStreamer3D s)
+        {
+            if (!s.HasKit) return;
+
+            builder.Append("\nKit: ").Append(s.KitInstanceCount).Append(" örnek");
+            if (!s.IsKitShown) builder.Append(" (kapalı)");
+            if (!s.TryGetKitState(out string areaId, out int wear)) return;
+
+            FacilityArea area = s.Growth.Ledger.Facility.Catalog.Area(areaId);
+            builder.Append("   Parçanın alanı: ").Append(area != null ? area.Name : areaId).Append("   Yıpranma: ").Append(wear);
         }
 
         // Bağlam: oyuncunun alanı, sektörü ve katı; son kapının rolü, ne geldiği ve şartı tutan kurallar (neden geldi).
@@ -244,7 +258,7 @@ namespace ProjectProceduralPlaytime.World
             if (!Debug.isDebugBuild || noclip == null) return;
 
             // Tek satır tuş listesi (N ve Shift+N noclip kapalıyken de çalışır, noclip'i kendileri açar).
-            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci");
+            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci | K kit");
             if (!noclip.IsActive) return;
 
             builder.Append("\nNoclip: temel hız ").Append(Mathf.RoundToInt(noclip.BaseSpeed)).Append(" m/sn (tekerlek)");

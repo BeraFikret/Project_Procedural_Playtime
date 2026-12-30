@@ -102,6 +102,7 @@ namespace ProjectProceduralPlaytime.World
         private SimplePool<ChunkView3D> pool;
         private DoorViewSet doors;
         private ModuleViewSet modules;
+        private KitViewSet kitViews;
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
@@ -304,7 +305,7 @@ namespace ProjectProceduralPlaytime.World
         public int GameObjectCount => pool != null
             ? 2 + alive.Count * ChunkView3D.GameObjectsPerView + doors.AliveCount * DoorView.GameObjectsPerView +
               (far != null ? 1 + far.ViewCount * ChunkView3D.GameObjectsPerView : 0) +
-              (modules != null ? 1 + modules.InstanceCount : 0) + 1 + panels.AliveCount
+              (modules != null ? 1 + modules.InstanceCount : 0) + (kitViews != null ? 1 : 0) + 1 + panels.AliveCount
             : 0;
 
         /// <summary>Son karede ana iş parçacığında kurma ve sökmeye harcanan süre (milisaniye).</summary>
@@ -371,6 +372,62 @@ namespace ProjectProceduralPlaytime.World
             }
 
             moduleLibrary = library;
+        }
+
+        /// <summary>Kiti koddan verir (testler için). Awake'ten önce çağrılmalıdır.</summary>
+        public void UseKit(KitSet set)
+        {
+            if (pool != null)
+            {
+                Debug.LogError("ChunkStreamer3D: UseKit, Awake'ten önce çağrılmalı.", this);
+                return;
+            }
+
+            kit = set;
+        }
+
+        /// <summary>Kit var mı ve son karede kaç örneği çizildi (HUD için)?</summary>
+        public bool HasKit => kitViews != null;
+        public int KitInstanceCount => kitViews != null ? kitViews.InstanceCount : 0;
+        public int KitDrawCallCount => kitViews != null ? kitViews.DrawCallCount : 0;
+        public int KitColliderCount => kitViews != null ? kitViews.ColliderCount : 0;
+
+        /// <summary>Kitin ana iş parçacığındaki son karesi ve plan bekleyen işi (ölçüm için).</summary>
+        public float LastKitMs => kitViews != null ? kitViews.LastTickMs : 0f;
+        public bool IsKitIdle => kitViews == null || kitViews.IsIdle;
+
+        /// <summary>Hücrenin kit planı (yapıldıysa): parçalar, çarpışma kutuları ve ışık adımı için lambalar.</summary>
+        public bool TryGetKitPlan(ulong cellId, out Core.Kit.KitPlan plan)
+        {
+            plan = null;
+            return kitViews != null && kitViews.TryGetPlan(cellId, out plan);
+        }
+
+        /// <summary>Kit çizilsin (ve çarpışsın) mı? Kapalıyken eski görünüm: korkuluk katıları çizilir.</summary>
+        public bool IsKitShown
+        {
+            get => kitViews != null && kitViews.IsEnabled;
+            set
+            {
+                if (kitViews == null || kitViews.IsEnabled == value) return;
+
+                kitViews.IsEnabled = value;
+                foreach (ChunkView3D view in views.Values) view.SetRailsShown(!value);
+            }
+        }
+
+        /// <summary>Hedefin bulunduğu parçanın alanı ve yıpranması (kitsiz ya da iskelette false).</summary>
+        public bool TryGetKitState(out string areaId, out int wear)
+        {
+            areaId = null;
+            wear = 0;
+            if (kitViews == null || TargetCell == null || !growth.Ledger.TryGetPiece(TargetCell.Id, out GrowthPiece piece)) return false;
+            if (piece.Index >= kitViews.History.Count) return false;
+
+            Core.Kit.KitPieceState state = kitViews.History.Get(piece.Index);
+            areaId = state.AreaId;
+            wear = state.Wear;
+            return true;
         }
 
         /// <summary>
@@ -702,6 +759,9 @@ namespace ProjectProceduralPlaytime.World
             // Plan hücreyi henüz görmediyse beklenir (kapalı kapının arkası Prepared olur).
             if (planner.GetTier(cellId) == CellTier.Hidden) return false;
 
+            // Kitin planı ve kolonlarının collider'ları da hazır olmalı (kapı açılınca parça belirmesin).
+            if (kitViews != null && !kitViews.IsReady(cellId)) return false;
+
             for (int i = nextLoadIndex; i < loadQueue.Count; i++)
             {
                 if (loadQueue[i].CellId == cellId) return false;
@@ -864,6 +924,7 @@ namespace ProjectProceduralPlaytime.World
             panels?.Destroy();
             far?.Destroy();
             modules?.Destroy();
+            kitViews?.Destroy();
         }
 
         private void Update()
@@ -884,8 +945,12 @@ namespace ProjectProceduralPlaytime.World
             modules?.Tick();
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
+            TickKit();
             OpenWaitingDoors();
         }
+
+        /// <summary>Kitin kare işi; Update çağırır (testler bellek ayırmadığını bununla ölçer).</summary>
+        public void TickKit() => kitViews?.Tick(target.position);
 
         // Kapı istekleri karenin sonunda: bu karede gelen bütün istekler (hangi script önce çalışırsa çalışsın)
         // aynı sırayla (kare, kapı kimliği) karara bağlanır.
@@ -911,6 +976,13 @@ namespace ProjectProceduralPlaytime.World
                 Transform moduleRoot = new GameObject("Modules").transform;
                 moduleRoot.SetParent(transform, false);
                 modules = new ModuleViewSet(moduleRoot, source, worldSeed, moduleLibrary);
+            }
+
+            // Kit alanlara bağlıdır: yalnızca tesis yerleşiminde.
+            if (kit != null && growth.Facility != null)
+            {
+                kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
+                geometryBuilder.SeparateRails = true;
             }
 
             float side = (float)settings.ChunkWorldSizeMeters;
@@ -1043,6 +1115,7 @@ namespace ProjectProceduralPlaytime.World
             double chunk = settings.ChunkWorldSizeMeters;
             doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
             modules?.Sync(rendered);
+            kitViews?.Sync(rendered, prepared);
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
             nextLoadIndex = 0;
@@ -1271,6 +1344,7 @@ namespace ProjectProceduralPlaytime.World
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
             buildingView = pool.Get();
             buildingView.Begin(part, position, IsRendered(part));
+            buildingView.SetRailsShown(!IsKitShown);
             views.Add(part, buildingView);
         }
 
