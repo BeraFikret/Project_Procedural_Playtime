@@ -26,6 +26,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private StructureGeometry output;
         private Aabb region;
         private bool isLod;
+        private bool separateRails;
+
+        /// <summary>
+        /// Merdiven boşluğunun korkuluk katıları RailWalls'a ayrılsın mı (kit korkuluğu çizilirken gizlenebilsinler)?
+        /// </summary>
+        public bool SeparateRails { get; set; }
 
         /// <summary>geometry'yi temizleyip odaların bu bölgeye düşen yüzleriyle doldurur.</summary>
         public void Build(List<PrismRoom> rooms, Aabb region, StructureGeometry geometry)
@@ -55,6 +61,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             this.region = region;
             isLod = lod;
             output.Clear();
+            separateRails = SeparateRails && cell.Kind == CellKind.Stairwell;
             interiorSolids.Clear();
             cell.Interior?.AddSolids(region, interiorSolids);
 
@@ -121,6 +128,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 return;
             }
 
+            bool isSeparateRail = separateRails && solid.IsRail;
             for (int i = 0; i < faces.Count; i++)
             {
                 ConvexFace face = faces[i];
@@ -129,7 +137,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
                 bool isPlate = isDown || (solid.IsWalkable && face.Normal.Y > 0.5);
                 for (int k = 0; k < face.Count; k++) polygon[k] = face.Corner(k);
-                Emit(isPlate ? output.Plates : output.Walls, face.Count, face.Normal);
+                Emit(isPlate ? output.Plates : isSeparateRail ? output.RailWalls : output.Walls, face.Count, face.Normal);
             }
         }
 

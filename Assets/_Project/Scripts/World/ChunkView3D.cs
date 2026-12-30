@@ -56,6 +56,11 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Görüntü ve çarpışma ayrı mesh'lerde mi (parçada basamaklı merdiven var)?</summary>
         public bool IsSplit { get; private set; }
 
+        // Ayrılmış korkuluklar (kit): çizilen duvar mesh'inin son indeksleri; kit açıkken çizilmez, hep çarpışır.
+        private int wallIndexCount;
+        private int railIndexCount;
+        private int wallVertexCount;
+
         // Çizilecek bir şey var mı? Boş mesh temizlenmez, yalnızca çizilmez: bir collider'ın gösterdiği mesh hiç
         // boşalmasın diye (Unity boş mesh'li MeshCollider için hata yazar). Sonraki yükleme üzerine yazar.
         private bool hasWallRender;
@@ -116,6 +121,20 @@ namespace ProjectProceduralPlaytime.World
             wallColliderMesh = new Mesh { name = "StructureWallCollision", hideFlags = HideFlags.DontSave };
             plateColliderMesh = new Mesh { name = "StructureGroundCollision", hideFlags = HideFlags.DontSave };
         }
+
+        /// <summary>Ayrılmış korkulukların çizimi (kit açılıp kapanınca); çarpışma mesh'ine dokunmaz.</summary>
+        internal void SetRailsShown(bool shown)
+        {
+            if (AreRailsShown == shown) return;
+
+            AreRailsShown = shown;
+            if (hasWallRender && railIndexCount > 0) SetWallRange();
+        }
+
+        internal bool AreRailsShown { get; private set; } = true;
+
+        private void SetWallRange() => ChunkMesh.SetSubMesh(wallMesh, 0, 0, AreRailsShown ? wallIndexCount + railIndexCount : wallIndexCount,
+            wallVertexCount, meshBounds);
 
         internal void Begin(CellPart part, Vector3 position, bool isShown)
         {
@@ -181,7 +200,10 @@ namespace ProjectProceduralPlaytime.World
             if (hasWallRender)
             {
                 ChunkMesh.Upload(wallMesh, walls, 1, meshBounds);
-                ChunkMesh.SetSubMesh(wallMesh, 0, 0, walls.IndexCount, walls.VertexCount, meshBounds);
+                wallIndexCount = IsSplit ? geometry.RenderWallIndexCount : walls.IndexCount;
+                railIndexCount = walls.IndexCount - wallIndexCount;
+                wallVertexCount = walls.VertexCount;
+                SetWallRange();
             }
 
             if (hasPlateRender)
@@ -193,9 +215,9 @@ namespace ProjectProceduralPlaytime.World
 
             if (IsSplit)
             {
-                UploadCollider(wallColliderMesh, geometry.Walls);
+                UploadCollider(wallColliderMesh, geometry.CollisionWalls);
                 UploadCollider(plateColliderMesh, geometry.CollisionPlates);
-                HasWalls = geometry.Walls.IndexCount > 0;
+                HasWalls = geometry.CollisionWalls.IndexCount > 0;
                 HasPlates = geometry.CollisionPlates.IndexCount > 0;
             }
             else
