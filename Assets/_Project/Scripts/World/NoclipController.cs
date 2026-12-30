@@ -9,7 +9,9 @@ using UnityEngine;
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Serbest uçuş (noclip), yalnızca Editor ve Development build'de. V aç/kapa. WASD bakış yönünde uçar,
+    /// Serbest uçuş (noclip), yalnızca Editor ve Development build'de. V aç/kapa. N ve Shift+N noclip kapalıyken de
+    /// çalışır: önce noclip'i açar, sonra ışınlar. Shift+N çalışırken (kayıtta kapı açması birkaç kare sürebilir) ekranda kısa
+    /// bir yazı gösterir; iş bir sonraki karede yapılır ki yazı önce görünsün. WASD bakış yönünde uçar,
     /// Space yukarı, Ctrl yavaş, Shift hızlı; fare tekerleği temel hızı değiştirir (5-300 m/sn).
     /// <para>
     /// Açıkken çarpışma, yerçekimi ve düşme güvenliği kapalıdır; hareket bileşeni (CharacterMovement) geçici
@@ -58,6 +60,11 @@ namespace ProjectProceduralPlaytime.World
         private bool simulatedSlow;
         private bool simulatedFast;
 
+        // Shift+N: yazı bu karede görünür, iş sonraki karede yapılır.
+        private bool growPending;
+        private string message = string.Empty;
+        private float messageUntil;
+
         public bool IsActive { get; private set; }
 
         /// <summary>Tekerlekle değişen temel hız (m/sn).</summary>
@@ -65,6 +72,34 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Şu anki uçuş hızı (m/sn).</summary>
         public float CurrentSpeed => velocity.magnitude;
+
+        /// <summary>Ekrandaki kısa yazı (boşsa yok; testler ve HUD).</summary>
+        public string Message => Time.unscaledTime < messageUntil ? message : string.Empty;
+
+        /// <summary>
+        /// N tuşunun işi: noclip kapalıysa açar, sonra ışınlar. grow (Shift+N): yazı hemen görünür, ayak kurma ve
+        /// ışınlama bir sonraki karede yapılır.
+        /// </summary>
+        public void PressJump(bool grow)
+        {
+            if (!enabled) return;
+            if (!IsActive) SetActive(true);
+
+            if (grow)
+            {
+                growPending = true;
+                Show("Shift+N: taşıyıcı ayak aranıyor, gerekirse kayıtta kapılar açılıyor...", 30f);
+                return;
+            }
+
+            JumpToNextLayout(out _);
+        }
+
+        private void Show(string text, float seconds)
+        {
+            message = text;
+            messageUntil = Time.unscaledTime + seconds;
+        }
 
         /// <summary>Referansları koddan verir (sahne kurulum script'i ve testler için).</summary>
         public void Configure(Transform view, Behaviour movement, ChunkStreamer3D structureStreamer)
@@ -281,19 +316,24 @@ namespace ProjectProceduralPlaytime.World
 
         private void Update()
         {
+            if (growPending)
+            {
+                growPending = false;
+                bool found = JumpToNearestSupport(true, out FacilitySupport reached);
+                Show(found ? $"Shift+N: {reached}" : "Shift+N: ayak kurulamadı", 3f);
+            }
+
             if (Input.GetKeyDown(KeyCode.V)) SetActive(!IsActive);
+            if (Input.GetKeyDown(KeyCode.N))
+            {
+                PressJump(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+            }
+
             if (!IsActive) return;
 
             if (Input.GetKeyDown(KeyCode.B) && structureStreamer != null)
             {
                 structureStreamer.ShowAllCells = !structureStreamer.ShowAllCells;
-            }
-
-            if (Input.GetKeyDown(KeyCode.N))
-            {
-                bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
-                if (shift) JumpToNearestSupport(true, out _);
-                else JumpToNextLayout(out _);
             }
 
             float wheel = Input.mouseScrollDelta.y;
@@ -308,6 +348,16 @@ namespace ProjectProceduralPlaytime.World
 
             // Rigidbody yoksa doğrudan taşınır; varsa fizik adımında (yumuşatılmış) taşınır.
             if (body == null) transform.position += velocity * Time.deltaTime;
+        }
+
+        // Kısa yazı ekranın üst ortasında.
+        private void OnGUI()
+        {
+            string text = Message;
+            if (text.Length == 0) return;
+
+            var area = new Rect(Screen.width * 0.5f - 300f, 40f, 600f, 40f);
+            GUI.Box(area, text);
         }
 
         private void FixedUpdate()

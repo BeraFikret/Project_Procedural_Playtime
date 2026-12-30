@@ -47,6 +47,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Üstü kapalı mı (kapak)? Değilse duvarın üstü açıktır.</summary>
         public bool HasCeiling { get; }
 
+        /// <summary>
+        /// Tabanı var mı? Yoksa (ucu açık şaft, taşıyıcı ayak) boru FloorY'de tabansız biter ve rampa en alttaki
+        /// portalın sahanlığında sona erer (ucu korkulukla kapanır).
+        /// </summary>
+        public bool HasFloor { get; }
+
         /// <summary>En üst iniş platformunun yüzeyi.</summary>
         public int TopLandingY { get; }
 
@@ -76,7 +82,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             ulong id, int radius = 2048, int sides = 64, int wallCentimeters = 100, int floorY = -1920, int topY = 56,
             int topLandingY = 0, int levelRise = 224, int rampWidth = 64, int rampThicknessCentimeters = 40,
             int railHeightCentimeters = 110, int railThicknessCentimeters = 15, int startEdge = 32,
-            bool turnsCounterClockwise = true, bool hasCeiling = false, int sectionHeight = 0)
+            bool turnsCounterClockwise = true, bool hasCeiling = false, int sectionHeight = 0, bool hasFloor = true)
         {
             ThrowIfNotPositive(levelRise, nameof(levelRise));
             ThrowIfNotPositive(rampWidth, nameof(rampWidth));
@@ -127,6 +133,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             StartEdge = startEdge;
             TurnsCounterClockwise = turnsCounterClockwise;
             HasCeiling = hasCeiling;
+            HasFloor = hasFloor;
         }
 
         // Dikdörtgen şaft: önce çokgen gibi kurulur (doğrulama), sonra biçim ve ölçüler yazılır.
@@ -151,6 +158,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             StartEdge = polygon.StartEdge;
             TurnsCounterClockwise = polygon.TurnsCounterClockwise;
             HasCeiling = polygon.HasCeiling;
+            HasFloor = polygon.HasFloor;
         }
 
         /// <summary>

@@ -35,20 +35,24 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
         }
 
-        /// <summary>Üç örnek seed (batchmode).</summary>
+        /// <summary>
+        /// Üç örnek seed (batchmode): önceki haritalar silinir; ucu açık taşıyıcı ayak (DESIGN.md bölüm 19) için 1000 açılış,
+        /// karışık sırayla (yakından gezen sıra uzaktaki büyük kapıya ve ayağın kapılarına nadiren varır), yalnızca yandan
+        /// kesitler.
+        /// </summary>
         public static void ExportDefaultMaps()
         {
-            foreach (int s in DefaultSeeds) Debug.Log(Export(s, 400));
+            if (Directory.Exists(OutputFolder))
+            {
+                foreach (string old in Directory.GetFiles(OutputFolder, "*.png")) File.Delete(old);
+            }
 
-            // Taşıyıcı ayak (DESIGN.md bölüm 19): 1000 açılış, karışık sırayla (yakından gezen sıra uzaktaki büyük kapıya
-            // ve ayağın kapılarına nadiren varır); ayaklar ve galerileri görünür.
-            foreach (int s in DefaultSeeds) Debug.Log(Export(s, 1000, false));
-            Debug.Log(Export(DefaultSeeds[0], 100));
-            Debug.Log(Export(DefaultSeeds[0], 200));
+            foreach (int s in DefaultSeeds) Debug.Log(Export(s, 1000, false, true));
         }
 
         /// <summary>Haritayı yazar; ölçüm özetini döndürür. Sahneye ve asset'lere dokunmaz.</summary>
-        public static string Export(int worldSeed, int count, bool nearest = true)
+        /// <param name="sectionsOnly">Yalnızca iki yandan kesit (kat haritaları yazılmaz).</param>
+        public static string Export(int worldSeed, int count, bool nearest = true, bool sectionsOnly = false)
         {
             var source = new SiteStructureSource(definition: WorldDefinition.Facility);
             GrowthEngine engine = source.Growth(worldSeed);
@@ -60,9 +64,12 @@ namespace ProjectProceduralPlaytime.EditorTools
             WritePng(FacilitySection.Render(engine.Ledger, title, true), $"seed{worldSeed}_{tag}_guney.png");
             WritePng(FacilitySection.Render(engine.Ledger, title, false), $"seed{worldSeed}_{tag}_bati.png");
             int floor = 0;
-            foreach (FacilityMapImage image in FacilityMap.Render(engine.Ledger, title))
+            if (!sectionsOnly)
             {
-                WritePng(image, $"seed{worldSeed}_{tag}_kat{floor++}_{image.FloorMeters:0.#}m.png");
+                foreach (FacilityMapImage image in FacilityMap.Render(engine.Ledger, title))
+                {
+                    WritePng(image, $"seed{worldSeed}_{tag}_kat{floor++}_{image.FloorMeters:0.#}m.png");
+                }
             }
 
             FacilityMetrics m = FacilityMetrics.Measure(engine.Ledger, explorer.Decisions, false);

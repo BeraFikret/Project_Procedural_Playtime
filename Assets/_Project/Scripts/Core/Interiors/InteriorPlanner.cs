@@ -13,7 +13,8 @@ namespace ProjectProceduralPlaytime.Core.Interiors
     /// <para>
     /// Kurallar: parça iç bölgededir (rampanın iç kenarından 1 m içeride; yalnızca bağlantı köprüsü sahanlığa
     /// uzanır); yürünen yüzeyler bant sınırlarından 3 m uzaktır; ayak izleri çakışan iki parça arasında en az
-    /// 2.5 m boşluk vardır; bağlı olmayan parçalar arasında yanlardan da en az 1 m vardır.
+    /// 2.5 m boşluk vardır; bağlı olmayan parçalar arasında yanlardan da en az 1 m vardır. Bantta engel (asılı küp,
+    /// InteriorBandSpec.Obstacles) varsa ona giren parça konmaz; bağlantı köprüsü ve hub'ı küpler zaten kapatmaz.
     /// </para>
     /// </summary>
     public static class InteriorPlanner
@@ -333,6 +334,15 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                 (piece.SurfaceLow < spec.Bottom + BandClearance || piece.SurfaceHigh > spec.Top - BandClearance))
             {
                 return false;
+            }
+
+            InteriorObstacle[] obstacles = spec.Obstacles;
+            if (obstacles != null)
+            {
+                for (int i = 0; i < obstacles.Length; i++)
+                {
+                    if (obstacles[i].Blocks(piece)) return false;
+                }
             }
 
             for (int i = 0; i < pieces.Count; i++)

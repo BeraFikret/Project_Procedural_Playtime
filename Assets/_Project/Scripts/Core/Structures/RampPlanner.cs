@@ -10,6 +10,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
     /// (14 m / 4 kenar) üstüne çıkaracaksa daha az sahanlık konur. Eğimli kenarlar parçalara eşit dağılır,
     /// eğim en çok 20 derecedir. Son portaldan sonra M4b ritmiyle zemine iner. Tek portallı plan
     /// M4b'nin sabit rampasıyla birebir aynıdır. Dikdörtgen şaftta köşeler hep düzdür (sahanlık sayılmaz).
+    /// Tabansız şaftta (ShaftSpec.HasFloor false) rampa son portalın sahanlığında biter.
     /// <para>
     /// Kararlar tamsayıdır: kenar sayıları SlopedEdgesFor'dan gelir. Tur arası boşluk denetimi yalnızca
     /// tamsayı oranlarından gelen double'larla yapılır (trigonometri yok).
@@ -105,8 +106,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 Add(y, y, true);
             }
 
-            // Son portaldan zemine M4b ritmi; son katın inişi zemine kadar olan kısa parçadır.
-            while (y > spec.FloorY)
+            // Son portaldan zemine M4b ritmi; son katın inişi zemine kadar olan kısa parçadır. Tabansız şaftta rampa
+            // en alttaki portalın sahanlığında biter.
+            while (spec.HasFloor && y > spec.FloorY)
             {
                 int rise = Math.Min(spec.LevelRise, y - spec.FloorY);
                 AddSloped(y, y - rise, spec.SlopedEdgesFor(rise));

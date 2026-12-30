@@ -16,8 +16,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
     /// </summary>
     public sealed class FacilitySupportShape : GrowthShape
     {
-        // Rampa planı denenmiş ölçüler (çap, kenar, aralık, üst, alt): döndürmeden bağımsızdır.
-        private static readonly Dictionary<(int, int, int, int, int), string> Proven = new Dictionary<(int, int, int, int, int), string>();
+        // Rampa planı denenmiş ölçüler (çap, kenar, aralık, üst, alt, uzantılar): döndürmeden bağımsızdır.
+        private static readonly Dictionary<(int, int, int, int, int, int, int), string> Proven = new Dictionary<(int, int, int, int, int, int, int), string>();
 
         private readonly GridBox[] boxes;
         private readonly Socket[] sockets;
@@ -34,9 +34,13 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public FacilitySupportLayout Layout { get; }
 
-        public FacilitySupportShape(FacilitySupportLayout layout)
+        /// <summary>Asılı küplerin kuralı (yalnızca ucu açık ayakta kullanılır).</summary>
+        public HangingRule Hanging { get; }
+
+        public FacilitySupportShape(FacilitySupportLayout layout, HangingRule hanging = null)
         {
             Layout = layout ?? throw new ArgumentNullException(nameof(layout));
+            Hanging = hanging ?? HangingRule.None;
             boxes = new[] { layout.Box };
             sockets = new Socket[layout.DoorCount];
             for (int k = 0; k < sockets.Length; k++) sockets[k] = layout.DoorSocket(k);
@@ -101,6 +105,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public IReadOnlyList<RampSegment> PlanOf(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz) =>
             GetCore(cellId, frame, quarterTurns, dx, dy, dz).Plan;
 
+        /// <summary>Yerleşmiş iç dolgu ve asılı küpler (testler, harita, uzak görünüm).</summary>
+        public ShaftInterior InteriorOf(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz) =>
+            GetCore(cellId, frame, quarterTurns, dx, dy, dz).Interior;
+
         /// <summary>Yerleşmiş şaft (testler ve harita).</summary>
         public Shaft ShaftOf(ulong cellId, in GrowthFrame frame, int quarterTurns, int dx, int dy, int dz) =>
             GetCore(cellId, frame, quarterTurns, dx, dy, dz).Shaft;
@@ -138,7 +146,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             SocketPiece.Rotate(l.Apothem, 0, turns, out int cx, out int cz);
             double centerX = frame.WorldX(cx + dx), centerZ = frame.WorldZ(cz + dz);
             var interior = new ShaftInterior(l.Seed, spec, plan, centerX, centerZ, InteriorLayout.Catwalks,
-                WorldSettings.Default.InteriorBandMeters);
+                WorldSettings.Default.InteriorBandMeters, l.IsOpen ? Hanging : null);
             var shaft = new Shaft(spec, centerX, centerZ, portals, plan, interior.OpenRails, SocketTypeCatalog.Door,
                 FacilitySupportLayout.DoorWidthCentimeters, FacilitySupportLayout.DoorHeightCentimeters);
             return new Core { Shaft = shaft, Interior = interior, Plan = plan };
@@ -147,12 +155,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
         // Şaftın ölçüleri; y0: girişin dünya yüksekliği (eşik).
         private static ShaftSpec SpecOf(FacilitySupportLayout l, ulong id, int y0, int startEdge) =>
             new ShaftSpec(id, l.Radius, l.Sides, FacilitySupportLayout.WallCentimeters, y0 + l.FloorY, y0 + l.TopY, y0 + l.DoorY(0),
-                startEdge: startEdge, turnsCounterClockwise: true, hasCeiling: true);
+                startEdge: startEdge, turnsCounterClockwise: true, hasCeiling: !l.IsOpen, hasFloor: !l.IsOpen);
 
         // Ölçüler için rampa planı bir kez denenir (döndürmeden bağımsız: yerel yönlerle).
         private static string Prove(FacilitySupportLayout l)
         {
-            var key = (l.DiameterMeters, l.Sides, l.IntervalMeters, l.Above, l.Below);
+            var key = (l.DiameterMeters, l.Sides, l.IntervalMeters, l.Above, l.Below, l.TopExtensionMeters, l.BottomExtensionMeters);
             lock (Proven)
             {
                 if (Proven.TryGetValue(key, out string known)) return known;

@@ -794,6 +794,7 @@ GameObject:
   - component: {fileID: 983008623}
   - component: {fileID: 983008624}
   - component: {fileID: 983008625}
+  - component: {fileID: 983008626}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -1002,6 +1003,24 @@ MonoBehaviour:
   fastMultiplier: 4
   slowMultiplier: 0.25
   wheelFactor: 1.25
+--- !u!114 &983008626
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 983008616}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5657bb7d023df8f4599a47dc5422e01c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.EndlessFall
+  streamer: {fileID: 465088819}
+  noclip: {fileID: 983008625}
+  groundMask:
+    serializedVersion: 2
+    m_Bits: 9
+  returnEnabled: 1
 --- !u!1 &1381576934
 GameObject:
   m_ObjectHideFlags: 0

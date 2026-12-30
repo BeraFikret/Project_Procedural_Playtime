@@ -35,6 +35,8 @@ namespace ProjectProceduralPlaytime.World
         public int farDoorsMin = 2;
         public int farDoorsMax = 4;
         public string description;
+        [UnityEngine.Tooltip("Ucu açık şaft, sonsuz düşüş ve asılı küpler.")]
+        public SupportOpeningData open = new SupportOpeningData();
 
         public FacilitySupportRule ToRule()
         {
@@ -42,7 +44,7 @@ namespace ProjectProceduralPlaytime.World
             foreach (SupportSizeData s in sizes) list.Add(s.ToSize());
             return new FacilitySupportRule(id, new List<string>(areas ?? new string[0]), minRooms, loadHorizontalMeters, loadVerticalMeters,
                 spacingMeters, list, aboveMin, aboveMax, belowSteps ?? new int[0], approachMeters ?? new int[0], pullMeters, areaGapMeters,
-                farDoorsMin, farDoorsMax, description);
+                farDoorsMin, farDoorsMax, description, (open ?? new SupportOpeningData()).ToOpening());
         }
 
         public static SupportRuleData From(FacilitySupportRule r)
@@ -55,7 +57,7 @@ namespace ProjectProceduralPlaytime.World
                 loadVerticalMeters = r.LoadVerticalMeters, spacingMeters = r.SpacingMeters, sizes = sizes, aboveMin = r.AboveMin,
                 aboveMax = r.AboveMax, belowSteps = new List<int>(r.BelowSteps).ToArray(), approachMeters = new List<int>(r.ApproachMeters).ToArray(),
                 pullMeters = r.PullMeters, areaGapMeters = r.AreaGapMeters, farDoorsMin = r.FarDoorsMin, farDoorsMax = r.FarDoorsMax,
-                description = r.Description,
+                description = r.Description, open = SupportOpeningData.From(r.Open),
             };
         }
     }

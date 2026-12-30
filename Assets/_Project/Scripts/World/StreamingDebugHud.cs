@@ -18,7 +18,9 @@ namespace ProjectProceduralPlaytime.World
         private const float TextUpdateInterval = 0.25f;
         private const float FpsSmoothing = 0.05f;
 
-        private static readonly Rect PanelRect = new Rect(10f, 10f, 560f, 400f);
+        // Kutu metne göre büyür: genişlik ekrana göre (en çok MaxPanelWidth), uzun satır alta kayar, yükseklik metinden.
+        private const float PanelMargin = 10f;
+        private const float MaxPanelWidth = 900f;
 
         [Tooltip("Eski hat (LegacyGrid). Yapı hattında boş bırakılır.")]
         [SerializeField] private ChunkStreamer streamer;
@@ -33,6 +35,8 @@ namespace ProjectProceduralPlaytime.World
         private readonly StringBuilder builder = new StringBuilder(512);
         private readonly GUIContent content = new GUIContent();
         private GUIStyle style;
+        private Rect panelRect;
+        private bool layoutDirty = true;
         private float smoothedDeltaTime;
         private float nextTextTime;
 
@@ -90,11 +94,19 @@ namespace ProjectProceduralPlaytime.World
 
             if (style == null)
             {
-                style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 14 };
+                style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 14, wordWrap = true };
                 style.normal.textColor = Color.white;
             }
 
-            GUI.Box(PanelRect, content, style);
+            // Boyut yalnızca metin ya da ekran değişince hesaplanır.
+            float width = Mathf.Min(MaxPanelWidth, Screen.width - 2f * PanelMargin);
+            if (layoutDirty || !Mathf.Approximately(panelRect.width, width))
+            {
+                panelRect = new Rect(PanelMargin, PanelMargin, width, style.CalcHeight(content, width));
+                layoutDirty = false;
+            }
+
+            GUI.Box(panelRect, content, style);
         }
 
         private void RebuildText()
@@ -108,6 +120,7 @@ namespace ProjectProceduralPlaytime.World
 
             AppendNoclip();
             content.text = builder.ToString();
+            layoutDirty = true;
         }
 
         private void AppendStructures()
@@ -134,8 +147,9 @@ namespace ProjectProceduralPlaytime.World
                 builder.Append("\nUzak halka (LOD): ").Append(s.FarFilledPartCount).Append(" dolu / ");
                 builder.Append(s.FarLoadedPartCount).Append(" toplam   Kuyruk: ").Append(s.FarQueuedPartCount);
                 builder.Append("   Bekleyen söküm: ").Append(s.DeferredUnloadCount);
-                builder.Append("   Sis: ").Append(Mathf.RoundToInt(s.FogStartMeters)).Append('-');
-                builder.Append(Mathf.RoundToInt(s.FogEndMeters)).Append(" m");
+                // Uygulanan sis (taşıyıcı ayağın dibinde EndlessFall yaklaştırır).
+                builder.Append("   Sis: ").Append(Mathf.RoundToInt(RenderSettings.fogStartDistance)).Append('-');
+                builder.Append(Mathf.RoundToInt(RenderSettings.fogEndDistance)).Append(" m");
             }
             builder.Append("\nHavuz (parça)  Created: ").Append(s.ViewsCreated);
             builder.Append("   Reused: ").Append(s.ViewsReused);
@@ -228,11 +242,10 @@ namespace ProjectProceduralPlaytime.World
         private void AppendNoclip()
         {
             if (!Debug.isDebugBuild || noclip == null) return;
-            if (!noclip.IsActive)
-            {
-                builder.Append("\nV: noclip");
-                return;
-            }
+
+            // Tek satır tuş listesi (N ve Shift+N noclip kapalıyken de çalışır, noclip'i kendileri açar).
+            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci");
+            if (!noclip.IsActive) return;
 
             builder.Append("\nNoclip: temel hız ").Append(Mathf.RoundToInt(noclip.BaseSpeed)).Append(" m/sn (tekerlek)");
             builder.Append(", hız ").Append(Mathf.RoundToInt(noclip.CurrentSpeed)).Append(" m/sn");

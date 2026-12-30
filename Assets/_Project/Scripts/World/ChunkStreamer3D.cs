@@ -177,6 +177,29 @@ namespace ProjectProceduralPlaytime.World
             far?.GetViews(result);
         }
 
+        /// <summary>
+        /// Şu an çizilen bütün parça görünümleri, yakın ve uzak halka (testler için; liste temizlenip doldurulur). Sonsuz
+        /// düşüş testi taşınma karesinde görünen parça kümesini bununla karşılaştırır.
+        /// </summary>
+        public void GetShownViews(List<ChunkView3D> result)
+        {
+            result.Clear();
+            foreach (ChunkView3D view in views.Values)
+            {
+                if (view.IsShown) result.Add(view);
+            }
+
+            if (far == null) return;
+
+            far.GetViews(scratchViews);
+            for (int i = 0; i < scratchViews.Count; i++)
+            {
+                if (scratchViews[i].IsShown) result.Add(scratchViews[i]);
+            }
+
+            scratchViews.Clear();
+        }
+
         /// <summary>Uzak halkanın parça görünümü (testler için).</summary>
         public bool TryGetFarView(CellPart part, out ChunkView3D view)
         {
