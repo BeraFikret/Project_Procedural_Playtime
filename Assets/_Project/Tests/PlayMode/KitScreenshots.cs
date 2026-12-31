@@ -18,40 +18,14 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
     /// Kitin ekran görüntüleri, gerçek sahnede. ScreenshotCapture gibi yalnızca PPP_SCREENSHOTS varken ve grafikli
     /// çalışır; dosyalar Masaüstü/PPP-Screenshots/Kit'e yazılır.
     /// </summary>
-    public sealed class KitScreenshots
+    public sealed class KitScreenshots : SceneShotBase
     {
-        private const string ScenePath = "Assets/_Project/Scenes/SampleScene.unity";
-        private const int Width = 1600;
-        private const int Height = 900;
-        private const int Batch = 250;
-        private const int MaxOpenings = 4000;
-
-        private ChunkStreamer3D streamer;
-        private GameObject player;
-        private Camera shot;
-        private string folder;
-
         [UnityTest]
         [Timeout(1800000)]
         public IEnumerator KitGoruntuleri()
         {
-            if (Environment.GetEnvironmentVariable("PPP_SCREENSHOTS") == null) Assert.Ignore("PPP_SCREENSHOTS yok.");
-            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) Assert.Ignore("Grafik yok (-nographics).");
-
-#if UNITY_EDITOR
-            yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
-#endif
-            yield return null;
-            streamer = UnityEngine.Object.FindAnyObjectByType<ChunkStreamer3D>();
-            Assert.IsNotNull(streamer, "Structures akışı yok (WorldMode?)");
-            Assert.IsTrue(streamer.HasKit, "sahnede kit bağlı değil");
-            player = GameObject.Find("Player");
-            player.GetComponent<NoclipController>().SetActive(true);
-            shot = new GameObject("ScreenshotCamera").AddComponent<Camera>();
-            shot.CopyFrom(player.GetComponentInChildren<Camera>());
-            shot.enabled = false;
-            folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "PPP-Screenshots", "Kit");
-            Directory.CreateDirectory(folder);
+            IgnoreUnless("PPP_SCREENSHOTS");
+            yield return LoadScene("Kit");
 
             yield return Corridor("1-personel-yan", FacilityPieceKind.SideCorridor, FacilityCatalog.Personel, 1.6f);
             yield return Corridor("2-lojistik-yan", FacilityPieceKind.SideCorridor, FacilityCatalog.Lojistik, 1.6f);
@@ -75,39 +49,6 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             UnityEngine.Object.Destroy(shot.gameObject);
             TestContext.WriteLine($"Görüntüler: {folder}");
-        }
-
-        private IEnumerator Corridor(string name, FacilityPieceKind kind, string area, float eye)
-        {
-            // Tavası da borusu da olan ilk uzun koridor; yoksa en uzunu.
-            StructureCell best = null;
-            int bestScore = -1;
-            Find(piece =>
-            {
-                if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || info.Kind != kind) return false;
-                if (area != null && (!Facility.TryGetSector(info.Sector, out FacilitySector sector) || sector.Area.Id != area)) return false;
-
-                foreach (StructureCell cell in piece.Cells)
-                {
-                    PrismRoom room = cell.Rooms[0];
-                    int length = 2 * Mathf.Max(room.HalfWidth, room.HalfDepth);
-                    int score = Mathf.Min(length, 640) + 1000 * Services(cell);
-                    if (length < 160 || score <= bestScore) continue;
-
-                    best = cell;
-                    bestScore = score;
-                }
-
-                return bestScore >= 2160;
-            }, () => best != null, area == FacilityCatalog.EskiTesis ? MaxOpenings : 1000);
-            PrismRoom r = best.Rooms[0];
-            bool x = r.HalfWidth >= r.HalfDepth;
-            Vector3 along = x ? Vector3.right : Vector3.forward, across = x ? Vector3.forward : Vector3.right;
-            float half = (x ? r.HalfWidth : r.HalfDepth) / 16f;
-            var middle = new Vector3((float)r.CenterXMeters, (float)r.FloorYMeters + eye, (float)r.CenterZMeters);
-            Vector3 from = middle - along * (half - 0.6f) + across * 0.3f;
-            yield return Capture(from, from + along * 6f - across * 0.3f + Vector3.up * 0.15f, name);
-            TestContext.WriteLine($"  {best}, yıpranma {(streamer.TryGetKitState(out string id, out int wear) ? id + " " + wear : "?")}");
         }
 
         // Bir parçanın yakın çekimi: koridor ekseni boyunca side uzaktan, parçaya göre height yükseklikten.
@@ -136,75 +77,5 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return Capture(at + along * side + inward + Vector3.up * height, look, name);
         }
 
-        private static Vector3 ToVector(Core.Geometry.Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
-
-        private FacilityState Facility => streamer.Growth.Ledger.Facility;
-
-        private int Services(StructureCell cell)
-        {
-            var planner = new KitPlanner(new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
-            int tray = 0, pipe = 0;
-            foreach (KitPlacement p in planner.Plan(cell).Placements)
-            {
-                if (p.Part == KitPart.Kablo_Tava) tray = 1;
-                if (p.Part == KitPart.Boru_Duz) pipe = 1;
-            }
-
-            return tray + pipe;
-        }
-
-        // İstenen parça bulunana kadar kayıtta kapı açar. enough: aranan bulunamasa da yeterli olan var mı?
-        private GrowthPiece Find(Predicate<GrowthPiece> match, Func<bool> enough = null, int least = 1000)
-        {
-            WorldLedger ledger = streamer.Growth.Ledger;
-            bool defer = ledger.DeferUnreadyCells;
-            ledger.DeferUnreadyCells = false;
-            var explorer = new FacilityExplorer(streamer.Growth);
-            try
-            {
-                for (int opened = 0; opened <= MaxOpenings; opened += Batch)
-                {
-                    foreach (GrowthPiece piece in ledger.Pieces) if (match(piece)) return piece;
-                    if (opened >= least && enough != null && enough()) return null;
-                    explorer.Open(Batch, false);
-                }
-            }
-            finally
-            {
-                ledger.DeferUnreadyCells = defer;
-            }
-
-            throw new AssertionException("Aranan parça bulunamadı.");
-        }
-
-        private static Vector3 In(Stairwell well, float a, float b, float y) => new Vector3(
-            (float)(well.OriginX + (a * well.AxisX - b * well.AxisZ) / 16.0), y / 16f, (float)(well.OriginZ + (a * well.AxisZ + b * well.AxisX) / 16.0));
-
-        private IEnumerator Capture(Vector3 eye, Vector3 look, string name)
-        {
-            player.transform.position = eye;
-            if (player.TryGetComponent(out Rigidbody body)) body.position = eye;
-            yield return null;
-            int frames = 0;
-            while ((!streamer.IsIdle || !streamer.IsKitIdle) && frames++ < 20000) yield return null;
-            for (int i = 0; i < 10; i++) yield return null;
-
-            shot.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye));
-            var target = new RenderTexture(Width, Height, 24);
-            shot.targetTexture = target;
-            shot.Render();
-            RenderTexture.active = target;
-            var image = new Texture2D(Width, Height, TextureFormat.RGB24, false);
-            image.ReadPixels(new Rect(0, 0, Width, Height), 0, 0);
-            image.Apply();
-            RenderTexture.active = null;
-            shot.targetTexture = null;
-            string path = Path.Combine(folder, name + ".png");
-            File.WriteAllBytes(path, image.EncodeToPNG());
-            UnityEngine.Object.Destroy(image);
-            target.Release();
-            UnityEngine.Object.Destroy(target);
-            TestContext.WriteLine($"{name}: {streamer.KitInstanceCount} örnek, {streamer.KitDrawCallCount} çağrı -> {path}");
-        }
     }
 }
