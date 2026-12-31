@@ -245,10 +245,21 @@ namespace ProjectProceduralPlaytime.World
             bakeHandle.Complete();
 
             // Yeniden atama, değişen mesh'i fizik motoruna tanıtır. Önce null yapılmaz (bkz. DESIGN.md, 9).
-            if (HasWalls) wallCollider.sharedMesh = WallColliderSource;
-            if (HasPlates) plateCollider.sharedMesh = PlateColliderSource;
+            if (HasWalls) Assign(wallCollider, WallColliderSource);
+            if (HasPlates) Assign(plateCollider, PlateColliderSource);
             State = ChunkViewState.Ready;
             ApplyShown();
+        }
+
+        /// <summary>
+        /// Mesh'i collider'a verir ve collider'ı açar; gizli kalacaksa çağıran kapatır. Açmak şarttır: Unity 6.6 kapalıyken
+        /// atanıp hiç açılmayan mesh'i fiziğe geçirmez, sonra bir önceki mesh'e dönülürse o atamayı da sessizce yutar
+        /// (havuzdan gelen duvar eski şeklini korur, geçirgen kalır).
+        /// </summary>
+        public static void Assign(MeshCollider collider, Mesh mesh)
+        {
+            collider.sharedMesh = mesh;
+            collider.enabled = true;
         }
 
         internal void BeginRelease()

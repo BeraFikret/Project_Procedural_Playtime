@@ -104,6 +104,43 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             passed(farthest);
         }
 
+        // Havuzdaki görünüm: çizilen ve ayrı çarpışma mesh'i arasında gidip gelir, bazen hiç gösterilmeden bırakılır.
+        // Unity 6.6 bu sırada atamayı yutabiliyordu; ışın her zaman son verilen mesh'e değmeli.
+        [Test]
+        public void HavuzdanGelenCollider_HerZamanSonMesheDeger()
+        {
+            var holder = new GameObject("Collider");
+            var collider = holder.AddComponent<MeshCollider>();
+            collider.enabled = false;
+            Mesh[] meshes = { new Mesh(), new Mesh() };
+            int wrong = 0;
+
+            // Her turun bitleri: hangi mesh, gösterildi mi (altı kullanımlık bütün sıralar).
+            for (int order = 0; order < 4096; order++)
+            {
+                for (int step = 0; step < 6; step++)
+                {
+                    int bits = order >> (2 * step);
+                    Mesh mesh = meshes[bits & 1];
+                    bool shown = (bits & 2) != 0;
+                    float x = 1f + (order * 6 + step) % 90;
+                    mesh.Clear();
+                    mesh.vertices = new[] { new Vector3(x, -9f, -9f), new Vector3(x, 9f, -9f), new Vector3(x, 0f, 9f) };
+                    mesh.triangles = new[] { 0, 1, 2, 0, 2, 1 };
+                    Physics.BakeMesh(mesh.GetEntityId(), false);
+                    ChunkView3D.Assign(collider, mesh);
+                    collider.enabled = shown;
+                    if (shown && (!collider.Raycast(new Ray(Vector3.zero, Vector3.right), out RaycastHit hit, 200f) ||
+                                  Mathf.Abs(hit.distance - x) > 0.01f)) wrong++;
+                    collider.enabled = false;
+                }
+            }
+
+            UnityEngine.Object.Destroy(holder);
+            foreach (Mesh mesh in meshes) UnityEngine.Object.Destroy(mesh);
+            Assert.AreEqual(0, wrong, "collider eski mesh'in şeklini koruyor");
+        }
+
         [UnityTest]
         public IEnumerator RastgeleOdalar_ZeminTavanVeDuvarlarOdaVerisiyleAyni()
         {

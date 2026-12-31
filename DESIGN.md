@@ -99,7 +99,7 @@
 - Plaka mesh'i üç bölümdür (submesh): zemin, alt katların tavanı (`Ceiling`, hafif ışır), en üst tavan (`CeilingTop`, ışımaz). Ayrı materyal seçildi, çünkü `MaterialPropertyBlock` URP'nin SRP Batcher'ını devre dışı bırakır; submesh ise yeni GameObject gerektirmez.
 - Her kat kendi tavanının alt yüzünü kendisi çizer (komşu katta daha küçük alan yüklendiği için).
 - **Collider'lar:** duvarlar chunk başına tek `MeshCollider` (`Physics.BakeMesh` ile kendi adımında hazırlanır), plakalar ve hacim tavanları birkaç `BoxCollider`. Ölçüm (58 chunk): 6972 duvar kutusu havuzdan 12-14 ms'de, sıfırdan ~350 ms'de açılıyordu; 58 mesh 7-9 ms'de pişiyor. Işın sonuçları aynı çıktı.
-- Dikkat: havuzdan dönen görünümde `sharedMesh` önce null yapılmaz; aynı mesh'i null'dan sonra geri atamak Unity 6.6'da her ikinci seferde boşa gidiyor ve duvarlar geçirgen kalıyor.
+- Dikkat: havuzdan dönen görünümde `sharedMesh` önce null yapılmaz; aynı mesh'i null'dan sonra geri atamak Unity 6.6'da her ikinci seferde boşa gidiyor ve duvarlar geçirgen kalıyor. Aynı aile, ikinci hal: collider kapalıyken atanıp hiç açılmayan mesh fiziğe geçmez; ardından bir önceki mesh'e dönülürse o atama da yutulur. Bu yüzden 3D hatta atama hep `ChunkView3D.Assign` ile yapılır (ata, aç, gerekiyorsa sonra kapat).
 
 **ChunkData önbelleği**
 - LRU; kapasite Inspector'da, varsayılan **128**.
@@ -960,9 +960,9 @@ Kapıların hepsi yürüyerek ulaşılabilir: rampa planı bütün kapıların s
 |---|---|---|
 | Galeriden gir, 3 kapı in, galeriye çık | düşme, delik, gri boşluk yok | 462 m yürüyüş, havada 0 adım, en büyük zemin boşluğu 1.04 m (gövde yarı boyu) |
 | İlk açılışta büyük kapının beklemesi | ≤ 1.5 s | 0.08-0.14 s (seed 0, -7) |
-| Akışın ana iş parçacığındaki en uzun kare | ≤ 6 ms | yürüyüş 2.1 ms; ilk açılış 4.2-5.8 ms (tek başına), **tam turda bir kez 10.2 ms** |
+| Akışın ana iş parçacığındaki en uzun kare | ≤ 6 ms | yürüyüş 2.1 ms; ilk açılış ortanca 3.8 ms, **48 ölçümün 8'i > 6 ms, en uzunu 10.0 ms** |
 
-- **Açık: ilk açılışta kare sınırı sınırda.** En uzun kare hep tek bir ayak parçasının kurulumudur (mesh + collider, kare bütçesi 2 ms ama tek parça bölünmez): Ø192 parçasında çok sayıda iskele katısı var. Tam PlayMode turunda (makine yüklü) bir kez 10.2 ms ölçüldü. Eşik değiştirilmedi. Çözüm önerisi: ayağın parçalarını daha küçük alt parçalara bölmek ya da mesh verisini arka planda hazırlamak.
+- **Açık: ilk açılışta tek tek kareler 6 ms'yi aşabiliyor.** Süre parça kurulumunda değil, çöp toplamadadır (GC): en büyük geometri adımı 1.4 ms, mesh yükleme ≤ 0.13 ms, collider atama ≤ 0.02 ms; ama 13 iç dolgu bandı aynı anda üretilince artımlı GC başlıyor ve her dilimi ana iş parçacığını ~3 ms durduruyordu. Yapılan: bantlar şaft başına tek iş parçacığında sırayla üretilir (`ShaftInterior.Prefetch`), katı başına geçici liste yok (`ConvexSolid`), GC dilimi 1 ms (`ChunkStreamer3D`). Dönüşümlü ölçüm (8'er çalıştırma, 48'er ölçüm, tek başına): ortanca 4.28 → 3.80 ms, en uzun 12.4 → 10.0 ms, 6 ms üstü 10 → 8. Test üç ölçümün ortancasına baktığı için geçer; "her ölçüm ≤ 6 ms" hedefi tutmadı (bkz. `docs/ILERIDE.md`).
 
 Ham kare süresi `-nographics` toplu çalıştırmada 20 ms'ye kadar çıkar: fizik birkaç adım birden atılır, akışın işi değildir. Gerçek kare süresi Editor'da Profiler ile ölçülmeli.
 ### Ucu açık ayak (veri satırı: `FacilitySupportOpening`, `LoreAsset` → "Support Rule" → "Open")
