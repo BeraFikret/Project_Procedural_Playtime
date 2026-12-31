@@ -107,6 +107,7 @@ namespace ProjectProceduralPlaytime.World
 
                     instance = Object.Instantiate(asset.Prefab, parent, false);
                     instance.name = placement.Module.Id;
+                    foreach (Renderer r in instance.GetComponentsInChildren<Renderer>(true)) r.renderingLayerMask = uint.MaxValue; // Gölgesiz lambalar da aydınlatsın.
                     created = true;
                     InstanceCount++;
                     Created++;

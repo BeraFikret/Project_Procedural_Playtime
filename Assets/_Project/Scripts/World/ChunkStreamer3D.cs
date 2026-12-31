@@ -104,6 +104,9 @@ namespace ProjectProceduralPlaytime.World
         private DoorViewSet doors;
         private ModuleViewSet modules;
         private KitViewSet kitViews;
+        private LampLightSet lampLights;
+        private Material litCeiling;
+        private bool isLampLit = true;
 
         // Görünürlüğün en son hesaplandığı kapı durumu.
         private int seenDoorVersion;
@@ -404,6 +407,76 @@ namespace ProjectProceduralPlaytime.World
             return kitViews != null && kitViews.TryGetPlan(cellId, out plan);
         }
 
+        /// <summary>Lambalar gerçek ışık mı verir (kit varsa ve açıksa)? Kapalıyken eski düz gri görünüm.</summary>
+        public bool IsLampLit
+        {
+            get => isLampLit && kitViews != null && kitViews.IsEnabled && Facility != null;
+            set
+            {
+                isLampLit = value;
+                ApplyLampLit();
+            }
+        }
+
+        private void ApplyLampLit()
+        {
+            if (kitViews == null) return;
+
+            kitViews.IsLampLit = IsLampLit;
+            // Nötr görünümde tavan hafifçe ışır; lambalar yanarken ışımaz.
+            if (litCeiling != null) litCeiling.SetColor("_EmissionColor", IsLampLit ? Color.black : ceilingMaterial.GetColor("_EmissionColor"));
+        }
+
+        /// <summary>Işık yöneticisinin sayıları (HUD ve testler için).</summary>
+        public int ShadowedLampCount => lampLights != null ? lampLights.ShadowedCount : 0;
+        public int UnshadowedLampCount => lampLights != null ? lampLights.UnshadowedCount : 0;
+        public float LastLampMs => lampLights != null ? lampLights.LastTickMs : 0f;
+
+        /// <summary>Şu an ışık veren lambaların hücreleri (testler için).</summary>
+        public void CollectLitLampCells(List<ulong> output) => lampLights?.CollectLitCells(output);
+
+        /// <summary>Lambaların kare işi; Update çağırır (testler bellek ayırmadığını bununla ölçer).</summary>
+        public void TickLamps(float deltaTime) =>
+            lampLights?.Tick(target.position, TargetCell != null ? TargetCell.Id : 0UL, IsLampLit, deltaTime, Time.time);
+
+        /// <summary>
+        /// Oyuncunun bulunduğu alanın ışığı. isSupport: taşıyıcı ayakta ya da açık büyük kapının ağzında (lamba yok, eski
+        /// griye yakın). Kitsiz yerde (hücre dışı) false.
+        /// </summary>
+        public bool TryGetLighting(out Core.Kit.KitLighting lighting, out bool isSupport)
+        {
+            lighting = default;
+            isSupport = false;
+            if (kitViews == null || TargetCell == null) return false;
+
+            isSupport = IsSupport(TargetCell) || IsAtSupportMouth();
+            if (isSupport) return true;
+
+            string area = TryGetKitState(out string id, out _) ? id : null;
+            if (area == null && TargetCell.Id != Core.Sites.Layers.FacilityEntranceLayer.HallId) return false;
+
+            lighting = kitViews.History.RuleOf(area ?? growth.Ledger.Facility.Catalog.StartAreaId).Lighting;
+            return true;
+        }
+
+        private const float SupportMouthMeters = 8f;
+
+        private bool IsSupport(StructureCell cell) =>
+            cell.Kind == CellKind.Shaft && growth.Ledger.TryGetPiece(cell.Id, out GrowthPiece piece) && piece.Shape is Core.Facility.FacilitySupportShape;
+
+        private bool IsAtSupportMouth()
+        {
+            for (int i = 0; i < TargetCell.Portals.Count; i++)
+            {
+                CellPortal portal = TargetCell.Portals[i];
+                if (!doors.TryGet(portal.DoorId, out DoorView door) || door.State == DoorState.Closed ||
+                    (door.Center - target.position).sqrMagnitude > SupportMouthMeters * SupportMouthMeters) continue;
+                if (source.TryGetLinkedCell(worldSeed, TargetCell, i, out StructureCell other) && IsSupport(other)) return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Kit çizilsin (ve çarpışsın) mı? Kapalıyken eski görünüm: korkuluk katıları çizilir.</summary>
         public bool IsKitShown
         {
@@ -413,6 +486,7 @@ namespace ProjectProceduralPlaytime.World
                 if (kitViews == null || kitViews.IsEnabled == value) return;
 
                 kitViews.IsEnabled = value;
+                ApplyLampLit();
                 foreach (ChunkView3D view in views.Values) view.SetRailsShown(!value);
             }
         }
@@ -927,6 +1001,8 @@ namespace ProjectProceduralPlaytime.World
             far?.Destroy();
             modules?.Destroy();
             kitViews?.Destroy();
+            lampLights?.Destroy();
+            if (litCeiling != null) Destroy(litCeiling);
         }
 
         private void Update()
@@ -948,6 +1024,7 @@ namespace ProjectProceduralPlaytime.World
             if (NeedsRefresh()) Refresh();
             if (!IsIdle) WorkWithinBudget();
             TickKit();
+            TickLamps(Time.deltaTime);
             OpenWaitingDoors();
         }
 
@@ -985,6 +1062,9 @@ namespace ProjectProceduralPlaytime.World
             {
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
+                lampLights = new LampLightSet(transform, kitViews);
+                if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
+                ApplyLampLit();
             }
 
             float side = (float)settings.ChunkWorldSizeMeters;
@@ -1002,7 +1082,7 @@ namespace ProjectProceduralPlaytime.World
                 () =>
                 {
                     var view = new ChunkView3D(
-                        chunkRoot, wallMaterial, floorMaterial, ceilingMaterial, groundLayer, bounds);
+                        chunkRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, groundLayer, bounds);
                     alive.Add(view);
                     return view;
                 },
@@ -1023,7 +1103,7 @@ namespace ProjectProceduralPlaytime.World
             far = new FarRing(
                 settings, new ChunkStreamingPlanner3D(farRadius, farVertical, unloadMargin), visibilityGraceSeconds,
                 NearWillBuild, IsCoveredByNear, FindCell, OnFarReady, isInteriorReady,
-                farRoot, wallMaterial, floorMaterial, ceilingMaterial, bounds);
+                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds);
         }
 
         // Yakın halka bu parçayı kuracak mı: hücresi çiziliyor ve chunk'ı yakın yükleme kutusunda.

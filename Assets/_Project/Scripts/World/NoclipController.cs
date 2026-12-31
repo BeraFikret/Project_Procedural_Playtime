@@ -327,6 +327,9 @@ namespace ProjectProceduralPlaytime.World
 
             // K: koridor kitini aç/kapa (noclip'ten bağımsız).
             if (Input.GetKeyDown(KeyCode.K) && structureStreamer != null) structureStreamer.IsKitShown = !structureStreamer.IsKitShown;
+
+            // L: lamba ışığı ile eski düz gri görünüm.
+            if (Input.GetKeyDown(KeyCode.L) && structureStreamer != null) structureStreamer.IsLampLit = !structureStreamer.IsLampLit;
             if (Input.GetKeyDown(KeyCode.N))
             {
                 PressJump(Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));

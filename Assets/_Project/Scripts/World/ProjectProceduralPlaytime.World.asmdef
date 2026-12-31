@@ -2,7 +2,9 @@
     "name": "ProjectProceduralPlaytime.World",
     "rootNamespace": "ProjectProceduralPlaytime.World",
     "references": [
-        "ProjectProceduralPlaytime.Core"
+        "ProjectProceduralPlaytime.Core",
+        "Unity.RenderPipelines.Core.Runtime",
+        "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

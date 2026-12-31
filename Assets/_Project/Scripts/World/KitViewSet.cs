@@ -29,6 +29,11 @@ namespace ProjectProceduralPlaytime.World
         // Örnek listesi hedef bu kadar yer değiştirince yenilenir; menzile o pay eklenir.
         private const float RebuildStep = 2f;
 
+        // Yalnızca bu kadar yakındaki örnekler gölge düşürür (gölgeli ışıkların menzili; bölüm 21).
+        private const float ShadowRange = 25f + RebuildStep;
+        private const int LampKey = (int)KitPart.Lamba_Floresan;
+        private const string TubeMaterial = "Lamba_Tup";
+
         // Collider'lar hedefe bundan yakın hücrelerde; bırakma mesafesi daha uzun (sınırda gidip gelmesin).
         private const float ColliderRange = 48f, ColliderRelease = 60f;
 
@@ -39,9 +44,19 @@ namespace ProjectProceduralPlaytime.World
 
         private readonly Mesh[] meshes = new Mesh[KeyCount];
         private readonly RenderParams[][] materials = new RenderParams[KeyCount][];
+        private readonly bool[][] isTube = new bool[KeyCount][];
+        private readonly bool[] casts = new bool[KeyCount];
         private readonly float[] ranges = new float[KeyCount];
         private readonly Matrix4x4[][] buffers = new Matrix4x4[KeyCount][];
         private readonly int[] counts = new int[KeyCount];
+
+        // Gölge düşüren yakın örnekler ayrı çağrıdır; tüpler parlaklık ve renge göre kovalanır, titreyenler her kare.
+        private readonly Matrix4x4[][] casters = new Matrix4x4[KeyCount][];
+        private readonly int[] casterCounts = new int[KeyCount];
+        private readonly Matrix4x4[][] tubes = new Matrix4x4[LampPalette.BucketCount][];
+        private readonly int[] tubeCounts = new int[LampPalette.BucketCount];
+        private readonly List<(Matrix4x4 Matrix, int Tint, float Phase)> flickering = new List<(Matrix4x4, int, float)>();
+        private bool isLampLit;
 
         private readonly Dictionary<ulong, KitCellView> cache = new Dictionary<ulong, KitCellView>();
         private readonly List<StructureCell> unplanned = new List<StructureCell>();
@@ -69,15 +84,23 @@ namespace ProjectProceduralPlaytime.World
                 KitPart part = key == MirrorKey ? KitPart.Korkuluk_Uc : (KitPart)key;
                 ranges[key] = RangeOf(part);
                 buffers[key] = new Matrix4x4[64];
+                casters[key] = new Matrix4x4[64];
+                casts[key] = CastsShadow(part);
                 if (!set.TryGet(part, out KitPartData data)) continue;
 
                 meshes[key] = key == MirrorKey ? set.MirroredRailEnd : data.Mesh;
+                isTube[key] = Array.ConvertAll(data.Materials, m => m != null && m.name == TubeMaterial);
                 materials[key] = Array.ConvertAll(data.Materials, m => new RenderParams(m)
                 {
                     shadowCastingMode = ShadowCastingMode.Off,
                     receiveShadows = true,
+                    renderingLayerMask = uint.MaxValue,
                 });
             }
+
+            Material tube = set.TryGet(KitPart.Lamba_Floresan, out KitPartData lamp) ? Array.Find(lamp.Materials, m => m != null && m.name == TubeMaterial) : null;
+            Palette = new LampPalette(planner.History, tube);
+            for (int i = 0; i < tubes.Length; i++) tubes[i] = new Matrix4x4[16];
         }
 
         /// <summary>Kapalıyken çizilmez ve çarpışmaz; planlar durur.</summary>
@@ -91,6 +114,40 @@ namespace ProjectProceduralPlaytime.World
                 isEnabled = value;
                 isDirty = true;
                 if (!value) ReleaseAllColliders();
+            }
+        }
+
+        /// <summary>Lambalar durumlarına göre mi parlar? Kapalıyken eski görünüm: hepsi parlar, kit gölge düşürmez.</summary>
+        public bool IsLampLit
+        {
+            get => isLampLit;
+            set
+            {
+                if (isLampLit == value) return;
+
+                isLampLit = value;
+                isDirty = true;
+            }
+        }
+
+        public LampPalette Palette { get; }
+
+        /// <summary>Örnek listesi (ve görünen lambalar) her yenilendiğinde artar.</summary>
+        public int LampVersion { get; private set; }
+
+        /// <summary>Görünen hücrelerin menzildeki, ışık alacak lambaları.</summary>
+        public void CollectSources(List<LampSource> output, Vector3 from, float range)
+        {
+            if (!isEnabled) return;
+
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Bounds.SqrDistance(from) > range * range) continue;
+
+                foreach (LampSource source in view.Sources)
+                {
+                    if ((source.Position - from).sqrMagnitude <= range * range) output.Add(source);
+                }
             }
         }
 
@@ -204,7 +261,87 @@ namespace ProjectProceduralPlaytime.World
             Array.Copy(starts, order, order.Length);
             var matrices = new Matrix4x4[placements.Count];
             for (int i = 0; i < placements.Count; i++) matrices[order[KeyOf(placements[i])]++] = MatrixOf(placements[i]) * modelTurn;
-            return new KitCellView(cell.Id, plan, bounds, matrices, starts);
+            int tint = Palette.TintOf(planner.History.ContextOf(cell).Piece.AreaId);
+            var tubeStates = new int[starts[LampKey + 1] - starts[LampKey]];
+            var phases = new float[tubeStates.Length];
+            int lamp = 0, tube = 0;
+            for (int i = 0; i < placements.Count; i++)
+            {
+                KitPart part = placements[i].Part;
+                if (part == KitPart.Lamba_Floresan)
+                {
+                    tubeStates[tube] = (int)plan.Lamps[lamp].State;
+                    phases[tube++] = PhaseOf(plan.Lamps[lamp]);
+                }
+
+                if (part == KitPart.Lamba_Floresan || part == KitPart.Lamba_Floresan_Bozuk || part == KitPart.Lamba_Tavan_Bozuk) lamp++;
+            }
+
+            float height = cell.Kind == CellKind.Stairwell ? StairLampHeight : (float)cell.Rooms[0].HeightMeters;
+            return new KitCellView(cell.Id, plan, bounds, matrices, starts, tint, tubeStates, phases, SourcesOf(cell.Id, plan, height, tint));
+        }
+
+        // Merdivende lambanın altındaki yürüme yüzeyi en çok bir kat aşağıdadır.
+        private const float StairLampHeight = 3.7f;
+        private const float BelowTube = 0.1f;
+
+        // Çiftteki her lambanın payı: iki sıralı koridor geniştir, çift tek lambadan güçlüdür.
+        private const float PairShare = 0.75f;
+
+        private static float PhaseOf(in KitLamp lamp)
+        {
+            double h = lamp.Position.X * 12.9898 + lamp.Position.Y * 37.719 + lamp.Position.Z * 78.233;
+            return (float)(h - Math.Floor(h));
+        }
+
+        private LampSource[] SourcesOf(ulong cellId, KitPlan plan, float height, int tint)
+        {
+            var result = new List<LampSource>();
+            IReadOnlyList<KitLamp> lamps = plan.Lamps;
+            for (int i = 0; i < lamps.Count; i++)
+            {
+                KitLamp a = lamps[i];
+                bool isPair = a.Pair >= 0 && i + 1 < lamps.Count && lamps[i + 1].Pair == a.Pair;
+                KitLamp b = isPair ? lamps[++i] : a;
+                if (!a.IsGlowing && !b.IsGlowing) continue;
+
+                float share = isPair ? PairShare : 1f, steady = 0f, flicker = 0f;
+                Add(a);
+                if (isPair) Add(b);
+
+                Vector3 facing = KitCellView.ToVector(a.Facing);
+                bool onWall = Mathf.Abs(facing.y) < 0.5f;
+                Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5) + facing * BelowTube;
+                ulong id = Core.Hashing.WorldHash.Mix64(cellId + (ulong)i);
+                result.Add(new LampSource(id, cellId, position, onWall ? (facing + Vector3.down).normalized : Vector3.down, height, steady, flicker,
+                    PhaseOf(a.State == KitLampState.Flickering ? a : b), tint));
+
+                void Add(in KitLamp lamp)
+                {
+                    if (lamp.State == KitLampState.Lit) steady += share;
+                    else if (lamp.State == KitLampState.Flickering) flicker += share;
+                }
+            }
+
+            return result.ToArray();
+        }
+
+        // Motorun duvarları gibi iri parçalar gölge düşürür; lamba gövdesi, kelepçe, ayak, vana, ızgara düşürmez.
+        private static bool CastsShadow(KitPart part)
+        {
+            switch (part)
+            {
+                case KitPart.Lamba_Floresan:
+                case KitPart.Lamba_Floresan_Bozuk:
+                case KitPart.Lamba_Tavan_Bozuk:
+                case KitPart.Kablo_Tava_Ayak:
+                case KitPart.Boru_Kelepce:
+                case KitPart.Boru_Vana:
+                case KitPart.Izgara:
+                    return false;
+                default:
+                    return true;
+            }
         }
 
         private static int KeyOf(in KitPlacement p) => p.ScaleX < 0f ? MirrorKey : (int)p.Part;
@@ -262,7 +399,11 @@ namespace ProjectProceduralPlaytime.World
             isDirty = false;
             builtAt = target;
             Array.Clear(counts, 0, counts.Length);
+            Array.Clear(casterCounts, 0, casterCounts.Length);
+            Array.Clear(tubeCounts, 0, tubeCounts.Length);
+            flickering.Clear();
             InstanceCount = 0;
+            LampVersion++;
             if (!isEnabled) return;
 
             bool any = false;
@@ -281,9 +422,11 @@ namespace ProjectProceduralPlaytime.World
                     int from = view.Starts[key], to = view.Starts[key + 1];
                     if (from < to && near <= ranges[key] * ranges[key]) Collect(key, view.Matrices, from, to);
                 }
+
+                if (isLampLit) CollectTubes(view);
             }
 
-            for (int key = 0; key < KeyCount; key++) InstanceCount += counts[key];
+            for (int key = 0; key < KeyCount; key++) InstanceCount += counts[key] + casterCounts[key];
             UpdateColliderSet();
         }
 
@@ -297,38 +440,130 @@ namespace ProjectProceduralPlaytime.World
                 buffers[key] = buffer;
             }
 
+            bool split = isLampLit && casts[key];
+            int casterCount = casterCounts[key];
+            Matrix4x4[] near = casters[key];
+            if (split && near.Length < casterCount + to - from)
+            {
+                Array.Resize(ref near, Math.Max(near.Length * 2, casterCount + to - from));
+                casters[key] = near;
+            }
+
             float limit = ranges[key] * ranges[key];
             for (int i = from; i < to; i++)
             {
                 float dx = source[i].m03 - target.x, dy = source[i].m13 - target.y, dz = source[i].m23 - target.z;
-                if (dx * dx + dy * dy + dz * dz <= limit) buffer[count++] = source[i];
+                float distance = dx * dx + dy * dy + dz * dz;
+                if (distance > limit) continue;
+                if (split && distance <= ShadowRange * ShadowRange) near[casterCount++] = source[i];
+                else buffer[count++] = source[i];
             }
 
             counts[key] = count;
+            casterCounts[key] = casterCount;
         }
+
+        private void CollectTubes(KitCellView view)
+        {
+            int from = view.Starts[LampKey];
+            for (int i = 0; i < view.Tubes.Length; i++)
+            {
+                Matrix4x4 m = view.Matrices[from + i];
+                float dx = m.m03 - target.x, dy = m.m13 - target.y, dz = m.m23 - target.z;
+                if (dx * dx + dy * dy + dz * dz > LampRange * LampRange) continue;
+
+                var state = (KitLampState)view.Tubes[i];
+                if (state == KitLampState.Flickering) flickering.Add((m, view.Tint, view.Phases[i]));
+                else AddTube(LampPalette.BucketOf(view.Tint, state == KitLampState.Lit ? 2 : 0), tubeCounts, m);
+            }
+        }
+
+        private void AddTube(int bucket, int[] into, in Matrix4x4 matrix)
+        {
+            if (tubes[bucket].Length <= into[bucket]) Array.Resize(ref tubes[bucket], tubes[bucket].Length * 2);
+            tubes[bucket][into[bucket]++] = matrix;
+        }
+
+        // Yanan ve sönük tüpler sabittir; titreyenler bu karenin parlaklığındaki kovanın sonuna eklenir.
+        private int DrawTubes(int sub)
+        {
+            Array.Copy(tubeCounts, frameTubes, tubeCounts.Length);
+            for (int i = 0; i < flickering.Count; i++)
+            {
+                (Matrix4x4 matrix, int tint, float phase) = flickering[i];
+                AddTube(LampPalette.BucketOf(tint, LampFlicker.LevelIndex(phase, Time.time)), frameTubes, matrix);
+            }
+
+            int calls = 0;
+            for (int bucket = 0; bucket < frameTubes.Length; bucket++)
+            {
+                if (frameTubes[bucket] == 0) continue;
+
+                RenderParams p = materials[LampKey][sub];
+                p.material = Palette.Tubes[bucket];
+                p.worldBounds = drawBounds;
+                for (int from = 0; from < frameTubes[bucket]; from += MaxInstancesPerCall)
+                {
+                    Graphics.RenderMeshInstanced(p, meshes[LampKey], sub, tubes[bucket], Math.Min(MaxInstancesPerCall, frameTubes[bucket] - from), from);
+                    calls++;
+                }
+            }
+
+            return calls;
+        }
+
+        private readonly int[] frameTubes = new int[LampPalette.BucketCount];
 
         private void Draw()
         {
             int calls = 0;
             for (int key = 0; key < KeyCount; key++)
             {
-                int count = counts[key];
                 Mesh mesh = meshes[key];
-                if (count == 0 || mesh == null) continue;
+                if (counts[key] + casterCounts[key] == 0 || mesh == null) continue;
 
                 RenderParams[] list = materials[key];
                 for (int sub = 0; sub < list.Length; sub++)
                 {
-                    list[sub].worldBounds = drawBounds;
-                    for (int from = 0; from < count; from += MaxInstancesPerCall)
+                    if (isLampLit && isTube[key][sub])
                     {
-                        Graphics.RenderMeshInstanced(list[sub], mesh, sub, buffers[key], Math.Min(MaxInstancesPerCall, count - from), from);
-                        calls++;
+                        if (key == LampKey)
+                        {
+                            calls += DrawTubes(sub);
+                            continue;
+                        }
+
+                        // Kırık lambanın tüpü parlamaz.
+                        RenderParams dark = list[sub];
+                        dark.material = Palette.Tubes[0];
+                        dark.worldBounds = drawBounds;
+                        calls += Draw(dark, mesh, sub, buffers[key], counts[key]);
+                        continue;
                     }
+
+                    RenderParams p = list[sub];
+                    p.worldBounds = drawBounds;
+                    calls += Draw(p, mesh, sub, buffers[key], counts[key]);
+                    if (casterCounts[key] == 0) continue;
+
+                    p.shadowCastingMode = ShadowCastingMode.On;
+                    calls += Draw(p, mesh, sub, casters[key], casterCounts[key]);
                 }
             }
 
             DrawCallCount = calls;
+        }
+
+        private static int Draw(in RenderParams p, Mesh mesh, int sub, Matrix4x4[] matrices, int count)
+        {
+            int calls = 0;
+            for (int from = 0; from < count; from += MaxInstancesPerCall)
+            {
+                Graphics.RenderMeshInstanced(p, mesh, sub, matrices, Math.Min(MaxInstancesPerCall, count - from), from);
+                calls++;
+            }
+
+            return calls;
         }
 
         // Yakındaki (görünen ya da kapı arkası) hücreler çarpışır; uzaklaşan bırakılır.
@@ -394,6 +629,7 @@ namespace ProjectProceduralPlaytime.World
         public void Destroy()
         {
             if (colliderRoot != null) Object.Destroy(colliderRoot);
+            Palette.Destroy();
         }
     }
 }
