@@ -131,6 +131,100 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.AreEqual(0, streamer.ShadowedLampCount + streamer.UnshadowedLampCount, "L kapatınca ışık kalmamalı");
         }
 
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator Ortam_AlandanGelir_YumusakGecer_LEskiGriyeDoner()
+        {
+            yield return CreateWorld(false);
+            var host = new GameObject("Atmosphere");
+            try
+            {
+                var sun = new GameObject("Sun").AddComponent<Light>();
+                sun.type = LightType.Directional;
+                sun.transform.SetParent(host.transform);
+                var camera = new GameObject("Camera").AddComponent<Camera>();
+                camera.transform.SetParent(host.transform);
+                FindTwoAreas(out StructureCell first, out StructureCell second);
+                yield return Place(Foot(first));
+                host.AddComponent<WorldAtmosphere>().Configure(streamer, sun, camera);
+                yield return Settle();
+
+                Assert.IsFalse(sun.enabled, "tesiste güneş kapalı olmalı");
+                Color before = RenderSettings.ambientSkyColor;
+                Assert.AreEqual(ExpectedSky(), before.linear.maxColorComponent, 0.005f, "ortam ışığı tablodan gelmiyor");
+                Assert.AreEqual(RenderSettings.fogColor, camera.backgroundColor);
+
+                // Alan değişince ~2 sn'de, sıçramadan.
+                streamer.TeleportTarget(Foot(second) + Vector3.up * Eye);
+                float largest = 0f, start = Time.time, last = before.linear.maxColorComponent, end = start;
+                while (Time.time < start + 8f)
+                {
+                    yield return null;
+                    float now = RenderSettings.ambientSkyColor.linear.maxColorComponent;
+                    if (now != last) end = Time.time;
+                    largest = Mathf.Max(largest, Mathf.Abs(now - last) / Mathf.Max(Time.deltaTime, 1f / 60f));
+                    last = now;
+                }
+
+                float change = Mathf.Abs(last - before.linear.maxColorComponent);
+                TestContext.WriteLine($"ortam {before.linear.maxColorComponent:F3} -> {last:F3}, {end - start:F2} sn, en hızlı {largest:F3}/sn");
+                Assert.AreEqual(ExpectedSky(), last, 0.005f);
+                Assert.Greater(change, 0.01f);
+                Assert.Less(largest, change * 1.5f, "ortam sıçradı");
+                Assert.That(() => { streamer.TryGetLighting(out _, out _); }, Is.Not.AllocatingGCMemory());
+
+                streamer.IsLampLit = false;
+                yield return null;
+                yield return null;
+                Assert.IsTrue(sun.enabled);
+                Assert.AreEqual(0.5f, RenderSettings.fogColor.r, 0.001f, "L eski griye dönmeli");
+            }
+            finally
+            {
+                Object.Destroy(host);
+            }
+        }
+
+        private float ExpectedSky()
+        {
+            Assert.IsTrue(streamer.TryGetLighting(out KitLighting lighting, out bool isSupport));
+            Assert.IsFalse(isSupport);
+            return (float)lighting.Ambient;
+        }
+
+        private static Vector3 Foot(StructureCell cell)
+        {
+            PrismRoom room = cell.Rooms[0];
+            return new Vector3((float)room.CenterXMeters, (float)room.FloorYMeters, (float)room.CenterZMeters);
+        }
+
+        // Ortam ışığı farklı iki alandan birer koridor.
+        private void FindTwoAreas(out StructureCell first, out StructureCell second)
+        {
+            first = second = null;
+            KitAreaTable table = KitTestAssets.LoadKit().BuildTable();
+            var history = new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, table);
+            double ambient = 0.0;
+            foreach (GrowthPiece piece in streamer.Growth.Ledger.Pieces)
+            {
+                if (!streamer.Growth.Ledger.Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || info.Kind != FacilityPieceKind.SideCorridor) continue;
+
+                double here = history.RuleOf(history.ContextOf(piece.Cells[0]).Piece.AreaId).Lighting.Ambient;
+                if (first == null)
+                {
+                    first = piece.Cells[0];
+                    ambient = here;
+                }
+                else if (System.Math.Abs(here - ambient) > 0.01)
+                {
+                    second = piece.Cells[0];
+                    return;
+                }
+            }
+
+            Assert.Fail("iki ayrı alan yok");
+        }
+
         private void Sample()
         {
             samples.Add(streamer.LastLampMs);

@@ -6,11 +6,17 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Havuzdaki bir ışık: aşağı bakan geniş spot ve tavanı aydınlatan gölgesiz, kısa menzilli point.</summary>
     internal sealed class LampLight
     {
-        private const float OuterAngle = 150f, InnerAngle = 90f, ExtraRange = 4f;
+        private const float OuterAngle = 150f, InnerAngle = 105f, ExtraRange = 4f;
 
         // Yere düşen aydınlık yükseklikle azalmasın: güç, 3 m'ye göre yüksekliğin kuvvetiyle büyür.
-        private const float SpotPower = 7f, ReferenceHeight = 3f, HeightPower = 1.4f;
-        private const float GlowPower = 0.35f, GlowRange = 2f;
+        private const float SpotPower = 9f, ReferenceHeight = 3f, HeightPower = 1.4f;
+        private const float GlowPower = 0.45f, GlowRange = 2.5f;
+
+        // Parlama lambadan biraz uzakta durur: tavanda tek nokta değil, geniş bir leke olsun.
+        private const float GlowDrop = 0.45f;
+
+        // Çiftin ortasında tüp yoktur: leke iki lambaya yayılacak kadar geniş ve zayıf.
+        private const float PairGlowDrop = 1.1f, PairGlowRange = 4f;
 
         private readonly GameObject root;
         private readonly Light spot, glow;
@@ -33,7 +39,6 @@ namespace ProjectProceduralPlaytime.World
         public LampLight(Transform parent)
         {
             root = new GameObject("LampLight");
-            root.SetActive(false);
             root.transform.SetParent(parent, false);
             spot = Add(root, LightType.Spot, out spotData);
             spot.spotAngle = OuterAngle;
@@ -42,7 +47,6 @@ namespace ProjectProceduralPlaytime.World
             var child = new GameObject("Glow");
             child.transform.SetParent(root.transform, false);
             glow = Add(child, LightType.Point, out glowData);
-            glow.range = GlowRange;
         }
 
         private static Light Add(GameObject host, LightType type, out UniversalAdditionalLightData data)
@@ -51,6 +55,7 @@ namespace ProjectProceduralPlaytime.World
             light.type = type;
             light.shadows = LightShadows.None;
             light.useColorTemperature = false;
+            light.enabled = false; // Nesne hep açık kalır; bileşeni açmak nesneyi açmaktan ucuzdur.
             data = host.AddComponent<UniversalAdditionalLightData>();
             return light;
         }
@@ -65,20 +70,25 @@ namespace ProjectProceduralPlaytime.World
             shownPower = shownShadow = -1f;
             cellLayer = layer;
             root.transform.SetPositionAndRotation(source.Position, Quaternion.LookRotation(source.Direction, Mathf.Abs(source.Direction.y) > 0.99f ? Vector3.forward : Vector3.up));
+            // Duvar lambasında parlama duvardan dik uzaklaşır; aşağı kaymaz.
+            var outward = new Vector3(source.Direction.x, 0f, source.Direction.z);
+            Vector3 away = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.down;
+            glow.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : GlowDrop);
+            glow.range = source.IsPair ? PairGlowRange : GlowRange;
             spot.range = source.Height + ExtraRange;
             spot.color = glow.color = palette.Colors[source.Tint];
             scale = palette.Intensities[source.Tint] * Mathf.Pow(source.Height / ReferenceHeight, HeightPower);
             spot.shadows = LightShadows.None;
             spotData.renderingLayers = layer;
             glowData.renderingLayers = layer;
-            root.SetActive(true);
+            spot.enabled = glow.enabled = true;
         }
 
         public void End()
         {
             IsUsed = false;
             HasShadow = false;
-            root.SetActive(false);
+            spot.enabled = glow.enabled = false;
         }
 
         /// <summary>

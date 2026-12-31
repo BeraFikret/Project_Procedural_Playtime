@@ -285,6 +285,9 @@ namespace ProjectProceduralPlaytime.World
         private const float StairLampHeight = 3.7f;
         private const float BelowTube = 0.1f;
 
+        // Duvar lambası duvardan biraz uzakta durur ve dışarı daha çok bakar; yoksa hemen altında parlak leke olur.
+        private const float OffWall = 0.25f, WallDown = 0.6f;
+
         // Çiftteki her lambanın payı: iki sıralı koridor geniştir, çift tek lambadan güçlüdür.
         private const float PairShare = 0.75f;
 
@@ -311,10 +314,10 @@ namespace ProjectProceduralPlaytime.World
 
                 Vector3 facing = KitCellView.ToVector(a.Facing);
                 bool onWall = Mathf.Abs(facing.y) < 0.5f;
-                Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5) + facing * BelowTube;
+                Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5) + facing * (onWall ? OffWall : BelowTube);
                 ulong id = Core.Hashing.WorldHash.Mix64(cellId + (ulong)i);
-                result.Add(new LampSource(id, cellId, position, onWall ? (facing + Vector3.down).normalized : Vector3.down, height, steady, flicker,
-                    PhaseOf(a.State == KitLampState.Flickering ? a : b), tint));
+                result.Add(new LampSource(id, cellId, position, onWall ? (facing + Vector3.down * WallDown).normalized : Vector3.down, height, steady, flicker,
+                    PhaseOf(a.State == KitLampState.Flickering ? a : b), tint, isPair));
 
                 void Add(in KitLamp lamp)
                 {

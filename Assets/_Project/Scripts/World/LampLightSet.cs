@@ -20,6 +20,9 @@ namespace ProjectProceduralPlaytime.World
         private const float ShadowRange = 25f, LightRange = 45f, Hysteresis = 1.5f;
         private const float FadeSeconds = 0.4f;
 
+        // Işık açmak pahalıdır; kalabalık yerde birkaç kareye yayılır (en yakından başlar).
+        private const int StartsPerFrame = 2;
+
         // Başka katta ya da hücredeki lamba, aynı uzaklıktakinden sonra gelir (yürüyüşte daha uzaktır).
         private const float VerticalWeight = 1.6f, OtherCell = 3f;
 
@@ -78,20 +81,21 @@ namespace ProjectProceduralPlaytime.World
 
             order.Sort(byRank);
             foreach (LampLight light in pool) light.IsWanted = false;
-            int shadowed = 0;
+            int shadowed = 0, started = 0;
             for (int k = 0; k < order.Count && k < MaxLights; k++)
             {
                 LampSource s = sources[order[k].Index];
                 LampLight light = Find(s.Id);
-                bool isNew = light == null;
-                if (isNew)
+                if (light == null)
                 {
-                    light = FindFree();
+                    light = started < StartsPerFrame ? FindFree() : null;
                     if (light == null)
                     {
                         isWaiting = true;
-                        break;
+                        continue;
                     }
+
+                    started++;
 
                     light.Begin(s, kit.Palette, ChunkView3D.LayerOf(s.CellId));
                     light.WantsShadow = false;

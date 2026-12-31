@@ -9,6 +9,7 @@ using ProjectProceduralPlaytime.Core.Kit;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 
@@ -52,6 +53,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             shot = new GameObject("ScreenshotCamera").AddComponent<Camera>();
             shot.CopyFrom(player.GetComponentInChildren<Camera>());
             shot.enabled = false;
+            shot.GetUniversalAdditionalCameraData().renderPostProcessing = true;
             folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "PPP-Screenshots", subfolder);
             Directory.CreateDirectory(folder);
         }
@@ -153,6 +155,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             float until = Time.time + SettleSeconds;
             for (int i = 0; i < 10 || Time.time < until; i++) yield return null;
             shot.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(look - eye));
+            shot.backgroundColor = RenderSettings.fogColor;
         }
 
         protected IEnumerator Capture(Vector3 eye, Vector3 look, string name)
