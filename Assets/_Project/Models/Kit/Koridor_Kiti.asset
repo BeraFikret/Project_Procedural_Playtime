@@ -326,23 +326,53 @@ MonoBehaviour:
     wear: 0
     trayPercent: 0
     pipePercent: 0
+    lampKelvin: 4000
+    lampIntensity: 1
+    ambient: 0.16
+    darkPercent: 0
+    flickerPercent: 0
   - areaId: personel
     wear: 10
     trayPercent: 40
     pipePercent: 30
+    lampKelvin: 4000
+    lampIntensity: 0.9
+    ambient: 0.1
+    darkPercent: 5
+    flickerPercent: 3
   - areaId: lojistik
     wear: 35
     trayPercent: 80
     pipePercent: 80
+    lampKelvin: 3500
+    lampIntensity: 0.9
+    ambient: 0.07
+    darkPercent: 15
+    flickerPercent: 6
   - areaId: ust_duzey
     wear: 0
     trayPercent: 15
     pipePercent: 0
+    lampKelvin: 3000
+    lampIntensity: 1
+    ambient: 0.14
+    darkPercent: 0
+    flickerPercent: 0
   - areaId: gizli
     wear: 50
     trayPercent: 80
     pipePercent: 60
+    lampKelvin: 6000
+    lampIntensity: 0.8
+    ambient: 0.04
+    darkPercent: 30
+    flickerPercent: 8
   - areaId: eski_tesis
     wear: 100
     trayPercent: 90
     pipePercent: 90
+    lampKelvin: 3200
+    lampIntensity: 0.7
+    ambient: 0.015
+    darkPercent: 70
+    flickerPercent: 10

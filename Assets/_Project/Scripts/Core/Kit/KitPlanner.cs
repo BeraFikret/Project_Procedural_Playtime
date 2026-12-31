@@ -82,6 +82,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private readonly List<KitPlacement> placements = new List<KitPlacement>(256);
         private readonly List<Aabb> colliders = new List<Aabb>(64);
         private readonly List<KitLamp> lamps = new List<KitLamp>(32);
+        private readonly KitLampStates lampStates = new KitLampStates();
         private readonly List<Opening> openings = new List<Opening>(16);
         private readonly List<(int LowT, int HighT)> ceilingHoles = new List<(int, int)>(2);
         private readonly List<Frame> frames = new List<Frame>(32);
@@ -110,15 +111,26 @@ namespace ProjectProceduralPlaytime.Core.Kit
             placements.Clear();
             colliders.Clear();
             lamps.Clear();
+            lampStates.Clear();
             wear = context.Piece.Wear;
+            double path = -1.0;
             if (context.Coverage == KitCoverage.Stairs)
             {
-                stairs.Plan(cell, history.HashOf(cell.Id, HashChannel.KitLamps), LampChance(wear), placements, lamps);
+                stairs.Plan(cell, history.HashOf(cell.Id, HashChannel.KitLamps), LampChance(wear), placements, lamps, lampStates, out path);
             }
             else if (SetFrame(cell))
             {
                 if (context.Coverage == KitCoverage.LampsOnly) AddRoomLamps(cell.Id);
-                else AddCorridor(cell, context);
+                else
+                {
+                    AddCorridor(cell, context);
+                    path = Meters(length);
+                }
+            }
+
+            if (lamps.Count > 0)
+            {
+                lampStates.Apply(lamps, history.HashOf(cell.Id, HashChannel.KitLampState), history.RuleOf(context.Piece.AreaId).Lighting, path);
             }
 
             return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray());
@@ -226,18 +238,20 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 {
                     int t = length / 2 + (2 * i - countT + 1) * FrameSpacing / 2;
                     int s = width / 2 + (2 * k - countS + 1) * FrameSpacing / 2;
-                    AddLamp(t, s, SiteRandom.Pick(hash, i * 64 + k, 10000) < LampChance(wear));
+                    AddLamp(t, s, SiteRandom.Pick(hash, i * 64 + k, 10000) < LampChance(wear), k, -1);
                 }
             }
         }
 
-        private void AddLamp(int t, int s, bool isBroken)
+        private void AddLamp(int t, int s, bool isBroken, int row, int pair)
         {
             if (HitsHole(t, LampHalf)) return;
 
             Vec3 at = At(Meters(t), Meters(s), Meters(height));
             placements.Add(new KitPlacement(isBroken ? KitPart.Lamba_Tavan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
-            lamps.Add(new KitLamp(at - new Vec3(0, KitStairPlanner.LampDepth, 0), alongX ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1), new Vec3(0, -1, 0), isBroken));
+            lamps.Add(new KitLamp(at - new Vec3(0, KitStairPlanner.LampDepth, 0), alongX ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1), new Vec3(0, -1, 0),
+                isBroken ? KitLampState.Broken : KitLampState.Lit, pair));
+            lampStates.Add(row, Meters(t));
         }
 
         private bool HitsHole(int t, int half)
@@ -282,7 +296,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             int rows = width < WideCorridor ? 1 : 2;
             for (int r = 0; r < rows; r++)
             {
-                AddLamp(t, LampRow(r, rows), SiteRandom.Pick(hash, 2 * bay + r, 10000) < LampChance(wear));
+                AddLamp(t, LampRow(r, rows), SiteRandom.Pick(hash, 2 * bay + r, 10000) < LampChance(wear), r, rows > 1 ? bay : -1);
             }
         }
 

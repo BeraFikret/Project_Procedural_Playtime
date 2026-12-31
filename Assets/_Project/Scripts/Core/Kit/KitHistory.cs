@@ -39,6 +39,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
             this.table = table ?? KitAreaTable.Default;
         }
 
+        /// <summary>Alanın satırı.</summary>
+        public KitAreaRule RuleOf(string areaId) => table.Get(areaId);
+
         /// <summary>Kararı verilmiş parça sayısı.</summary>
         public int Count => states.Count;
 

@@ -73,6 +73,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             if (set.AreaCount == 0) set.FillDefaultAreas();
+            set.FillMissingLighting();
             EditorUtility.SetDirty(set);
             AssetDatabase.SaveAssets();
             AssignToScene();

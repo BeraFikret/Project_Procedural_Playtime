@@ -2,20 +2,31 @@ using ProjectProceduralPlaytime.Core.Geometry;
 
 namespace ProjectProceduralPlaytime.Core.Kit
 {
-    /// <summary>Lambanın ışık adımı için bilgisi: tüpün ortası, uzun ekseni, ışığın baktığı yön ve sağlamlığı.</summary>
+    /// <summary>Lambanın ışık için bilgisi: tüpün ortası, uzun ekseni, ışığın baktığı yön ve durumu.</summary>
     public readonly struct KitLamp
     {
-        public KitLamp(Vec3 position, Vec3 along, Vec3 facing, bool isBroken)
+        public KitLamp(Vec3 position, Vec3 along, Vec3 facing, KitLampState state, int pair = -1)
         {
             Position = position;
             Along = along;
             Facing = facing;
-            IsBroken = isBroken;
+            State = state;
+            Pair = pair;
         }
 
         public Vec3 Position { get; }
         public Vec3 Along { get; }
         public Vec3 Facing { get; }
-        public bool IsBroken { get; }
+        public KitLampState State { get; }
+
+        /// <summary>İki sıralı koridorda karşılıklı duran lambaların ortak numarası (tek ışık alırlar); tekse -1.</summary>
+        public int Pair { get; }
+
+        public bool IsBroken => State == KitLampState.Broken;
+
+        /// <summary>Işık verir mi (yanıyor ya da titriyor)?</summary>
+        public bool IsGlowing => State <= KitLampState.Flickering;
+
+        public KitLamp With(KitLampState state) => new KitLamp(Position, Along, Facing, state, Pair);
     }
 }

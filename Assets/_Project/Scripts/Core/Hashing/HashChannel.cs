@@ -70,6 +70,9 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         KitLamps = 46,
         KitDetails = 47,
 
+        /// <summary>Lambanın durumu: sönük, titreyen (Kit/KitLampStates).</summary>
+        KitLampState = 48,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }
