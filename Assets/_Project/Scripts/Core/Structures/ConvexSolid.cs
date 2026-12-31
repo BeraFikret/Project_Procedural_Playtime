@@ -13,6 +13,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
         // Dört köşe bundan az sapıyorsa düzlemsel sayılır (metreküp cinsinden hacim).
         private const double FlatTolerance = 1e-9;
 
+        // Yüzler önce burada toplanır: katı başına geçici liste çöpü, arka plandaki bant üretiminde GC'yi tetikliyordu.
+        [ThreadStatic] private static List<ConvexFace> scratch;
+
         private readonly ConvexFace[] faces;
 
         public IReadOnlyList<ConvexFace> Faces => faces;
@@ -64,7 +67,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             var up = new Vec3(0.0, thickness, 0.0);
             Vec3 inside = (startOuter + startInner + endOuter + endInner) * 0.25 + up * 0.5;
-            var list = new List<ConvexFace>(8);
+            List<ConvexFace> list = Scratch();
             AddCap(list, startOuter + up, startInner + up, endInner + up, endOuter + up, inside, true);
             AddCap(list, startOuter, startInner, endInner, endOuter, inside, false);
             list.Add(new ConvexFace(startOuter, endOuter, endOuter + up, startOuter + up, inside));
@@ -95,7 +98,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             var hs = new Vec3(0.0, startHeight, 0.0);
             var he = new Vec3(0.0, endHeight, 0.0);
             Vec3 inside = (startOuter + startInner + endOuter + endInner) * 0.25 + (hs + he) * 0.25;
-            var list = new List<ConvexFace>(6);
+            List<ConvexFace> list = Scratch();
             list.Add(new ConvexFace(startOuter + hs, startInner + hs, endInner + he, endOuter + he, inside));
             list.Add(new ConvexFace(startOuter, startInner, endInner, endOuter, inside));
             AddSide(list, startOuter, endOuter, startHeight, endHeight, hs, he, inside);
@@ -115,6 +118,13 @@ namespace ProjectProceduralPlaytime.Core.Structures
             if (startHeight <= 0.0) list.Add(new ConvexFace(start, end, end + he, inside));
             else if (endHeight <= 0.0) list.Add(new ConvexFace(start, end, start + hs, inside));
             else list.Add(new ConvexFace(start, end, end + he, start + hs, inside));
+        }
+
+        private static List<ConvexFace> Scratch()
+        {
+            if (scratch == null) scratch = new List<ConvexFace>(8);
+            scratch.Clear();
+            return scratch;
         }
 
         private static Aabb Around(Vec3 a, Vec3 b) => Aabb.Union(new Aabb(a, a), new Aabb(b, b));

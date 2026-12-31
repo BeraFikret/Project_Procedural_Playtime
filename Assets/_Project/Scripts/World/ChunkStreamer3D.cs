@@ -11,6 +11,7 @@ using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using Unity.Jobs;
 using UnityEngine;
+using UnityEngine.Scripting;
 using Debug = UnityEngine.Debug;
 
 namespace ProjectProceduralPlaytime.World
@@ -836,6 +837,7 @@ namespace ProjectProceduralPlaytime.World
             }
 
             ClampSettings();
+            GarbageCollector.incrementalTimeSliceNanoseconds = GcSliceNanoseconds;
             if (!definitionSet)
             {
                 source = new SiteStructureSource(definition: layout == WorldLayout.Facility ? WorldDefinition.Facility : WorldDefinition.ShaftSites);
@@ -1279,6 +1281,10 @@ namespace ProjectProceduralPlaytime.World
             JobHandle.ScheduleBatchedJobs();
             LastBuildMs = (float)elapsedMs;
         }
+
+        // Artımlı çöp toplamanın tek dilimi (varsayılan 3 ms). Dilim kurma bütçesinin üstüne biner; kısa dilim aynı işi
+        // daha çok kareye yayar.
+        private const ulong GcSliceNanoseconds = 1000000;
 
         private const double StepEstimateDecay = 0.98;
         private double stepEstimateMs;

@@ -52,6 +52,11 @@ namespace ProjectProceduralPlaytime.Core.Interiors
 
         // Arka planda üretilmekte olan bantlar (gate altında).
         private readonly HashSet<int> pending = new HashSet<int>();
+
+        // Bunlardan sırası gelmeyenler: şaft başına tek iş parçacığı üretir (hepsi birden bellek ayırınca GC ana iş
+        // parçacığını durduruyordu).
+        private readonly Queue<int> queued = new Queue<int>();
+        private bool isGenerating;
         private readonly int[] cachedBand = new int[CacheCapacity];
         private readonly ConvexSolid[][] cachedSolids = new ConvexSolid[CacheCapacity][];
         private readonly long[] cachedStamp = new long[CacheCapacity];
@@ -319,7 +324,7 @@ namespace ProjectProceduralPlaytime.Core.Interiors
         }
 
         /// <summary>
-        /// Bölgenin önbellekte olmayan bantlarını iş parçacığı havuzunda üretir; bitince önbelleğe girer.
+        /// Bölgenin önbellekte olmayan bantlarını arka planda, tek iş parçacığında sırayla üretir; bitince önbelleğe girer.
         /// Üretim saf fonksiyondur: hangi iş parçacığında, hangi sırayla yapıldığı sonucu değiştirmez.
         /// </summary>
         public void Prefetch(Aabb region)
@@ -332,10 +337,14 @@ namespace ProjectProceduralPlaytime.Core.Interiors
                 {
                     if (!bands[b].HasContent || FindCached(b) >= 0 || !pending.Add(b)) continue;
 
-                    int band = b;
-                    Task.Run(() => GenerateInBackground(band));
+                    queued.Enqueue(b);
                 }
+
+                if (queued.Count == 0 || isGenerating) return;
+                isGenerating = true;
             }
+
+            Task.Run(GenerateQueued);
         }
 
         /// <summary>Arka planda üretilmekte olan bant sayısı.</summary>
@@ -355,6 +364,27 @@ namespace ProjectProceduralPlaytime.Core.Interiors
             get
             {
                 lock (gate) return failedBands;
+            }
+        }
+
+        // Sıradaki bantları tek iş parçacığında, art arda üretir.
+        private void GenerateQueued()
+        {
+            while (true)
+            {
+                int band;
+                lock (gate)
+                {
+                    if (queued.Count == 0)
+                    {
+                        isGenerating = false;
+                        return;
+                    }
+
+                    band = queued.Dequeue();
+                }
+
+                GenerateInBackground(band);
             }
         }
 

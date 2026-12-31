@@ -27,13 +27,11 @@ görev olarak ele alınmalı; sırası ve ayrıntısı o zaman konuşulur.
 
 - **Prosedürel üretim ve akış için genel optimizasyon turu:** karar süresindeki çöp toplama (GC) sıçramaları,
   kapı açılış gecikmesini kısaltma, site ve bant üretimi, kurulum bütçesi.
-- **KİTTEN SONRAKİ İLK İŞ — taşıyıcı ayağın ilk açılışı (bölüm 19), kurulumu küçük adımlara bölme:** ayak parçasının kurulumu (mesh + collider) tek adımdır, bölünmez. Yüklü
-  makinede (tam PlayMode turu) bir kez 10.2 ms ölçüldü; tek başına 4.2-5.8 ms. Çözüm önerisi: ayak parçasını daha küçük
-  alt parçalara bölmek ya da mesh verisini arka planda hazırlamak. O zamana kadar `SupportShaftWalkTests` ilk açılışı üç
-  ayrı dünyada ölçer, üç ölçümün ortancasına bakar (eşik 6 ms) ve en uzununu yazdırır.
-  Ölçümler (30-31 Aralık 2026, akışın en uzun karesi): tam PlayMode turunda seed 0: 2,23 / 6,27 / 14,03 ms (ortanca
-  6,27, test kaldı); seed -7: 13,55 / 2,67 / 4,35 ms. Aynı test tek başına, üç çalıştırmada: ortancalar seed 0'da 3,07 /
-  2,72 / 3,73 ms, seed -7'de 3,52 / 4,14 / 4,21 ms (hepsi geçti; en uzun tek kare 6,68 ms).
+- **Taşıyıcı ayağın ilk açılışı (bölüm 19), kalan kare sıçramaları:** neden parça kurulumu değil, çöp toplama (GC)
+  dilimleri. Bantların sırayla üretilmesi, geçici listelerin kalkması ve 1 ms'lik GC dilimi yapıldı; ölçümlerin
+  ortancası 3,80 ms ama 48 ölçümün 8'i hâlâ 6 ms'yi aşıyor (en uzun 9,97 ms; önceki kodda aynı koşullarda 10'u, en uzun
+  12,38 ms). Sıradaki öneri: bant üretiminin ayırdığı belleği azaltmak (katı yüzleri nesne değil, bant başına tek
+  dizi). `SupportShaftWalkTests` ilk açılışı üç ayrı dünyada ölçer, ortancaya bakar (eşik 6 ms), en uzununu yazdırır.
 
 ## Tesis yerleşimi (bölüm 18)
 
