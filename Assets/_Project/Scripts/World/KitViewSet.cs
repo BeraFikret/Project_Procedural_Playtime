@@ -242,6 +242,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 case KitPart.Lamba_Floresan:
                 case KitPart.Lamba_Floresan_Bozuk:
+                case KitPart.Lamba_Tavan_Bozuk:
                     return LampRange;
                 case KitPart.Kablo_Demet:
                 case KitPart.Korkuluk_Dikme:

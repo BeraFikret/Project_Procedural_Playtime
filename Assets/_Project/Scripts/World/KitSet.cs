@@ -104,6 +104,9 @@ namespace ProjectProceduralPlaytime.World
             Check(errors, KitPart.Izgara, 2, -0.056f, 0f);
             Check(errors, KitPart.Lamba_Floresan, 0, -0.6f, 0.6f);
             Check(errors, KitPart.Lamba_Floresan, 2, -0.08f, 0f);
+            Check(errors, KitPart.Lamba_Tavan_Bozuk, 0, -0.6f, 0.6f);
+            Check(errors, KitPart.Lamba_Tavan_Bozuk, 1, -0.05f, 0.05f);
+            Check(errors, KitPart.Lamba_Tavan_Bozuk, 2, -0.53f, 0f);
             return errors;
         }
 

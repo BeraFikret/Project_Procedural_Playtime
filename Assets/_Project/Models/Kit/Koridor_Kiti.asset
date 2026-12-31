@@ -314,6 +314,12 @@ MonoBehaviour:
     - {fileID: 2100000, guid: acd8318fa4c9d414c91f0e717a937013, type: 2}
     - {fileID: 2100000, guid: 27a4fe1ec1134b947929a49f0f6d7596, type: 2}
     - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+  - name: Lamba_Tavan_Bozuk
+    mesh: {fileID: -3793909863836751833, guid: 50630be9e2dc6cb42b771f73e58424d2, type: 3}
+    materials:
+    - {fileID: 2100000, guid: acd8318fa4c9d414c91f0e717a937013, type: 2}
+    - {fileID: 2100000, guid: 27a4fe1ec1134b947929a49f0f6d7596, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
   mirroredRailEnd: {fileID: -1079981544270995549}
   areas:
   - areaId: halka_acik

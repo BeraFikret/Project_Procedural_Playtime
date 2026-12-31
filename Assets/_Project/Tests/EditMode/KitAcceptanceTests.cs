@@ -72,6 +72,11 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     {
                         perPart[(int)p.Part]++;
                         Aabb box = p.BoundsOf(bounds[(int)p.Part]);
+                        if (p.Part == KitPart.Lamba_Floresan_Bozuk && p.Mount != KitMount.Upright || p.Part == KitPart.Lamba_Tavan_Bozuk && p.Mount != KitMount.Ceiling)
+                        {
+                            problems.Add($"seed {seed} {cell}: kırık lambanın modeli duruşuna uymuyor {p}");
+                        }
+
                         if (!Contains(inner, box)) problems.Add($"seed {seed} {cell}: hücre dışında {p} {box}");
                         if (Blocks(p.Part) && fronts.Any(f => WorldLedger.Intersect(f, box, 1e-3))) problems.Add($"seed {seed} {cell}: açıklık önünde {p}");
                     }
@@ -89,6 +94,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             for (int i = 0; i < perPart.Length; i++) TestContext.WriteLine($"  {(KitPart)i}: {perPart[i]}");
             Assert.That(problems, Is.Empty, $"{problems.Count} sorun:\n" + string.Join("\n", problems.Take(20)));
             Assert.That(rails, Is.GreaterThan(0));
+            Assert.That(perPart[(int)KitPart.Lamba_Tavan_Bozuk], Is.GreaterThan(0), "kırık tavan lambası");
+            Assert.That(perPart[(int)KitPart.Lamba_Floresan_Bozuk], Is.GreaterThan(0), "kırık duvar lambası");
         }
 
         [Test]
