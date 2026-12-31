@@ -1006,7 +1006,7 @@ Hazır laboratuvarların ileride oturacağı yer. Düz gri küp, collider'lı, h
 
 ## 20. Kit (koridor ve merdiven parçaları)
 
-`Assets/_Project/Models/Kit/Koridor_Kiti.fbx` içindeki 24 parça koridorlara, hole ve merdivenlere kuralla dizilir. Motorun
+`Assets/_Project/Models/Kit/Koridor_Kiti.fbx` içindeki 25 parça koridorlara, hole ve merdivenlere kuralla dizilir. Motorun
 duvar, zemin, tavan ve basamakları aynen kalır; kit onların üstüne gelir. Yerleşim, kayıt biçimi ve altın özetler değişmez.
 Kit yalnızca tesis yerleşiminde (bölüm 18) çalışır, çünkü alanlara bağlıdır.
 
@@ -1046,4 +1046,5 @@ Birleşik çizimin bedeli kamera dışındaki örneklerin elenmemesidir: 9-11 bi
 
 **Işık adımı için:** `ChunkStreamer3D.TryGetKitPlan(cellId, out plan)` → `plan.Lamps` (konum, yön, sağlam/bozuk).
 
-**Bilinen sınır:** `Lamba_Floresan_Bozuk` duvara göre modellenmiştir (tüp -Y'ye sarkar). Tavanda tüp aşağıya değil yana uzanır.
+**Kırık lamba:** eğimli duvar lambasında `Lamba_Floresan_Bozuk` (tüp duvar boyunca sarkar), tavanda (koridor, oda, sahanlık altı)
+`Lamba_Tavan_Bozuk` (tüp aşağı sarkar).

@@ -236,7 +236,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             if (HitsHole(t, LampHalf)) return;
 
             Vec3 at = At(Meters(t), Meters(s), Meters(height));
-            placements.Add(new KitPlacement(isBroken ? KitPart.Lamba_Floresan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
+            placements.Add(new KitPlacement(isBroken ? KitPart.Lamba_Tavan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
             lamps.Add(new KitLamp(at - new Vec3(0, KitStairPlanner.LampDepth, 0), alongX ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1), new Vec3(0, -1, 0), isBroken));
         }
 

@@ -273,7 +273,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
                 bool broken = SiteRandom.Pick(hash, draw++, 10000) < chance;
                 var at = new Vec3((b.Min.X + b.Max.X) * 0.5, b.Min.Y, (b.Min.Z + b.Max.Z) * 0.5);
-                placements.Add(new KitPlacement(broken ? KitPart.Lamba_Floresan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
+                placements.Add(new KitPlacement(broken ? KitPart.Lamba_Tavan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
                 lamps.Add(new KitLamp(at - new Vec3(0, LampDepth, 0), KitPlacement.AxisX(alongX ? 0 : 3), new Vec3(0, -1, 0), broken));
             }
         }

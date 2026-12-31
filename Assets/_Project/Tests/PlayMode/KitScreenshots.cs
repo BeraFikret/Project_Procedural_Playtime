@@ -67,7 +67,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Stairwell shaft = Find(p => p.Shape is StairwellGrowthShape s && s.Width == s.Length).CreateStairwell();
             yield return Capture(In(shaft, 36, 170, shaft.TopY + 30), In(shaft, 110, 70, shaft.TopY - 3 * shaft.Rise), "9-kare-saft-yukaridan");
 
-            yield return Closeup("10-bozuk-lamba", KitPart.Lamba_Floresan_Bozuk, 1.6f, -1.3f);
+            yield return Closeup("10-bozuk-lamba", KitPart.Lamba_Tavan_Bozuk, 1.6f, -1.3f);
+            yield return Closeup("14-bozuk-lamba-koridor", KitPart.Lamba_Tavan_Bozuk, 5f, -1.4f);
             yield return Closeup("11-kirik-kolon", KitPart.Kolon_Govde_Kirik, 1.8f, 0.9f);
             yield return Closeup("12-vana", KitPart.Boru_Vana, 1.4f, -0.6f);
             yield return Closeup("13-kablo-C", KitPart.Kablo_Sarkan_C, 2f, -1.2f);
