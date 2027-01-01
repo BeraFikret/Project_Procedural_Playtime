@@ -23,6 +23,10 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Alan başına temel yıpranma, kablo tavası ve boru şansı.")]
         [SerializeField] private KitAreaRuleData[] areas = Array.Empty<KitAreaRuleData>();
 
+        [Tooltip("Taşıyıcı ayağın ışık satırı: zifiri karanlık ve seyrek lambalar.")]
+        [SerializeField] private SupportLightData support = new SupportLightData();
+
+        public SupportLightData Support => support;
         public bool Turn180 => turn180;
         public Mesh MirroredRailEnd => mirroredRailEnd;
         public int PartCount => parts.Length;

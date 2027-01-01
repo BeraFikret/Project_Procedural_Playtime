@@ -105,6 +105,7 @@ namespace ProjectProceduralPlaytime.World
         private ModuleViewSet modules;
         private KitViewSet kitViews;
         private LampLightSet lampLights;
+        private SupportMouths mouths;
         private Material litCeiling;
         private bool isLampLit = true;
 
@@ -440,8 +441,8 @@ namespace ProjectProceduralPlaytime.World
             lampLights?.Tick(target.position, TargetCell != null ? TargetCell.Id : 0UL, IsLampLit, deltaTime, Time.time);
 
         /// <summary>
-        /// Oyuncunun bulunduğu alanın ışığı. isSupport: taşıyıcı ayakta ya da açık büyük kapının ağzında (lamba yok, eski
-        /// griye yakın). Kitsiz yerde (hücre dışı) false.
+        /// Oyuncunun bulunduğu alanın ışığı. isSupport: taşıyıcı ayakta (alanı yok, kendi satırı var). Kitsiz yerde
+        /// (hücre dışı) false.
         /// </summary>
         public bool TryGetLighting(out Core.Kit.KitLighting lighting, out bool isSupport)
         {
@@ -449,7 +450,7 @@ namespace ProjectProceduralPlaytime.World
             isSupport = false;
             if (kitViews == null || TargetCell == null) return false;
 
-            isSupport = IsSupport(TargetCell) || IsAtSupportMouth();
+            isSupport = IsSupport(TargetCell);
             if (isSupport) return true;
 
             string area = TryGetKitState(out string id, out _) ? id : null;
@@ -459,23 +460,33 @@ namespace ProjectProceduralPlaytime.World
             return true;
         }
 
-        private const float SupportMouthMeters = 8f;
+        /// <summary>Taşıyıcı ayağın ışık satırı (kitsizken null).</summary>
+        public SupportLightData SupportLight => kitViews != null ? kit.Support : null;
+
+        /// <summary>
+        /// Taşıyıcı ayağın karanlığı (0-1), yalnızca konumdan: ayakta 1; ayağa giden galeride büyük kapıya FadeMeters kala
+        /// 0'dan başlar, eşikte 1'dir; başka yerde 0.
+        /// </summary>
+        public float SupportDarkness
+        {
+            get
+            {
+                if (kitViews == null || TargetCell == null) return 0f;
+                if (IsSupport(TargetCell)) return 1f;
+
+                float range = kit.Support.FadeMeters;
+                return IsGallery(TargetCell) && mouths.TryGetDistance(target.position, range, out float distance)
+                    ? Mathf.SmoothStep(1f, 0f, distance / range)
+                    : 0f;
+            }
+        }
+
+        private bool IsGallery(StructureCell cell) =>
+            growth.Ledger.TryGetPiece(cell.Id, out GrowthPiece piece) &&
+            growth.Ledger.Facility.TryGetPiece(piece.Index, out Core.Facility.FacilityPieceInfo info) && info.Kind == Core.Facility.FacilityPieceKind.Gallery;
 
         private bool IsSupport(StructureCell cell) =>
             cell.Kind == CellKind.Shaft && growth.Ledger.TryGetPiece(cell.Id, out GrowthPiece piece) && piece.Shape is Core.Facility.FacilitySupportShape;
-
-        private bool IsAtSupportMouth()
-        {
-            for (int i = 0; i < TargetCell.Portals.Count; i++)
-            {
-                CellPortal portal = TargetCell.Portals[i];
-                if (!doors.TryGet(portal.DoorId, out DoorView door) || door.State == DoorState.Closed ||
-                    (door.Center - target.position).sqrMagnitude > SupportMouthMeters * SupportMouthMeters) continue;
-                if (source.TryGetLinkedCell(worldSeed, TargetCell, i, out StructureCell other) && IsSupport(other)) return true;
-            }
-
-            return false;
-        }
 
         /// <summary>Kit çizilsin (ve çarpışsın) mı? Kapalıyken eski görünüm: korkuluk katıları çizilir.</summary>
         public bool IsKitShown
@@ -1063,6 +1074,7 @@ namespace ProjectProceduralPlaytime.World
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
                 lampLights = new LampLightSet(transform, kitViews);
+                mouths = new SupportMouths(growth.Ledger);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
                 ApplyLampLit();
             }
