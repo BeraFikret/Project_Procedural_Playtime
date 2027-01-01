@@ -442,8 +442,11 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Koridor ve oda lambalarının bütün ışıkları (parlama ve uzak dilimler dahil).</summary>
         public int LampLightCount => lampLights != null ? lampLights.LightCount : 0;
 
-        /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak dahil; sığan en çok 64 (testler).</summary>
-        public int ShadowAtlasUnits => lampLights != null ? lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
+        /// <summary>Kitin dışındaki gölgeli ışığın (el feneri) atlasta ayırdığı birim.</summary>
+        public int ReservedShadowUnits { get; set; }
+
+        /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak ve fener dahil; sığan en çok LampLightSet.AtlasUnits (testler).</summary>
+        public int ShadowAtlasUnits => lampLights != null ? ReservedShadowUnits + lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
 
         /// <summary>Lambalar titrer mi (testler: parlaklık ölçerken kapatılır)?</summary>
         public bool IsFlickerOn
@@ -472,9 +475,9 @@ namespace ProjectProceduralPlaytime.World
         {
             if (lampLights == null) return;
 
-            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits;
+            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits - ReservedShadowUnits;
             lampLights.Tick(target.position, IsLampLit, deltaTime, Time.time);
-            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits, deltaTime, Time.time);
+            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits + ReservedShadowUnits, deltaTime, Time.time);
         }
 
         /// <summary>Ayağın gerçek ışıkları ve bunlardan gölgeli olanlar (HUD, testler).</summary>

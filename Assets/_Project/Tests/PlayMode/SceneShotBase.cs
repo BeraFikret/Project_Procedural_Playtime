@@ -192,6 +192,12 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         protected IEnumerator Capture(Vector3 eye, Vector3 look, string name)
         {
             yield return LookFrom(eye, look);
+            Save(name);
+        }
+
+        // Çekim kamerasının şu anki görüntüsünü dosyaya yazar.
+        protected void Save(string name)
+        {
             var target = new RenderTexture(Width, Height, 24);
             shot.targetTexture = target;
             shot.Render();

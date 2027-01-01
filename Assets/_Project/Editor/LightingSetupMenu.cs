@@ -22,8 +22,8 @@ namespace ProjectProceduralPlaytime.EditorTools
         // Yalnızca tüpler (1'den parlak) çok hafif taşar.
         private const float BloomThreshold = 1.1f, BloomIntensity = 0.12f, BloomScatter = 0.55f;
 
-        // 8 x 1024 + 24 x 512 sığar (LampLightSet; kalanı taşıyıcı ayağın).
-        private const int ShadowAtlas = 4096, ShadowMap = 1024, SoftShadowMap = 512;
+        // 8 x 1024 + 24 x 512 (LampLightSet), ayağın haritaları ve fenerin 2048'liği birlikte sığar.
+        private const int ShadowAtlas = 8192, ShadowMap = 1024, SoftShadowMap = 512, FlashlightMap = 2048;
 
         // Gölgeli lamba 45 m'de biter, ışığı ~55 m'ye uzanır; URP gölgeyi bu uzaklığın sonuna doğru söndürür.
         private const float ShadowDistance = 80f;
@@ -51,6 +51,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             Find(pipeline, "m_AdditionalLightsShadowmapResolution").intValue = ShadowAtlas;
             Find(pipeline, "m_AdditionalLightsShadowResolutionTierHigh").intValue = ShadowMap;
             Find(pipeline, "m_AdditionalLightsShadowResolutionTierMedium").intValue = SoftShadowMap;
+            Find(pipeline, "m_AdditionalLightsShadowResolutionTierLow").intValue = FlashlightMap;
             Find(pipeline, "m_ShadowDistance").floatValue = ShadowDistance;
             pipeline.ApplyModifiedPropertiesWithoutUndo();
         }

@@ -18,8 +18,8 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     internal sealed class LampLightSet
     {
-        /// <summary>Gölge atlası (4096) 512'lik karelerle: 64 birim. 1024'lük harita 4 birimdir.</summary>
-        public const int AtlasUnits = 64, SharpUnits = 4;
+        /// <summary>Gölge atlası (8192) 512'lik karelerle: 256 birim. 1024'lük harita 4, fenerin 2048'liği 16 birimdir.</summary>
+        public const int AtlasUnits = 256, SharpUnits = 4;
 
         /// <summary>Havuzlar: toplam 160 ışık; ayağınkilerle birlikte 200'ü geçmez (URP sınırı 256).</summary>
         public const int MaxSharp = 8, MaxSoft = 24, MaxGlow = 40, MaxPlain = 88;

@@ -796,6 +796,7 @@ GameObject:
   - component: {fileID: 983008624}
   - component: {fileID: 983008625}
   - component: {fileID: 983008626}
+  - component: {fileID: 983008627}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -1023,6 +1024,24 @@ MonoBehaviour:
     m_Bits: 9
   returnEnabled: 1
   returnToLanding: 0
+--- !u!114 &983008627
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 983008616}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4167052a3a28a984ba863044ff0cc700, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.Flashlight
+  settings: {fileID: 11400000, guid: 3b3e71626d29a7f42a5fe43dac4738a0, type: 2}
+  view: {fileID: 87059381}
+  streamer: {fileID: 465088819}
+  surfaces:
+    serializedVersion: 2
+    m_Bits: 9
 --- !u!1 &1381576934
 GameObject:
   m_ObjectHideFlags: 0
