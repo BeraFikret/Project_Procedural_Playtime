@@ -17,6 +17,7 @@ Oyuncunun hissedeceği şey:
 - Erişim arttıkça (personel → üst düzey → gizli) yerler kararır; her artan geçişte kontrol noktası vardır.
 - Bölümler aynı seviyede yan yana dizilmez: farklı kat ve yüksekliklerde, merdiven, şaft ve koridorlarla iç içe geçer. Lojistik kanalları uzun ve geniştir, araya girer.
 - Eski Tesis'e yalnızca gizli bölümden, aşağı doğru inilir.
+- Odalar alanın işini anlatır: Personel'de ofis ve soyunma odası, Üst Düzey'de ofis ve arşiv, Lojistik'te depo, Gizli'de ve Eski Tesis'te ameliyathane, koğuş ve işkence odası. Aşağı indikçe bina çöker: kopuklar ve koridoru kapatan yıkıntılar artar (DESIGN.md, bölüm 23).
 
 Düzen fikri: gerçek bir tesis (büyük bir fabrika, hastane). **Sektörler** küçük ve çoğunlukla tek katlıdır; içi bir ağaçtır: ana koridor → yan koridor → oda → (bazen) iç oda. Sektörler arasında yatay koridorlar, merdivenler ve kare şaftlar vardır. Yeni sektör, çevresinde o ana kadar oluşmuş şeylere bakılarak seçilir: yalnız kalan bölüm büyür, kalabalık bölüm başka bölüme geçer, yasak komşular yan yana gelmez.
 
