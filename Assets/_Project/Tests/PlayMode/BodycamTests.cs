@@ -14,6 +14,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         [Timeout(300000)]
         public IEnumerator Sallanma_YalnizcaCizimde_NisanDegismez()
         {
+            if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null) Assert.Ignore("Grafik yok (-nographics): kamera çizemez.");
             yield return LoadScene("Atmosfer");
             player.GetComponent<NoclipController>().SetActive(false);
             var bodycam = player.GetComponent<BodycamView>();
@@ -56,7 +57,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             TestContext.WriteLine($"en büyük sallanma {most:F3}°");
             Assert.LessOrEqual(most, 0.8f, "mide bulandıracak kadar çok");
-            if (SystemInfo.graphicsDeviceType != GraphicsDeviceType.Null) Assert.Greater(most, 0.05f, "sallanma yok");
+            Assert.Greater(most, 0.05f, "sallanma yok");
         }
 
         [Test]
