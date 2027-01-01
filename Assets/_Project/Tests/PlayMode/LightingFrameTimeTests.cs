@@ -1,0 +1,77 @@
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Facility;
+using ProjectProceduralPlaytime.Core.Growth;
+using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.World;
+using UnityEngine;
+using UnityEngine.TestTools;
+
+namespace ProjectProceduralPlaytime.Tests.PlayMode
+{
+    /// <summary>
+    /// Işığın kare süresi (DESIGN.md bölüm 21), gerçek sahnede, 1600x900. Yalnızca PPP_MEASURE varken ve grafikli çalışır.
+    /// CPU: kameranın ana iş parçacığındaki çizimi. Kare: art arda çizim ve sonunda GPU'nun bitmesi (ikisinden yavaş olanı).
+    /// </summary>
+    public sealed class LightingFrameTimeTests : SceneShotBase
+    {
+        private const int Frames = 200;
+
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator KareSuresi_BesSahne()
+        {
+            IgnoreUnless("PPP_MEASURE");
+            yield return LoadScene("Olcum");
+
+            FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.Personel, 1.6f, 3, out Vector3 eye, out Vector3 look, out _);
+            yield return Measure("3x3 koridor", eye, look);
+            FindCorridor(FacilityPieceKind.MainCorridor, null, 1.6f, 5, out eye, out look, out _);
+            yield return Measure("5x4 koridor", eye, look);
+            FindCorridor(FacilityPieceKind.Gallery, null, 2.2f, 0, out eye, out look, out _);
+            yield return Measure("galeri", eye, look);
+            Stairwell shaft = Find(p => p.Shape is StairwellGrowthShape s && s.Width == s.Length).CreateStairwell();
+            yield return Measure("kare şaft", In(shaft, 36, 170, shaft.TopY + 30), In(shaft, 110, 70, shaft.TopY - 3 * shaft.Rise));
+            Assert.IsTrue(player.GetComponent<NoclipController>().JumpToNearestSupport(true, out FacilitySupport support), "ayak yok");
+            Vector3 at = player.transform.position;
+            yield return Measure("ayak", at, at + new Vector3(3f, -2f, 1f));
+        }
+
+        private IEnumerator Measure(string name, Vector3 eye, Vector3 look)
+        {
+            yield return LookFrom(eye, look);
+            var target = new RenderTexture(Width, Height, 24);
+            shot.targetTexture = target;
+            var cpu = new List<double>();
+            for (int i = 0; i < 30; i++) shot.Render();
+            Flush(target);
+            long start = Stopwatch.GetTimestamp();
+            for (int i = 0; i < Frames; i++)
+            {
+                long from = Stopwatch.GetTimestamp();
+                shot.Render();
+                cpu.Add((Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency);
+            }
+
+            Flush(target);
+            double frame = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency / Frames;
+            cpu.Sort();
+            shot.targetTexture = null;
+            target.Release();
+            Object.Destroy(target);
+            TestContext.WriteLine($"OLCUM {name}: CPU ortanca {cpu[Frames / 2]:F2} ms, kare (CPU+GPU bitişi) {frame:F2} ms, {streamer.KitInstanceCount} örnek, {streamer.KitDrawCallCount} çağrı");
+        }
+
+        // GPU'nun bütün işi bitirmesini bekler (bir piksel okur).
+        private static void Flush(RenderTexture target)
+        {
+            RenderTexture.active = target;
+            var pixel = new Texture2D(1, 1, TextureFormat.RGB24, false);
+            pixel.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);
+            RenderTexture.active = null;
+            Object.Destroy(pixel);
+        }
+    }
+}

@@ -43,11 +43,17 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private readonly List<Rail> rails = new List<Rail>(32);
         private List<KitPlacement> placements;
+        private KitLampStates states;
         private Aabb inner;
 
-        public void Plan(StructureCell cell, ulong lampHash, int lampChance, List<KitPlacement> placements, List<KitLamp> lamps)
+        // Yürüme yolunun boyu ve bir metre yükselişe düşen yol.
+        private double pathLength, pathPerMeter;
+
+        public void Plan(StructureCell cell, ulong lampHash, int lampChance, List<KitPlacement> placements, List<KitLamp> lamps,
+            KitLampStates states, out double path)
         {
             this.placements = placements;
+            this.states = states;
             inner = InnerOf(cell);
             CollectRails(cell);
             for (int i = 0; i < rails.Count; i++) AddRail(rails[i]);
@@ -57,8 +63,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 AddEnd(i, 1);
             }
 
+            MeasurePath(cell);
+            path = pathLength;
             AddLamps(cell, lampHash, lampChance, lamps);
             this.placements = null;
+            this.states = null;
         }
 
         private static Aabb InnerOf(StructureCell cell)
@@ -246,6 +255,30 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return Math.Abs(other.EndY(otherEnd) - rail.EndY(end)) <= LevelTouch;
         }
 
+        // Yol: eğimli kolların boyu + sahanlıkların uzun kenarı. Lambanın yoldaki yeri yüksekliğinden bulunur.
+        private void MeasurePath(StructureCell cell)
+        {
+            pathLength = 0.0;
+            for (int i = 0; i < cell.Solids.Count; i++)
+            {
+                ConvexSolid solid = cell.Solids[i];
+                if (!solid.IsWalkable) continue;
+
+                Aabb b = solid.Bounds;
+                double dx = b.Max.X - b.Min.X, dz = b.Max.Z - b.Min.Z, flat = Math.Max(dx, dz);
+                EndHeights(solid, dx >= dz, true, out double y0, out double y1);
+                pathLength += Math.Sqrt(flat * flat + (y1 - y0) * (y1 - y0));
+            }
+
+            pathPerMeter = pathLength / Math.Max(1.0, inner.Max.Y - inner.Min.Y);
+        }
+
+        private void AddLamp(List<KitLamp> lamps, Vec3 at, Vec3 along, Vec3 facing, bool isBroken)
+        {
+            lamps.Add(new KitLamp(at, along, facing, isBroken ? KitLampState.Broken : KitLampState.Lit));
+            states.Add(0, Math.Max(0.0, at.Y - WallLampHeight - inner.Min.Y) * pathPerMeter);
+        }
+
         private void AddLamps(StructureCell cell, ulong hash, int chance, List<KitLamp> lamps)
         {
             int draw = 0;
@@ -274,7 +307,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 bool broken = SiteRandom.Pick(hash, draw++, 10000) < chance;
                 var at = new Vec3((b.Min.X + b.Max.X) * 0.5, b.Min.Y, (b.Min.Z + b.Max.Z) * 0.5);
                 placements.Add(new KitPlacement(broken ? KitPart.Lamba_Tavan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
-                lamps.Add(new KitLamp(at - new Vec3(0, LampDepth, 0), KitPlacement.AxisX(alongX ? 0 : 3), new Vec3(0, -1, 0), broken));
+                AddLamp(lamps, at - new Vec3(0, LampDepth, 0), KitPlacement.AxisX(alongX ? 0 : 3), new Vec3(0, -1, 0), broken);
             }
         }
 
@@ -304,7 +337,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 placements.Add(new KitPlacement(broken ? KitPart.Lamba_Floresan_Bozuk : KitPart.Lamba_Floresan, at, turns, 1.0, slope * sign));
                 double run = 1.0 / Math.Sqrt(1.0 + slope * slope);
                 var along = alongX ? new Vec3(run, slope * run, 0) : new Vec3(0, slope * run, run);
-                lamps.Add(new KitLamp(at + inward * LampDepth, along, inward, broken));
+                AddLamp(lamps, at + inward * LampDepth, along, inward, broken);
             }
         }
     }

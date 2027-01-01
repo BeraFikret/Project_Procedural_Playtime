@@ -180,6 +180,15 @@ namespace ProjectProceduralPlaytime.World
 
             builder.Append("\nKit: ").Append(s.KitInstanceCount).Append(" örnek");
             if (!s.IsKitShown) builder.Append(" (kapalı)");
+            builder.Append("   Işık: ");
+            if (!s.IsLampLit) builder.Append("kapalı (düz gri)");
+            else builder.Append(s.ShadowedLampCount).Append(" gölgeli, ").Append(s.UnshadowedLampCount).Append(" gölgesiz (").Append(s.LastLampMs.ToString("F2")).Append(" ms)");
+            if (s.TryGetLighting(out Core.Kit.KitLighting l, out bool isSupport))
+            {
+                if (isSupport) builder.Append(", ayak satırı");
+                else builder.Append(", ").Append(l.Kelvin).Append(" K, şiddet ").Append(l.Intensity).Append(", ortam ").Append(l.Ambient);
+            }
+
             if (!s.TryGetKitState(out string areaId, out int wear)) return;
 
             FacilityArea area = s.Growth.Ledger.Facility.Catalog.Area(areaId);
@@ -258,7 +267,7 @@ namespace ProjectProceduralPlaytime.World
             if (!Debug.isDebugBuild || noclip == null) return;
 
             // Tek satır tuş listesi (N ve Shift+N noclip kapalıyken de çalışır, noclip'i kendileri açar).
-            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci | K kit");
+            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci | K kit | L lamba ışığı");
             if (!noclip.IsActive) return;
 
             builder.Append("\nNoclip: temel hız ").Append(Mathf.RoundToInt(noclip.BaseSpeed)).Append(" m/sn (tekerlek)");

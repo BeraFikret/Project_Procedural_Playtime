@@ -155,6 +155,89 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         [Test]
+        public void TenSeeds_LampStates_FollowTheAreaTable_AndEvery24MetresOneIsLit()
+        {
+            GrowthCatalog catalog = SceneModules.LoadFacilityCatalog(out _);
+            KitAreaTable table = kit.BuildTable();
+            var counts = new Dictionary<string, int[]>();
+            var rooms = new Dictionary<string, int[]>();
+            int violations = 0, allBroken = 0, walked = 0;
+            foreach (int seed in Seeds)
+            {
+                GrowthEngine engine = Grow(seed, catalog, Openings);
+                var planner = new KitPlanner(new KitHistory(seed, engine.Ledger, table));
+                foreach (StructureCell cell in CellsOf(engine.Ledger))
+                {
+                    KitPlan plan = planner.Plan(cell);
+                    if (plan.Lamps.Count == 0) continue;
+
+                    KitCellContext context = planner.History.ContextOf(cell);
+                    bool isPath = context.Coverage != KitCoverage.LampsOnly;
+                    Dictionary<string, int[]> target = isPath ? counts : rooms;
+                    if (!target.TryGetValue(context.Piece.AreaId, out int[] row)) target.Add(context.Piece.AreaId, row = new int[4]);
+                    foreach (KitLamp lamp in plan.Lamps) row[(int)lamp.State]++;
+                    if (!isPath) continue;
+
+                    // Koridorda yol uzun eksen, merdivende yükseklik (30° kol: metre başına 2 m; sahanlıklar ayrıca).
+                    walked++;
+                    Aabb inner = InnerOf(cell);
+                    bool stairs = context.Coverage == KitCoverage.Stairs, alongX = inner.Max.X - inner.Min.X >= inner.Max.Z - inner.Min.Z;
+                    double from = stairs ? inner.Min.Y : alongX ? inner.Min.X : inner.Min.Z, to = stairs ? inner.Max.Y : alongX ? inner.Max.X : inner.Max.Z;
+                    double scale = stairs ? WalkPerMetre(cell, to - from) : 1.0;
+                    double At(KitLamp l) => scale * ((stairs ? Math.Max(from, l.Position.Y - 2.1) : alongX ? l.Position.X : l.Position.Z) - from);
+                    double end = (to - from) * scale;
+                    List<double> lit = plan.Lamps.Where(l => l.State == KitLampState.Lit).Select(At).Prepend(-12.0).Append(end + 12.0).OrderBy(s => s).ToList();
+                    List<double> usable = plan.Lamps.Where(l => !l.IsBroken).Select(At).ToList();
+                    for (int i = 1; i < lit.Count; i++)
+                    {
+                        if (lit[i] - lit[i - 1] <= 24.0 + 1.0) continue;
+                        if (usable.Any(s => s > lit[i - 1] + 1e-6 && s < lit[i] - 1e-6)) violations++;
+                        else allBroken++;
+                    }
+                }
+            }
+
+            TestContext.WriteLine($"{walked} koridor/merdiven hücresi: 24 m ihlali {violations}, yakılacak sağlam lambası olmayan aralık {allBroken}");
+            var problems = new List<string>();
+            foreach (string area in counts.Keys.Union(rooms.Keys).OrderBy(a => table.Get(a).Lighting.DarkPercent))
+            {
+                KitLighting wanted = table.Get(area).Lighting;
+                double Share(Dictionary<string, int[]> from, KitLampState state, out int total)
+                {
+                    total = from.TryGetValue(area, out int[] row) ? row[0] + row[1] + row[2] : 0;
+                    return total == 0 ? 0 : 100.0 * row[(int)state] / total;
+                }
+
+                double pathDark = Share(counts, KitLampState.Dark, out int n), pathFlicker = Share(counts, KitLampState.Flickering, out _);
+                double roomDark = Share(rooms, KitLampState.Dark, out int m), roomFlicker = Share(rooms, KitLampState.Flickering, out _);
+                TestContext.WriteLine($"{area}: hedef sönük %{wanted.DarkPercent} titreyen %{wanted.FlickerPercent}; yol {n} lamba %{pathDark:F1} / %{pathFlicker:F1}; oda {m} lamba %{roomDark:F1} / %{roomFlicker:F1}");
+                if (m > 300 && Math.Abs(roomDark - wanted.DarkPercent) > 5) problems.Add($"{area} oda: sönük %{roomDark:F1}, hedef %{wanted.DarkPercent}");
+
+                // Yolda güvence sönüğü azaltabilir (yıpranmış ve karanlık alan); artıramaz.
+                if (n > 300 && pathDark > wanted.DarkPercent + 5) problems.Add($"{area} yol: sönük %{pathDark:F1}, hedef %{wanted.DarkPercent}");
+            }
+
+            Assert.That(violations, Is.Zero, "24 m güvencesi");
+            Assert.That(problems, Is.Empty, string.Join("\n", problems));
+        }
+
+        private static double WalkPerMetre(StructureCell cell, double height)
+        {
+            double total = 0;
+            foreach (ConvexSolid solid in cell.Solids)
+            {
+                if (!solid.IsWalkable) continue;
+
+                Aabb b = solid.Bounds;
+                double flat = Math.Max(b.Max.X - b.Min.X, b.Max.Z - b.Min.Z);
+                double rise = b.Max.Y - b.Min.Y > 0.6 ? b.Max.Y - b.Min.Y : 0.0;
+                total += Math.Sqrt(flat * flat + rise * rise);
+            }
+
+            return total / Math.Max(1.0, height);
+        }
+
+        [Test]
         public void PlanTime_AveragesUnderPoint3Ms()
         {
             GrowthEngine engine = Grow(12345, SceneModules.LoadFacilityCatalog(out _), Openings);
@@ -256,7 +339,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 KitPlan plan = planner.Plan(cell);
                 lines.Add($"{cell.Id:X}: " + string.Join(" | ", plan.Placements) + $" # {plan.Colliders.Count} " +
-                    string.Join(",", plan.Lamps.Select(l => l.IsBroken ? "b" : "s")));
+                    string.Join(",", plan.Lamps.Select(l => (int)l.State)));
             }
 
             return lines;

@@ -47,8 +47,14 @@ namespace ProjectProceduralPlaytime.World
             areas = Array.ConvertAll(ids, id =>
             {
                 KitAreaRule rule = KitAreaTable.Default.Get(id);
-                return new KitAreaRuleData(id, rule.Wear, rule.TrayPercent, rule.PipePercent);
+                return new KitAreaRuleData(id, rule.Wear, rule.TrayPercent, rule.PipePercent, rule.Lighting);
             });
+        }
+
+        /// <summary>Işık sayıları boş olan alan satırlarını doldurur (menü çağırır).</summary>
+        public void FillMissingLighting()
+        {
+            foreach (KitAreaRuleData area in areas) area.FillLighting();
         }
 
         public KitAreaTable BuildTable() =>

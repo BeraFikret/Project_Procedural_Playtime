@@ -47,8 +47,8 @@
 - Oyuncunun başladığı hücre kapalı bir cepte kalmamalı: spawn çevresindeki 3×3 hücrenin kenarlarında **duvar üretilmez**. Bu kural da deterministiktir (ayrıntı için bkz. 9).
 
 ## 6. Işık
-- Şimdilik görünüm **düz nötr gridir**: doku, renk ve lamba yok (ayrıntı için bkz. 9).
-- Yeraltını ortam ışığı (ambient) aydınlatır. Gerçek ışık sistemi (ör. havuzlanan tavan ışıkları) v1.0 sonrasına bırakıldı.
+- Tesiste ışık **lambalardan** gelir: havuzlu gerçek ışıklar, yerel yumuşak gölge, alana göre ortam ışığı (bölüm 21).
+- Eski hatta, site ağacında ve L ile kapatılınca görünüm **düz nötr gridir**: yeraltını yalnızca ortam ışığı aydınlatır (bkz. 9).
 
 ## 7. v1.0 kapsamı
 **Kapsamda:**
@@ -1048,3 +1048,64 @@ Birleşik çizimin bedeli kamera dışındaki örneklerin elenmemesidir: 9-11 bi
 
 **Kırık lamba:** eğimli duvar lambasında `Lamba_Floresan_Bozuk` (tüp duvar boyunca sarkar), tavanda (koridor, oda, sahanlık altı)
 `Lamba_Tavan_Bozuk` (tüp aşağı sarkar).
+
+## 21. Işık
+
+Kitin lambaları gerçek ışık verir (Core: `KitLampState`, `KitLampStates`, `KitLighting`; World: `LampLightSet`, `LampLight`,
+`LampSource`, `LampFlicker`, `LampPalette`, `WorldAtmosphere`). Yerleşimi, kaydı ve kitin parça kararlarını değiştirmez.
+
+**Lamba durumu:** Yanıyor, Titriyor, Sönük, Kırık (kitin bozuk lambası). Seed'in ve kayıttaki önceki parçaların saf
+fonksiyonudur (kendi hash kanalı); sönükler hasar gibi kümelenir. Alan sayıları veridir (`Koridor_Kiti.asset`, alan satırları):
+
+| Alan | renk (K) | şiddet | ortam | sönük | titreyen |
+|---|---|---|---|---|---|
+| Halka Açık | 4000 | 1.0 | 0.16 | %0 | %0 |
+| Üst Düzey | 3000 | 1.0 | 0.14 | %0 | %0 |
+| Personel | 4000 | 0.9 | 0.10 | %5 | %3 |
+| Lojistik | 3500 | 0.9 | 0.07 | %15 | %6 |
+| Gizli | 6000 | 0.8 | 0.04 | %30 | %8 |
+| Eski Tesis | 3200 | 0.7 | 0.015 | %70 | %10 |
+
+**Güvence:** koridor ve merdivende her 24 m'de en az bir lamba Yanıyor; yoksa aralığın kırık olmayan, hash'i en küçük lambası
+yakılır, hepsi kırıksa komşu aralığın en yakını. Eski Tesis'te yollardaki sönük oranı bu yüzden %70 değil yaklaşık %50'dir
+(kısa hücrelerin tek lambası hep yanar).
+
+**Işıklar:** görünen hücrelerin yanan ve titreyen lambaları. Lamba başına bir spot (dış 150°, iç 105°, menzil = yükseklik + 4 m,
+tüpün 0.1 m altında, güç 9 × şiddet × (yükseklik / 3)^1.4) ve tavanı aydınlatan gölgesiz point (güç 0.45, menzil 2.5 m, lambadan
+0.45 m uzakta). Duvar lambasında spot duvardan 0.25 m açıkta, dışarı ve aşağı bakar (1 : 0.6). İki sıralı koridorda karşılıklı
+çift tek ışıktır, ortada (lamba başına 0.75 pay; point 1.1 m aşağıda, 4 m menzil).
+
+- **Bütçe:** en yakın 16 lamba gölgeli (25 m), 45 m'ye kadar gölgesiz (toplam en çok 48), ötesi yalnızca parlayan tüp. Uzaklıkta
+  dikey fark 1.6 ile çarpılır, başka hücreye 3 m eklenir (yürüyüş uzaklığının ucuz yaklaşığı). Geçiş 0.4 sn; sınırda ±1.5 m pay.
+  Kare başına en çok 2 yeni ışık açılır. Seçim yalnızca kitin örnek listesi yenilenince yapılır.
+- **Sızma:** gölgeli ışığı duvarın gölgesi keser. Gölgesiz ışık yalnızca kendi hücresinin rendering layer'ını aydınlatır (hücre
+  kimliğinden 7 katmandan biri; ChunkView3D.LayerOf). Kapı kanadı, modül ve kit parçaları bütün katmanlardadır.
+- **Gölge haritası:** atlas 4096, ışık başına 1024: 16 ışık tam sığar.
+- **Gölge düşürenler:** motorun duvar, tavan ve basamakları, kapı kanatları; kitten 25 m içindeki kolon, kiriş, tava, demet, boru,
+  sarkan kablo, korkuluk (ayrı çağrı grubu). Lamba gövdesi, kelepçe, tava ayağı, vana, ızgara düşürmez.
+- **Titreme:** 1.7 sn'lik pencerelerin %40'ında 0.06 sn'lik kesintiler, lamba başına ayrı faz; ışık ve tüp birlikte değişir. Sönük ve
+  kırık tüp parlamaz.
+
+**Ortam** (`WorldAtmosphere`): güneş kapalı; üç yönlü ortam ışığı (tablodaki değerin 1 / 0.8 / 0.6'sı, LINEAR) ve sis rengi (0.45'i)
+oyuncunun alanından gelir, 2 sn'de geçer; kameranın arka planı sisle aynıdır. Işık renginin %55'i renk sıcaklığından, gerisi
+beyazdan gelir (göz alışması). Taşıyıcı ayakta ve açık büyük kapının 8 m yakınında lamba yoktur: nötr görünümün 0.7 katı.
+Sis mesafesi ve EndlessFall'un yaklaştırması değişmedi.
+
+**Ayarlar** `Tools/ProjectProceduralPlaytime/Işık Kur` (`LightingSetupMenu`) ile yazılır: SSAO 0.55 / 0.5 m (1.0 köşelerde siyah ve
+lekeli çizgi veriyordu), Neutral tonemapping, bloom 0.12 (eşik 1.1), vignette ve motion blur kapalı.
+
+**Tuşlar:** L yeni ışık ile eski düz gri arasında geçer (Editor ve Development build). F3: gölgeli/gölgesiz ışık sayısı ve alanın
+değerleri.
+
+**Kare süresi** (RTX 5070 Ti dizüstü, 1600×900, portal görünürlüğü; kare = CPU çizimi + GPU'nun bitişi, GPU için üst sınır):
+
+| Sahne | CPU önce → sonra (ms) | Kare önce → sonra (ms) |
+|---|---|---|
+| 3×3 koridor | 1.37 → 2.24 | 2.61 → 4.22 |
+| 5×4 koridor | 1.49 → 2.76 | 2.64 → 4.94 |
+| Galeri | 1.79 → 4.31 | 2.83 → 6.66 |
+| Kare şaft | 2.15 → 4.49 | 3.63 → 7.13 |
+| Ayak | 1.10 → 1.23 | 2.41 → 2.98 |
+
+**Bilinen sınırlar:** iki komşu hücre 1/7 olasılıkla aynı katmandadır; 25-45 m'deki gölgesiz ışık o zaman duvardan sızabilir.
+Noclip'te bütün hücreler çizilirken (B) kare bu bütçeyi aşar.
