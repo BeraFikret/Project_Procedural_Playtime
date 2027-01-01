@@ -7,6 +7,8 @@ using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEngine;
 using UnityEngine.TestTools;
+using UnityEngine.TestTools.Constraints;
+using Is = UnityEngine.TestTools.Constraints.Is;
 
 namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
@@ -14,6 +16,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
     public sealed class SupportLightTests : StructureTestBase
     {
         private const int Openings = 1000;
+        private FacilitySupport leg;
         private GrowthSocket door;
         private Vector3 sill, outward;
 
@@ -90,6 +93,97 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
+        /// <summary>
+        /// Galeriden açık kapıdan girip rampadan iki aralık iner: gölgeli ışık hiçbir karede 16'yı aşmaz; ayakta bütün kapı
+        /// ışıkları açıktır, küçüklerden en çok 12'si (ve sönenler); L hepsini kapatır; dururken bellek ayırmaz.
+        /// </summary>
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator Isiklar_GolgeliOnAltiyiGecmez_KapilarHepAcik_LKapatir()
+        {
+            yield return CreateLeg();
+            Time.captureFramerate = 60;
+            try
+            {
+                GrowthPiece piece = streamer.Growth.Ledger.Pieces[leg.PieceIndex];
+                var shape = (FacilitySupportShape)piece.Shape;
+                LedgerEntry e = piece.Entry;
+                Shaft shaft = shape.ShaftOf(piece.CellIds[0], e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ);
+                Put(8f);
+                streamer.TeleportTarget(targetObject.transform.position);
+                yield return WaitUntilIdle();
+                StructureCell cell = piece.Cells[0];
+                Assert.IsTrue(streamer.TryGetDoor(cell.Portals[cell.IndexOfSlot(door.Slot)].DoorId, out DoorView view), "büyük kapı yok");
+                if (view.State == DoorState.Closed) Assert.IsTrue(streamer.TryToggleDoor(view));
+                for (int i = 0; i < 240; i++) yield return null;
+                Assert.That(view.State, Is.EqualTo(DoorState.Open));
+                Light[] lights = Object.FindObjectsByType<Light>(FindObjectsInactive.Include);
+                int most = 0, mostSupport = 0, fewestDoors = int.MaxValue, mostLit = 0, frames = 0;
+                float worst = 0f;
+                for (float d = 8f; d > -3f; d -= 0.1f)
+                {
+                    Put(d);
+                    yield return null;
+                    most = Mathf.Max(most, Shadowed(lights));
+                }
+
+                // Rampada 7.5 m/sn; girişten aşağıya iki aralık.
+                int from = 0;
+                while (shaft.Segments[from].EndY > sill.y - 0.1f) from++;
+                for (int i = from; i < shaft.Segments.Count && shaft.Segments[i].EndY > sill.y - 2f * leg.Layout.IntervalMeters; i++)
+                {
+                    shaft.GetSegmentLine(i, 2.0, out Core.Geometry.Vec3 a, out Core.Geometry.Vec3 b);
+                    var p = new Vector3((float)a.X, (float)shaft.Segments[i].StartY + Eye, (float)a.Z);
+                    var q = new Vector3((float)b.X, (float)shaft.Segments[i].EndY + Eye, (float)b.Z);
+                    int steps = Mathf.CeilToInt((q - p).magnitude / 0.125f);
+                    for (int k = 0; k < steps; k++)
+                    {
+                        targetObject.transform.position = Vector3.Lerp(p, q, k / (float)steps);
+                        yield return null;
+                        frames++;
+                        most = Mathf.Max(most, Shadowed(lights));
+                        mostSupport = Mathf.Max(mostSupport, streamer.SupportShadowedCount);
+                        mostLit = Mathf.Max(mostLit, streamer.SupportLightCount);
+                        if (frames > 120) fewestDoors = Mathf.Min(fewestDoors, LitDoors(lights));
+                        worst = Mathf.Max(worst, streamer.LastSupportLightMs);
+                    }
+                }
+
+                TestContext.WriteLine($"{frames} kare rampada: gölgeli en çok {most} (ayağın {mostSupport}), ışık en çok {mostLit}, yanan kapı ışığı en az {fewestDoors}/{leg.Layout.DoorCount}, yönetici en uzun {worst:F3} ms");
+                Assert.That(most, Is.InRange(1, 16), "gölgeli ışık");
+                Assert.That(mostSupport, Is.GreaterThan(0));
+                Assert.That(fewestDoors, Is.EqualTo(leg.Layout.DoorCount), "kapı ışıkları hep açık olmalı");
+                Assert.That(mostLit, Is.LessThanOrEqualTo(leg.Layout.DoorCount + 16));
+
+                for (int i = 0; i < 120; i++) yield return null;
+                Assert.That(() => streamer.TickLamps(0.016f), Is.Not.AllocatingGCMemory());
+                streamer.IsLampLit = false;
+                yield return null;
+                yield return null;
+                Assert.That(Shadowed(lights), Is.Zero);
+                Assert.That(streamer.SupportLightCount, Is.Zero, "L ayağın ışıklarını kapatmalı");
+            }
+            finally
+            {
+                Time.captureFramerate = 0;
+            }
+        }
+
+        private static int Shadowed(Light[] lights)
+        {
+            int count = 0;
+            foreach (Light light in lights) if (light.isActiveAndEnabled && light.type != LightType.Directional && light.shadows != LightShadows.None) count++;
+            return count;
+        }
+
+        // Kapı ışıkları en uzun menzillilerdir.
+        private static int LitDoors(Light[] lights)
+        {
+            int count = 0;
+            foreach (Light light in lights) if (light.isActiveAndEnabled && light.name == "SupportLight" && light.range > 20f) count++;
+            return count;
+        }
+
         private static float Sky() => RenderSettings.ambientSkyColor.linear.maxColorComponent;
 
         // Kapıya uzaklık (eksi: ayağın içinde), galerinin ekseninde, göz yüksekliğinde.
@@ -126,7 +220,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             growth.Ledger.DeferUnreadyCells = false;
             new FacilityExplorer(growth).Open(Openings, false);
             growth.Ledger.DeferUnreadyCells = true;
-            FacilitySupport leg = null;
+            leg = null;
             foreach (FacilitySupport s in growth.Ledger.Facility.Supports) if (s.IsBuilt && s.Layout.IsOpen) leg = s;
             Assert.IsNotNull(leg, "kurulu ayak yok");
             door = growth.Ledger.Pieces[leg.PieceIndex].Sockets[leg.Layout.Entry];

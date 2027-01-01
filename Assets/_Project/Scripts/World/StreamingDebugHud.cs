@@ -185,7 +185,7 @@ namespace ProjectProceduralPlaytime.World
             else builder.Append(s.ShadowedLampCount).Append(" gölgeli, ").Append(s.UnshadowedLampCount).Append(" gölgesiz (").Append(s.LastLampMs.ToString("F2")).Append(" ms)");
             if (s.TryGetLighting(out Core.Kit.KitLighting l, out bool isSupport))
             {
-                if (isSupport) builder.Append(", ayak satırı");
+                if (isSupport) builder.Append(", ayak: ").Append(s.SupportLightCount).Append(" ışık, ").Append(s.SupportShadowedCount).Append(" gölgeli");
                 else builder.Append(", ").Append(l.Kelvin).Append(" K, şiddet ").Append(l.Intensity).Append(", ortam ").Append(l.Ambient);
             }
 

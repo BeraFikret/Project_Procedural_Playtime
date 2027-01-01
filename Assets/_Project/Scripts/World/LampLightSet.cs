@@ -43,6 +43,21 @@ namespace ProjectProceduralPlaytime.World
             for (int i = 0; i < PoolSize; i++) pool[i] = new LampLight(root.transform);
         }
 
+        private int shadowLimit = MaxShadowed;
+
+        /// <summary>Gölge haritası sınırı: taşıyıcı ayak görünürken bir kısmı onundur (toplam 16).</summary>
+        public int ShadowLimit
+        {
+            get => shadowLimit;
+            set
+            {
+                if (shadowLimit == value) return;
+
+                shadowLimit = value;
+                isWaiting = true;
+            }
+        }
+
         public int ShadowedCount { get; private set; }
         public int UnshadowedCount { get; private set; }
         public float LastTickMs { get; private set; }
@@ -102,7 +117,7 @@ namespace ProjectProceduralPlaytime.World
                 }
 
                 light.IsWanted = true;
-                light.WantsShadow = shadowed < MaxShadowed && order[k].Distance <= ShadowRange + (light.WantsShadow ? Hysteresis : -Hysteresis);
+                light.WantsShadow = shadowed < shadowLimit && order[k].Distance <= ShadowRange + (light.WantsShadow ? Hysteresis : -Hysteresis);
                 if (light.WantsShadow) shadowed++;
             }
         }
@@ -120,7 +135,7 @@ namespace ProjectProceduralPlaytime.World
 
                 // Yeni ışık gölgesiyle doğar (duvardan sızarak belirmez); boş gölge yoksa bekler, sayı 16'yı aşmaz.
                 bool starts = light.Fade <= 0f;
-                if (light.IsWanted && light.WantsShadow && (light.HasShadow || shadowed < MaxShadowed))
+                if (light.IsWanted && light.WantsShadow && (light.HasShadow || shadowed < shadowLimit))
                 {
                     if (!light.HasShadow) shadowed++;
                     light.SetShadow(starts ? 1f : Mathf.Min(1f, light.Shadow + step));

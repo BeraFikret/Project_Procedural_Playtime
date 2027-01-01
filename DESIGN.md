@@ -1088,7 +1088,7 @@ tüpün 0.1 m altında, güç 9 × şiddet × (yükseklik / 3)^1.4) ve tavanı a
 
 **Ortam** (`WorldAtmosphere`): güneş kapalı; üç yönlü ortam ışığı (tablodaki değerin 1 / 0.8 / 0.6'sı, LINEAR) ve sis rengi (0.45'i)
 oyuncunun alanından gelir, 2 sn'de geçer; kameranın arka planı sisle aynıdır. Işık renginin %55'i renk sıcaklığından, gerisi
-beyazdan gelir (göz alışması). Taşıyıcı ayakta ve açık büyük kapının 8 m yakınında lamba yoktur: nötr görünümün 0.7 katı.
+beyazdan gelir (göz alışması). Taşıyıcı ayak ayrıdır (aşağıda).
 Sis mesafesi ve EndlessFall'un yaklaştırması değişmedi.
 
 **Ayarlar** `Tools/ProjectProceduralPlaytime/Işık Kur` (`LightingSetupMenu`) ile yazılır: SSAO 0.55 / 0.5 m (1.0 köşelerde siyah ve
@@ -1109,3 +1109,35 @@ değerleri.
 
 **Bilinen sınırlar:** iki komşu hücre 1/7 olasılıkla aynı katmandadır; 25-45 m'deki gölgesiz ışık o zaman duvardan sızabilir.
 Noclip'te bütün hücreler çizilirken (B) kare bu bütçeyi aşar.
+
+### Taşıyıcı ayak
+
+Ayakta karanlık esastır: ışık almayan yer siyahtır, derinliği kapıların çift lambaları anlatır. Core: `SupportLampPlanner`,
+`SupportLampRule` (yerler ve oranlar); World: `SupportLightSet`, `SupportLight`, `SupportMouths`, `Shaders/LampHalo`. Parlaklıklar
+`Koridor_Kiti.asset`, "Support" satırındadır. Yerleşim, kayıt ve düşüşün mesafeleri değişmedi.
+
+**Geçiş** konumdandır: galeride büyük kapıya 80 m kala başlar, smoothstep ile eşikte ortam 0.004, sis 0.001 (LINEAR) olur; geri
+çıkarken aynı yoldan açılır. Sis mesafesi değişmez. Konum sıçrarsa (yan oda, uçuş) renk en çok 2 sn'de yetişir; ışınlanmada anında.
+
+**Lambalar** ayağın seed'i ve hücre kimliğinin saf fonksiyonudur (`HashChannel.SupportLamps`):
+
+| Lamba | Yer | Durum |
+|---|---|---|
+| Kapı | açıklığın iki yanında 1 m dışarıda, 3.5 m yukarıda, dik | hepsi yanar; %10'unda çiftten biri sönük |
+| Rampa | dış duvarda, yüzeyden 3 m, yolda en çok 20 m'de bir | yanan %55, titreyen %5; yanmayandan sonraki hep yanar (40 m güvencesi) |
+| Köprü | rampa ucunda, korkuluğun üstünde, 0.7 boy | %60 yanar |
+| Küp | altında, aşağı bakar | küplerin yarısında |
+| Yukarı | çıplak duvarda 60-100 m arayla, en üst kapıdan 250 m'ye kadar | çok sönük |
+
+En alt kapının 60 m altına ne lamba ne de ışığının menzili iner: taşınma karesinde sisin içinde ışık ve hale yoktur (test edilir).
+
+**Işıklar:** kapı başına tek geniş spot (168°, 28 m), korkuluğun 2 m ötesinden duvara bakar; bütün kapılarınki hep açıktır, en
+yakın 6'sı gölgeli. Küçük lambaların en yakın 12'si gerçek ışık, 4'ü gölgeli. URP gölgeyi kameradan 50 m ötede söndürdüğü için
+78 m'den uzaktaki kapıya gölge haritası ayrılmaz. Toplam 16 sınırı ortaktır: koridor lambaları ayaktan kalanı kullanır. Işıklar
+yalnızca ayağın katmanını aydınlatır; uzak halkanın duvarları da o katmandadır. Oyuncunun çevresinde 4 m'lik dolgu ışığı
+(`fillPower`, 0 = kapalı).
+
+**Hale ve toz** tek çağrıdır (`RenderMeshPrimitives` + StructuredBuffer): toplamalı, uzakta en az 3.5 piksel yarıçap, sisle söner;
+lambanın görünürlüğü derinlik dokusundan 5 örnekle bulunur. Toz (150) ışığını CPU'da yakındaki ışıklardan alır, karanlıkta çizilmez.
+
+Kare (aynı makine): ayak 4.67 ms, sahanlıktan ayağın ortasına 5.18 ms (CPU 3.11); yönetici 0.16 ms.

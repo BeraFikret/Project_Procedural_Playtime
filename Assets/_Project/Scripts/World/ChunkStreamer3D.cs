@@ -106,6 +106,7 @@ namespace ProjectProceduralPlaytime.World
         private KitViewSet kitViews;
         private LampLightSet lampLights;
         private SupportMouths mouths;
+        private SupportLightSet supportLights;
         private Material litCeiling;
         private bool isLampLit = true;
 
@@ -437,8 +438,22 @@ namespace ProjectProceduralPlaytime.World
         public void CollectLitLampCells(List<ulong> output) => lampLights?.CollectLitCells(output);
 
         /// <summary>Lambaların kare işi; Update çağırır (testler bellek ayırmadığını bununla ölçer).</summary>
-        public void TickLamps(float deltaTime) =>
-            lampLights?.Tick(target.position, TargetCell != null ? TargetCell.Id : 0UL, IsLampLit, deltaTime, Time.time);
+        public void TickLamps(float deltaTime)
+        {
+            if (lampLights == null) return;
+
+            lampLights.ShadowLimit = LampLightSet.MaxShadowed - supportLights.ReservedShadows;
+            lampLights.Tick(target.position, TargetCell != null ? TargetCell.Id : 0UL, IsLampLit, deltaTime, Time.time);
+            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.ShadowedCount, deltaTime, Time.time);
+        }
+
+        /// <summary>Ayağın gerçek ışıkları ve bunlardan gölgeli olanlar (HUD, testler).</summary>
+        public int SupportLightCount => supportLights != null ? supportLights.LightCount : 0;
+        public float LastSupportLightMs => supportLights != null ? supportLights.LastTickMs : 0f;
+        public int SupportShadowedCount => supportLights != null ? supportLights.ShadowedCount : 0;
+
+        /// <summary>Ayakta şu an ışık veren her şey: haleler (erim 0) ve gerçek ışıklar (erim = menzil); testler için.</summary>
+        public void CollectSupportGlow(List<(Vector3 Position, float Reach)> output) => supportLights?.CollectGlow(output);
 
         /// <summary>
         /// Oyuncunun bulunduğu alanın ışığı. isSupport: taşıyıcı ayakta (alanı yok, kendi satırı var). Kitsiz yerde
@@ -1013,6 +1028,7 @@ namespace ProjectProceduralPlaytime.World
             modules?.Destroy();
             kitViews?.Destroy();
             lampLights?.Destroy();
+            supportLights?.Destroy();
             if (litCeiling != null) Destroy(litCeiling);
         }
 
@@ -1075,6 +1091,7 @@ namespace ProjectProceduralPlaytime.World
                 geometryBuilder.SeparateRails = true;
                 lampLights = new LampLightSet(transform, kitViews);
                 mouths = new SupportMouths(growth.Ledger);
+                supportLights = new SupportLightSet(transform, kit, growth.Ledger);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
                 ApplyLampLit();
             }
@@ -1210,6 +1227,7 @@ namespace ProjectProceduralPlaytime.World
             doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
             modules?.Sync(rendered);
             kitViews?.Sync(rendered, prepared);
+            supportLights?.Sync(rendered, prepared);
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
             nextLoadIndex = 0;

@@ -19,14 +19,14 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Lambaların rengi: soğuk beyaz, hafif mavi-yeşil.")]
         [SerializeField] private Color lampColor = new Color(0.86f, 1f, 0.97f);
         [Tooltip("Büyük kapının ışığı: güç ve menzil (metre).")]
-        [Range(0f, 60f)] [SerializeField] private float doorPower = 12f;
+        [Range(0f, 60f)] [SerializeField] private float doorPower = 34f;
         [Range(8f, 40f)] [SerializeField] private float doorRange = 28f;
         [Tooltip("Rampa, köprü ve küp lambalarının gücü.")]
-        [Range(0f, 30f)] [SerializeField] private float smallPower = 5f;
+        [Range(0f, 30f)] [SerializeField] private float smallPower = 9f;
         [Tooltip("Lambaların halesi (0: kapalı).")]
         [Range(0f, 4f)] [SerializeField] private float halo = 1f;
         [Tooltip("Oyuncunun çevresindeki çok zayıf dolgu ışığı (0: kapalı).")]
-        [Range(0f, 1f)] [SerializeField] private float fillPower = 0.03f;
+        [Range(0f, 1f)] [SerializeField] private float fillPower = 0.14f;
         [Range(1f, 10f)] [SerializeField] private float fillRange = 4f;
         [Tooltip("Kameranın çevresindeki toz parçacığı sayısı (0: kapalı) ve parlaklığı.")]
         [Range(0, 500)] [SerializeField] private int dustCount = 150;
