@@ -139,6 +139,16 @@ namespace ProjectProceduralPlaytime.World
             UpdateShown();
         }
 
+        /// <summary>Bütün parçaları bırakır; görünümler kare kare havuza döner.</summary>
+        public void Clear()
+        {
+            queue.Clear();
+            nextIndex = 0;
+            covered.Clear();
+            covered.AddRange(loaded);
+            for (int i = 0; i < covered.Count; i++) Unload(covered[i]);
+        }
+
         public void UpdateLayers()
         {
             foreach (ChunkView3D view in views.Values) view.SetLayer(layers.Of(view.Part.CellId));

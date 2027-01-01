@@ -6,6 +6,8 @@ using ProjectProceduralPlaytime.Core.Facility;
 using ProjectProceduralPlaytime.Core.Generation;
 using ProjectProceduralPlaytime.Core.Geometry;
 using ProjectProceduralPlaytime.Core.Growth;
+using ProjectProceduralPlaytime.Core.Interiors;
+using ProjectProceduralPlaytime.Core.Streaming;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEngine;
@@ -15,7 +17,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 {
     /// <summary>
     /// Ucu açık taşıyıcı ayakta sonsuz düşüş (DESIGN.md bölüm 19): en alt kapının sahanlığının ucundan (korkuluğun ötesi)
-    /// atlanır. Tam 4 taşınma, sonra son basılan sahanlık (~18 s); hiçbir şeye çarpmaz, hız (en çok 60 m/sn) ve bakış
+    /// atlanır. Tam 4 taşınma, sonra ya ayağın tepesinden sürer ya da (ReturnToLanding, eski davranış) son basılan sahanlık (~18 s); hiçbir şeye çarpmaz, hız (en çok 60 m/sn) ve bakış
     /// sürekli; taşınma karesinden önce ve sonra yaklaşmış sisin içinde kapı, rampa, catwalk ya da küp yoktur ve görünen
     /// parça kümesi (kameraya göre) aynıdır; o karelerde sisin içinde ışık ve hale de yoktur. Noclip açıkken taşınma ve dönüş yok. Uzak halka açık (sahnedeki gibi).
     /// </summary>
@@ -26,6 +28,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private const int Openings = 1000;
         private readonly List<ChunkView3D> shown = new List<ChunkView3D>();
         private float lowestDoorY;
+        private Shaft legShaft;
+        private ShaftInterior legInterior;
+        private StructureCell legCell;
 
         [UnityTest]
         [Timeout(1800000)]
@@ -33,6 +38,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             yield return Prepare();
             EndlessFall fall = targetObject.GetComponent<EndlessFall>();
+            fall.ReturnToLanding = true;
             FacilitySupportOpening open = streamer.Growth.Ledger.Facility.Catalog.Support.Open;
             Vector3 safe = fall.LastSafePosition;
             Quaternion rotation = body.rotation;
@@ -123,6 +129,174 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.That(body.linearVelocity.magnitude, Is.LessThan(0.5f), "dönünce düşmeye devam ediyor");
             Assert.That(fall.WrapsSinceSafe, Is.Zero, "sayaç sıfırlanmadı");
             Assert.That(RenderSettings.fogEndDistance, Is.EqualTo(streamer.FogEndMeters).Within(0.01f), "dönünce sis normale dönmedi");
+        }
+
+        /// <summary>
+        /// Tur bitince düşüş tepeden sürer: boş bir sütunda 2 tam tur. Hız ve bakış sürekli, yatay konum aynı; tepeye taşınma
+        /// karesinden önce ve sonra sisin içinde ışık, hale ve içerik yok, sis aynı, borunun duvarında eksik parça yok.
+        /// </summary>
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator TurBitince_TepedenSurer_IkiTamTur_HizVeBakisSurekli_SisIcindeIsikYok()
+        {
+            yield return Prepare();
+            EndlessFall fall = targetObject.GetComponent<EndlessFall>();
+            FacilitySupportOpening open = streamer.Growth.Ledger.Facility.Catalog.Support.Open;
+            Vector3 column = FreeColumn();
+            body.position = column;
+            targetObject.transform.position = column;
+            body.linearVelocity = Vector3.zero;
+            yield return new WaitForFixedUpdate();
+            yield return null;
+
+            Quaternion rotation = body.rotation;
+            float highestDoorY = (float)legShaft.Segments[0].StartY, start = Time.time, previousVy = body.linearVelocity.y, previousFog = fall.FogEndMeters;
+            float worstFogStep = 0f, worstMs = 0f, loopMs = 0f, previousY = body.position.y, lastMove = 0f;
+            int loops = 0, wraps = fall.WrapCount, glowInFog = 0, contentInFog = 0, missing = 0, frames = 0, passedLit = 0;
+            int glowBefore = GlowWithin(previousFog);
+            Snapshot(previousFog, 0f, out bool contentBefore);
+            while (loops < 2 || body.position.y > lowestDoorY - 50f)
+            {
+                yield return null;
+                frames++;
+                Assert.Less(Time.time - start, 90f, $"2 tur bitmedi ({loops} tur, {fall.WrapCount} taşınma, y {body.position.y:F0})");
+                float vy = body.linearVelocity.y, fog = fall.FogEndMeters;
+                Assert.That(vy - previousVy, Is.LessThan(0.5f), $"{Time.time - start:F1} s, y {body.position.y:F0}: hız sıçradı ({previousVy:F2} → {vy:F2}); takıldı");
+                Assert.That(Quaternion.Angle(rotation, body.rotation), Is.LessThan(0.01f), "bakış döndü");
+                Assert.That(new Vector2(body.position.x - column.x, body.position.z - column.z).magnitude, Is.LessThan(0.01f), "yatayda kaydı");
+                int glow = GlowWithin(fog);
+                Snapshot(fog, 0f, out bool content);
+                float ms = streamer.LastBuildMs + (streamer.LastRefreshFrame == Time.frameCount ? streamer.LastRefreshMs : 0f);
+                worstMs = Mathf.Max(worstMs, ms);
+                bool looped = fall.LoopCount != loops, wrapped = fall.WrapCount != wraps;
+                if (looped || wrapped)
+                {
+                    glowInFog += glowBefore + glow;
+                    if (content || contentBefore) contentInFog++;
+                    missing += MissingWalls(fog);
+                    Assert.That(fog, Is.EqualTo(previousFog).Within(0.01f), "sis taşınma karesinde değişti");
+                }
+                else
+                {
+                    worstFogStep = Mathf.Max(worstFogStep, Mathf.Abs(fog - previousFog) - 2.2f * lastMove);
+                }
+
+                if (looped)
+                {
+                    loops = fall.LoopCount;
+                    loopMs = Mathf.Max(loopMs, ms);
+                    Assert.That(fall.WrapCount, Is.EqualTo(loops * open.WrapRepeats), "turdaki taşınma sayısı");
+                    Assert.That(vy, Is.LessThan(-59f), "tepeye hızını yitirerek vardı");
+                    Assert.That(body.position.y, Is.InRange(highestDoorY + open.TopStartMeters - 5f, highestDoorY + open.TopStartMeters + 0.1f), "varış yüksekliği");
+                    Assert.That(fog, Is.EqualTo(open.TopFogEndMeters).Within(0.01f), "tepedeki sis");
+                }
+
+                wraps = fall.WrapCount;
+                if (loops > 0 && body.position.y < highestDoorY && body.position.y > lowestDoorY) passedLit = Mathf.Max(passedLit, glow);
+                glowBefore = glow;
+                contentBefore = content;
+                previousVy = vy;
+                previousFog = fog;
+                // Sis LateUpdate'te yazılır: bu karede okunan sis önceki karenin konumunundur.
+                lastMove = looped || wrapped ? 0f : Mathf.Abs(body.position.y - previousY);
+                previousY = body.position.y;
+            }
+
+            TestContext.WriteLine($"{loops} tur, {fall.WrapCount} taşınma, {frames} kare, {Time.time - start:F1} s; taşınmalarda sisin içinde ışık ve hale {glowInFog}, içerik {contentInFog}, " +
+                                  $"eksik duvar {missing}; kapıların yanından geçerken en çok {passedLit} ışık; akışın en uzun karesi {worstMs:F2} ms (tepeye taşınmada {loopMs:F2}), sisin fazla adımı {worstFogStep:F3} m");
+            Assert.That(glowInFog, Is.Zero, "taşınma karesinde görünen ışık");
+            Assert.That(contentInFog, Is.Zero, "taşınma karesinde görünen kapı, rampa, köprü ya da küp");
+            Assert.That(missing, Is.Zero, "taşınma karesinde duvar eksik");
+            Assert.That(passedLit, Is.GreaterThan(0), "kapıların yanından geçerken ışık yok");
+            Assert.That(worstFogStep, Is.LessThan(0.05f), "sis sıçradı");
+            Assert.That(fall.LoopsSinceSafe, Is.EqualTo(2));
+            Assert.That(fall.ReturnCount, Is.Zero);
+        }
+
+        /// <summary>Tepeden süren oyuncu rampaya düşünce orada durur ve sayaçlar sıfırlanır (sahanlığın ucundan atlayanın sütunu).</summary>
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator TepedenDusen_RampadaDurur_SayacSifirlanir()
+        {
+            yield return Prepare();
+            EndlessFall fall = targetObject.GetComponent<EndlessFall>();
+            Vector3 from = fall.LastSafePosition;
+            body.position = from + Vector3.down * 5f;
+            targetObject.transform.position = body.position;
+            float start = Time.time;
+            while (fall.LoopCount == 0 || fall.AirSeconds > 0f)
+            {
+                yield return null;
+                Assert.Less(Time.time - start, 60f, $"bir yere inmedi (y {body.position.y:F0}, {fall.LoopCount} tur)");
+            }
+
+            Vector3 landed = body.position;
+            yield return new WaitForSeconds(1f);
+            TestContext.WriteLine($"{Time.time - start:F1} s sonra y {landed.y:F1} m'de durdu (en alt kapı {lowestDoorY:F1}); 1 s'de {(body.position - landed).magnitude:F2} m kaydı");
+            Assert.That(landed.y, Is.GreaterThan(lowestDoorY - 1f), "rampanın altına geçti");
+            Assert.That((body.position - landed).magnitude, Is.LessThan(1f), "durmadı");
+            Assert.That(fall.LoopCount, Is.EqualTo(1));
+            Assert.That(fall.LoopsSinceSafe, Is.Zero, "tur sayacı sıfırlanmadı");
+            Assert.That(fall.WrapsSinceSafe, Is.Zero, "taşınma sayacı sıfırlanmadı");
+            Assert.That(fall.ReturnCount, Is.Zero);
+        }
+
+        // Ayağın içinde, en üstten en alta hiçbir şeye çarpmadan düşülebilen sütun (rampanın içinde, küp ve köprülerden 1.5 m uzak).
+        private Vector3 FreeColumn()
+        {
+            var solids = new List<ConvexSolid>(legInterior.HangingSolids);
+            legInterior.AddSolids(legCell.Bounds, solids);
+            float cx = (float)legShaft.Room.CenterXMeters, cz = (float)legShaft.Room.CenterZMeters;
+            float reach = (float)(legCell.Bounds.Max.X - legCell.Bounds.Min.X) * 0.5f - legShaft.Spec.RampWidth / 16f - 6f;
+            for (float r = reach; r > 0f; r -= 4f)
+            {
+                for (int i = 0; i < 48; i++)
+                {
+                    float x = cx + r * Mathf.Cos(i * Mathf.PI / 24f), z = cz + r * Mathf.Sin(i * Mathf.PI / 24f);
+                    bool free = true;
+                    foreach (ConvexSolid s in solids)
+                    {
+                        if (x < s.Bounds.Min.X - 1.5 || x > s.Bounds.Max.X + 1.5 || z < s.Bounds.Min.Z - 1.5 || z > s.Bounds.Max.Z + 1.5) continue;
+                        free = false;
+                        break;
+                    }
+
+                    if (free) return new Vector3(x, lowestDoorY - 5f, z);
+                }
+            }
+
+            throw new AssertionException("boş sütun yok");
+        }
+
+        // Sisin içinde duvarı olup da çizilmeyen parça sayısı.
+        private int MissingWalls(float fog)
+        {
+            WorldSettings s = WorldSettings.Default;
+            Vector3 eye = body.position + Vector3.up * 0.6f;
+            var builder = new StructureGeometryBuilder();
+            var geometry = new StructureGeometry();
+            int cx = Mathf.FloorToInt(eye.x / (float)s.ChunkWorldSizeMeters), cy = Mathf.FloorToInt(eye.y / (float)s.ChunkHeightMeters);
+            int cz = Mathf.FloorToInt(eye.z / (float)s.ChunkWorldSizeMeters);
+            int rx = Mathf.CeilToInt(fog / (float)s.ChunkWorldSizeMeters), ry = Mathf.CeilToInt(fog / (float)s.ChunkHeightMeters), missing = 0;
+            for (int x = cx - rx; x <= cx + rx; x++)
+            {
+                for (int y = cy - ry; y <= cy + ry; y++)
+                {
+                    for (int z = cz - rx; z <= cz + rx; z++)
+                    {
+                        var chunk = new Chunk3Coord(x, y, z);
+                        Aabb bounds = Chunk3Math.BoundsOf(s, chunk);
+                        if (Distance(eye, chunk) >= fog || !legCell.Bounds.TouchesRegion(bounds)) continue;
+
+                        var part = new CellPart(chunk, legCell.Id);
+                        if (streamer.IsNearCovering(part) || streamer.IsFarShowing(part)) continue;
+                        builder.Build(legCell, bounds, geometry, true);
+                        if (!geometry.IsEmpty) missing++;
+                    }
+                }
+            }
+
+            return missing;
         }
 
         /// <summary>
@@ -240,6 +414,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var shape = (FacilitySupportShape)piece.Shape;
             LedgerEntry e = piece.Entry;
             Shaft shaft = shape.ShaftOf(piece.CellIds[0], e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ);
+            legShaft = shaft;
+            legInterior = shape.InteriorOf(piece.CellIds[0], e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ);
+            legCell = piece.Cells[0];
             int last = shaft.Segments.Count - 1;
             double half = shaft.Spec.RampWidth / 32.0;
             shaft.GetSegmentLine(last, half, out Vec3 a, out Vec3 b);

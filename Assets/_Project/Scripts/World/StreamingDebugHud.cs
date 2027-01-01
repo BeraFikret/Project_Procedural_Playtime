@@ -171,7 +171,19 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Bekleyen kapı: ").Append(s.PendingDoorCount);
             AppendLore(s);
             AppendKit(s);
+            AppendFall();
         }
+
+        // Ayakta düşüş (GEÇİCİ döngü; ileride ölüm). Derinlik en üst kapıdan sayılır.
+        private void AppendFall()
+        {
+            if (fall == null && (doorInteractor == null || !doorInteractor.TryGetComponent(out fall)) || !fall.IsFalling) return;
+
+            builder.Append("\nDüşüş: tur ").Append(fall.LoopsSinceSafe + 1).Append(", taşınma ").Append(fall.WrapsSinceSafe).Append('/').Append(fall.WrapRepeats);
+            builder.Append(", derinlik ").Append(Mathf.RoundToInt(fall.DepthMeters)).Append(" m");
+        }
+
+        private EndlessFall fall;
 
         // Kit: çizilen örnekler, oyuncunun parçasının alanı ve yıpranması.
         private void AppendKit(ChunkStreamer3D s)

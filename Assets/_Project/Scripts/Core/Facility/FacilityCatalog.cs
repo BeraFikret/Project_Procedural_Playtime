@@ -330,6 +330,17 @@ namespace ProjectProceduralPlaytime.Core.Facility
             if (o.TopExtensionMeters < 16 || o.BottomExtensionMeters < 16) errors.Add($"{s.Id}: uzantılar en az 16 m olmalı.");
             if (o.WrapStepMeters <= 0 || o.WrapStepMeters % 32 != 0) errors.Add($"{s.Id}: taşıma adımı 32 m'nin (chunk) pozitif katı olmalı ({o.WrapStepMeters}).");
             if (o.WrapRepeats < 0 || o.MaxFallSpeed <= 0) errors.Add($"{s.Id}: taşınma sayısı negatif, düşme hızı sıfır olmamalı.");
+            if (o.TopFogEndMeters <= 0 || o.TopFogEndMeters > o.FogNearEndMeters) errors.Add($"{s.Id}: tepedeki sis 0 ile yaklaşmış sis arasında olmalı ({o.TopFogEndMeters} m).");
+            if (o.TopStartMeters + o.TopFogEndMeters > o.TopExtensionMeters)
+            {
+                errors.Add($"{s.Id}: tepeye taşınınca borunun üst ucu görünür ({o.TopStartMeters} + {o.TopFogEndMeters} > {o.TopExtensionMeters} m).");
+            }
+
+            if (o.TopStartMeters - o.TopFogEndMeters < o.Hanging.AboveMeters)
+            {
+                errors.Add($"{s.Id}: tepeye taşınınca küpler görünür ({o.TopStartMeters} - {o.TopFogEndMeters} < {o.Hanging.AboveMeters} m).");
+            }
+
             if (o.WrapStepMeters >= o.WrapDepthMeters) errors.Add($"{s.Id}: taşınma adımı derinlikten küçük olmalı ({o.WrapStepMeters} ≥ {o.WrapDepthMeters} m).");
 
             // Sis: D-FogFrom'da normal, D-FogFull'da en yakın; taşınmanın iki ucu da sabit bölgede olmalı (sis taşınmada değişmez).

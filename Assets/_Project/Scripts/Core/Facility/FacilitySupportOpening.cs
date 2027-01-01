@@ -7,12 +7,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
     /// TopExtensionMeters üstüne, en alt kapının BottomExtensionMeters altına çıplak duvar olarak uzar.
     /// <para>
     /// Sonsuz düşüş: en alt kapının (D) WrapDepthMeters altına inen oyuncu fark edilmeden WrapStepMeters yukarı taşınır;
-    /// bu WrapRepeats kez olur, sonra yeniden o derinliğe inen oyuncu son bastığı güvenli yere döner (GEÇİCİ; ileride
-    /// ölüm). Düşme hızı en çok MaxFallSpeed m/sn.
+    /// bu WrapRepeats kez olur, sonra yeniden o derinliğe inen oyuncu en üst kapının TopStartMeters üstüne taşınır ve ayağın
+    /// içinden yeniden düşer (GEÇİCİ; ileride ölüm). Düşme hızı en çok MaxFallSpeed m/sn.
     /// </para>
     /// <para>
     /// Sis: ayağın içinde D-FogFromMeters'ın altında sis yumuşakça yaklaşır; D-FogFullMeters'ta bitişi FogNearEndMeters
     /// (başlangıcı bitişin yarısı), daha aşağıda sabit. Normal sis ViewMeters'ta biter. Hanging: asılı küpler.
+    /// Tepeye taşınma karesinde sis iki yanda da TopFogEndMeters'tadır: ne en üst kapı (ve üstündeki lambalar, küpler) ne de
+    /// borunun üst ucu görünür; aşağı indikçe açılır.
     /// TopExtensionMeters 0 ise ayak kapaklıdır (eski biçim). Değişmez.
     /// </para>
     /// </summary>
@@ -20,8 +22,10 @@ namespace ProjectProceduralPlaytime.Core.Facility
     {
         public FacilitySupportOpening(int topExtensionMeters, int bottomExtensionMeters, int wrapDepthMeters, int wrapStepMeters,
             int wrapRepeats, int viewMeters, int maxFallSpeed, int fogFromMeters, int fogFullMeters, int fogNearEndMeters,
-            HangingRule hanging)
+            HangingRule hanging, int topStartMeters = 404, int topFogEndMeters = 190)
         {
+            TopStartMeters = topStartMeters;
+            TopFogEndMeters = topFogEndMeters;
             TopExtensionMeters = topExtensionMeters;
             BottomExtensionMeters = bottomExtensionMeters;
             WrapDepthMeters = wrapDepthMeters;
@@ -44,7 +48,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Taşınma adımı (m; 32'nin katı, chunk ızgarası bozulmasın).</summary>
         public int WrapStepMeters { get; }
 
-        /// <summary>Kaç taşınmadan sonra son güvenli yere dönülür.</summary>
+        /// <summary>Kaç taşınmadan sonra düşüş tepeden sürer (GEÇİCİ; ileride ölüm).</summary>
         public int WrapRepeats { get; }
 
         /// <summary>Normal görüş: sisin bittiği yer (ChunkStreamer3D.farRangeMeters). Yalnızca denetim için.</summary>
@@ -60,6 +64,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>Yaklaşmış sisin bitişi (m).</summary>
         public int FogNearEndMeters { get; }
+
+        /// <summary>Tepeden sürerken başlangıç: en üst kapının bu kadar üstü (m).</summary>
+        public int TopStartMeters { get; }
+
+        /// <summary>Tepeye taşınma karesinde sisin bitişi (m).</summary>
+        public int TopFogEndMeters { get; }
 
         public HangingRule Hanging { get; }
 

@@ -26,7 +26,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         /// <summary>En üst kapının yukarısındaki tek lambaların dikey aralığı ve en yükseği.</summary>
         public int UpperGapMin { get; set; } = 60;
         public int UpperGapMax { get; set; } = 100;
-        public int UpperLimit { get; set; } = 250;
+        public int UpperLimit { get; set; } = 200;
 
         /// <summary>
         /// En alt kapının bu kadar altında karanlık başlar: ne lamba ne de lambanın aydınlattığı yer bunun altına iner
