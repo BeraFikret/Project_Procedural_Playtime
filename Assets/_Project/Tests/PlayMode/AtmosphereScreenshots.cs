@@ -47,6 +47,23 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return Shoot("fener-5-ayak", at, new Vector3((float)leg.CenterXMeters, at.y - 8f, (float)leg.CenterZMeters), true);
         }
 
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator Olay()
+        {
+            yield return Begin();
+            FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.EskiTesis, 1.6f, 0, out Vector3 eye, out Vector3 look, out _);
+            yield return Shoot("olay-0-once", eye, look, false);
+            var power = streamer.GetComponent<PowerEvent>();
+            Assert.IsTrue(power.Begin(4f));
+            float start = Time.time;
+            for (int shotIndex = 1; shotIndex <= 4; shotIndex++)
+            {
+                while (Time.time < start + 0.02f + shotIndex * 0.45f) yield return null;
+                Save($"olay-{shotIndex}");
+            }
+        }
+
         private IEnumerator Begin()
         {
             IgnoreUnless("PPP_SCREENSHOTS");

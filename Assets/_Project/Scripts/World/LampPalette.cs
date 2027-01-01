@@ -25,6 +25,8 @@ namespace ProjectProceduralPlaytime.World
         private readonly KitHistory history;
         private readonly Material source;
 
+        /// <summary>Rengin alanı.</summary>
+        public string[] Areas { get; } = new string[MaxTints];
         public Color[] Colors { get; } = new Color[MaxTints];
 
         /// <summary>Aynı renkler, LINEAR.</summary>
@@ -53,6 +55,7 @@ namespace ProjectProceduralPlaytime.World
 
             tint = byArea.Count;
             byArea.Add(areaId, tint);
+            Areas[tint] = areaId;
             KitLighting lighting = history.RuleOf(areaId).Lighting;
             Color linear = LinearTint(lighting);
             Linear[tint] = linear;

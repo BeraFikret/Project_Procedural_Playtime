@@ -61,8 +61,8 @@ namespace ProjectProceduralPlaytime.World
         private readonly int[] casterCounts = new int[KeyCount];
         private readonly Matrix4x4[][] tubes = new Matrix4x4[LampPalette.BucketCount][];
         private readonly int[] tubeCounts = new int[LampPalette.BucketCount];
-        private readonly List<(Matrix4x4 Matrix, int Tint, float Phase)> flickering = new List<(Matrix4x4, int, float)>();
-        private readonly List<(Vector3 Position, int Tint, float Phase)> farTubes = new List<(Vector3, int, float)>();
+        private readonly List<(Matrix4x4 Matrix, int Tint, float Phase, bool Steady)> flickering = new List<(Matrix4x4, int, float, bool)>();
+        private readonly List<(Vector3 Position, int Tint, float Phase, bool Steady)> farTubes = new List<(Vector3, int, float, bool)>();
         private readonly HaloBatch halos;
         private readonly float tubeOut;
         // Menzilinin sonundaki örnekler: her kare uzaklığa göre ölçeklenip buffers'ın sonuna yazılır.
@@ -148,6 +148,10 @@ namespace ProjectProceduralPlaytime.World
 
         public LampPalette Palette { get; }
 
+        /// <summary>Elektrik olayı: lambaların parlaklığı buradan sorulur.</summary>
+        public LampOutage Outage { get; } = new LampOutage();
+        private bool wasLive;
+
         /// <summary>Örnek listesi (ve görünen lambalar) her yenilendiğinde artar.</summary>
         public int LampVersion { get; private set; }
 
@@ -166,6 +170,33 @@ namespace ProjectProceduralPlaytime.World
                     if ((slice.Merged.Position - from).sqrMagnitude <= range * range) output.Add(slice);
                 }
             }
+        }
+
+        /// <summary>İleride (en yakın), aynı katta, yanan tek bir lamba; küçük olay için.</summary>
+        public bool TryFindLamp(Vector3 from, Vector3 forward, float near, float far, out float phase)
+        {
+            phase = 0f;
+            float best = far;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Bounds.SqrDistance(from) > far * far) continue;
+
+                foreach (LampSlice slice in view.Slices)
+                {
+                    foreach (LampSource lamp in slice.Members)
+                    {
+                        Vector3 way = lamp.Position - from;
+                        if (Mathf.Abs(way.y) > 6f || !Outage.Affects(Palette.Areas[lamp.Tint]) || lamp.Steady - lamp.SteadyB <= 0f) continue;
+                        way.y = 0f;
+                        float distance = way.magnitude;
+                        if (distance < near || distance >= best || Vector3.Dot(way, forward) < 0.9f * distance) continue;
+                        best = distance;
+                        phase = lamp.Phase;
+                    }
+                }
+            }
+
+            return best < far;
         }
 
         /// <summary>Son karede çizilen örnek sayısı.</summary>
@@ -235,6 +266,7 @@ namespace ProjectProceduralPlaytime.World
             long start = Stopwatch.GetTimestamp();
             target = targetPosition;
             bool worked = PlanWithinBudget(start);
+            if (wasLive != Outage.IsLive) isDirty = true; // Yanan tüpler olay boyunca her kare kovalanır.
             if ((targetPosition - builtAt).sqrMagnitude > RebuildStep * RebuildStep) isDirty = true;
 
             // Plan yapılan karede liste yenilenmez (iki iş aynı kareye binmesin); plan bitince ya da yerinden oynayınca.
@@ -332,6 +364,7 @@ namespace ProjectProceduralPlaytime.World
 
                 float share = isPair ? PairShare : 1f, steady = 0f, flicker = 0f;
                 Add(a);
+                float steadyA = steady, flickerA = flicker;
                 if (isPair) Add(b);
 
                 Vector3 facing = KitCellView.ToVector(a.Facing);
@@ -339,7 +372,7 @@ namespace ProjectProceduralPlaytime.World
                 Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5) + facing * (onWall ? OffWall : BelowTube);
                 ulong id = Core.Hashing.WorldHash.Mix64(cellId + (ulong)i);
                 result.Add(new LampSource(id, cellId, position, onWall ? (facing + Vector3.down * WallDown).normalized : Vector3.down, height, steady, flicker,
-                    PhaseOf(a.State == KitLampState.Flickering ? a : b), tint, isPair));
+                    PhaseOf(a), tint, isPair, PhaseOf(b), steady - steadyA, flicker - flickerA));
 
                 void Add(in KitLamp lamp)
                 {
@@ -433,6 +466,7 @@ namespace ProjectProceduralPlaytime.World
         {
             isDirty = false;
             builtAt = target;
+            wasLive = Outage.IsLive;
             Array.Clear(counts, 0, counts.Length);
             Array.Clear(casterCounts, 0, casterCounts.Length);
             Array.Clear(shrinkingCounts, 0, shrinkingCounts.Length);
@@ -547,10 +581,10 @@ namespace ProjectProceduralPlaytime.World
                 var state = (KitLampState)view.Tubes[i];
                 if (state <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
                 {
-                    farTubes.Add(((Vector3)m.GetColumn(3) + (Vector3)m.GetColumn(2) * tubeOut, view.Tint, state == KitLampState.Flickering ? view.Phases[i] : -1f));
+                    farTubes.Add(((Vector3)m.GetColumn(3) + (Vector3)m.GetColumn(2) * tubeOut, view.Tint, view.Phases[i], state == KitLampState.Lit));
                 }
 
-                if (state == KitLampState.Flickering) flickering.Add((m, view.Tint, view.Phases[i]));
+                if (state == KitLampState.Flickering || (wasLive && state == KitLampState.Lit)) flickering.Add((m, view.Tint, view.Phases[i], state == KitLampState.Lit));
                 else AddTube(LampPalette.BucketOf(view.Tint, state == KitLampState.Lit ? 2 : 0), tubeCounts, m);
             }
         }
@@ -567,8 +601,8 @@ namespace ProjectProceduralPlaytime.World
             Array.Copy(tubeCounts, frameTubes, tubeCounts.Length);
             for (int i = 0; i < flickering.Count; i++)
             {
-                (Matrix4x4 matrix, int tint, float phase) = flickering[i];
-                AddTube(LampPalette.BucketOf(tint, LampFlicker.LevelIndex(phase, Time.time)), frameTubes, matrix);
+                (Matrix4x4 matrix, int tint, float phase, bool steady) = flickering[i];
+                AddTube(LampPalette.BucketOf(tint, Outage.Index(Palette.Areas[tint], steady, phase, Time.time)), frameTubes, matrix);
             }
 
             int calls = 0;
@@ -594,9 +628,9 @@ namespace ProjectProceduralPlaytime.World
             halos.Clear();
             for (int i = 0; i < farTubes.Count; i++)
             {
-                (Vector3 position, int tint, float phase) = farTubes[i];
+                (Vector3 position, int tint, float phase, bool steady) = farTubes[i];
                 float share = Mathf.InverseLerp(HaloFrom, HaloFull, Vector3.Distance(position, target));
-                if (phase >= 0f) share *= LampFlicker.Level(LampFlicker.LevelIndex(phase, Time.time));
+                share *= Outage.Level(Palette.Areas[tint], steady, phase, Time.time);
                 if (share <= 0f) continue;
 
                 Color c = Palette.Linear[tint];

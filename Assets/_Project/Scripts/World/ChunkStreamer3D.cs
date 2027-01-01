@@ -448,6 +448,26 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak ve fener dahil; sığan en çok LampLightSet.AtlasUnits (testler).</summary>
         public int ShadowAtlasUnits => lampLights != null ? ReservedShadowUnits + lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
 
+        /// <summary>Elektrik olayının lambalara etkisi (PowerEvent yönetir; kitsizken null).</summary>
+        internal LampOutage Outage => kitViews?.Outage;
+
+        /// <summary>Oyuncunun bulunduğu yerin alanı; taşıyıcı ayakta LampOutage.SupportArea. Kitsiz yerde false.</summary>
+        internal bool TryGetLampArea(out string area)
+        {
+            area = null;
+            if (kitViews == null || TargetCell == null) return false;
+            if (IsSupport(TargetCell)) area = LampOutage.SupportArea;
+            else TryGetKitState(out area, out _);
+            return area != null;
+        }
+
+        /// <summary>İleride yanan tek bir lamba (küçük olay).</summary>
+        internal bool TryFindLamp(Vector3 from, Vector3 forward, float near, float far, out float phase)
+        {
+            phase = 0f;
+            return kitViews != null && kitViews.TryFindLamp(from, forward, near, far, out phase);
+        }
+
         /// <summary>Lambalar titrer mi (testler: parlaklık ölçerken kapatılır)?</summary>
         public bool IsFlickerOn
         {
@@ -1168,7 +1188,7 @@ namespace ProjectProceduralPlaytime.World
                 geometryBuilder.SeparateRails = true;
                 lampLights = new LampLightSet(transform, kitViews, layers);
                 mouths = new SupportMouths(growth.Ledger);
-                supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers);
+                supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers, kitViews.Outage);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
                 ApplyLampLit();
             }

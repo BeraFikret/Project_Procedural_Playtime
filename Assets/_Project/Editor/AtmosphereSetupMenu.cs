@@ -52,6 +52,13 @@ namespace ProjectProceduralPlaytime.EditorTools
                 EditorSceneManager.MarkSceneDirty(scene);
             }
 
+            if (!streamer.TryGetComponent(out PowerEvent power))
+            {
+                power = streamer.gameObject.AddComponent<PowerEvent>();
+                power.Configure(settings, streamer, flashlight, camera.transform);
+                EditorSceneManager.MarkSceneDirty(scene);
+            }
+
             if (scene.isDirty && !EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Sahne kaydedilemedi.");
             Debug.Log("Atmosfer kuruldu.");
         }

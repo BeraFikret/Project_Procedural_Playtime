@@ -27,4 +27,27 @@ MonoBehaviour:
     bounceRange: 9
     dustCount: 160
     dustBrightness: 1
+  powerEvent:
+    rows:
+    - area: ust_duzey
+      minutes: {x: 8, y: 15}
+      smallEvents: 0
+    - area: gizli
+      minutes: {x: 4, y: 8}
+      smallEvents: 1
+    - area: eski_tesis
+      minutes: {x: 2, y: 5}
+      smallEvents: 1
+    - area: Ayak
+      minutes: {x: 5, y: 10}
+      smallEvents: 0
+    blackout: {x: 0.1, y: 0.3}
+    chaos: {x: 10, y: 35}
+    dark: {x: 1, y: 3}
+    restore: 2
+    minimumGap: 60
+    smallMinutes: {x: 3, y: 8}
+    smallMeters: {x: 15, y: 30}
+    smallSeconds: {x: 20, y: 60}
+    reduceFlicker: 0
   haloShader: {fileID: 4800000, guid: d92142373a6b4f644812c65f6dec6b8e, type: 3}

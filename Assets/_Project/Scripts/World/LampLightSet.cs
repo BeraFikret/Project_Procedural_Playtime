@@ -118,8 +118,7 @@ namespace ProjectProceduralPlaytime.World
                 {
                     LampSource lamp = slice.Members[m];
                     float d = distances[index++];
-                    float level = lamp.Flickering > 0f ? LampFlicker.Level(LampFlicker.LevelIndex(lamp.Phase, time)) : 1f;
-                    float power = lamp.Steady + lamp.Flickering * level;
+                    float power = lamp.PowerAt(kit.Outage, kit.Palette.Areas[lamp.Tint], time);
 
                     // Tek lambalı dilimin uzak ışığı lambanın kendisidir; geçiş gerekmez.
                     float far = isSingle ? 0f : 1f - Share(d, PlainRange - Blend, PlainRange);
