@@ -11,35 +11,57 @@ namespace ProjectProceduralPlaytime.World
         public struct Row
         {
             [Tooltip("Alan kimliği; taşıyıcı ayak için \"Ayak\". Satırı olmayan alanda olay başlamaz ve lambaları etkilenmez.")]
-            public string area;
+            [SerializeField] private string area;
             [Tooltip("İki olay arası (oyun dakikası): bu aralıktan rastgele.")]
-            public Vector2 minutes;
+            [SerializeField] private Vector2 minutes;
             [Tooltip("Küçük olay (tek lamba söner) bu alanda olur mu?")]
-            public bool smallEvents;
+            [SerializeField] private bool smallEvents;
+
+            public string Area => area;
+            public Vector2 Minutes => minutes;
+            public bool SmallEvents => smallEvents;
+
+            public Row(string area, float minMinutes, float maxMinutes, bool smallEvents)
+            {
+                this.area = area;
+                minutes = new Vector2(minMinutes, maxMinutes);
+                this.smallEvents = smallEvents;
+            }
         }
 
-        public Row[] rows =
+        [SerializeField] private Row[] rows =
         {
-            new Row { area = Core.Facility.FacilityCatalog.UstDuzey, minutes = new Vector2(8f, 15f) },
-            new Row { area = Core.Facility.FacilityCatalog.Gizli, minutes = new Vector2(4f, 8f), smallEvents = true },
-            new Row { area = Core.Facility.FacilityCatalog.EskiTesis, minutes = new Vector2(2f, 5f), smallEvents = true },
-            new Row { area = LampOutage.SupportArea, minutes = new Vector2(5f, 10f) },
+            new Row(Core.Facility.FacilityCatalog.UstDuzey, 8f, 15f, false),
+            new Row(Core.Facility.FacilityCatalog.Gizli, 4f, 8f, true),
+            new Row(Core.Facility.FacilityCatalog.EskiTesis, 2f, 5f, true),
+            new Row(LampOutage.SupportArea, 5f, 10f, false),
         };
 
         [Tooltip("Aşamaların süreleri (saniye): kesinti, çılgın titreme, tam karanlık; geri dönüş en çok.")]
-        public Vector2 blackout = new Vector2(0.1f, 0.3f);
-        public Vector2 chaos = new Vector2(10f, 35f);
-        public Vector2 dark = new Vector2(1f, 3f);
-        public float restore = 2f;
+        [SerializeField] private Vector2 blackout = new Vector2(0.1f, 0.3f);
+        [SerializeField] private Vector2 chaos = new Vector2(10f, 35f);
+        [SerializeField] private Vector2 dark = new Vector2(1f, 3f);
+        [SerializeField] private float restore = 2f;
         [Tooltip("İki olay arası en az (saniye).")]
-        public float minimumGap = 60f;
+        [SerializeField] private float minimumGap = 60f;
 
         [Tooltip("Küçük olay: aralık (dakika), lambanın uzaklığı (metre), sönük kaldığı süre (saniye).")]
-        public Vector2 smallMinutes = new Vector2(3f, 8f);
-        public Vector2 smallMeters = new Vector2(15f, 30f);
-        public Vector2 smallSeconds = new Vector2(20f, 60f);
+        [SerializeField] private Vector2 smallMinutes = new Vector2(3f, 8f);
+        [SerializeField] private Vector2 smallMeters = new Vector2(15f, 30f);
+        [SerializeField] private Vector2 smallSeconds = new Vector2(20f, 60f);
 
         [Tooltip("Titremeyi azalt (erişilebilirlik): lambalar saniyede en çok 2.5 kez, hep aynı anda değişir.")]
-        public bool reduceFlicker;
+        [SerializeField] private bool reduceFlicker;
+
+        public Row[] Rows => rows;
+        public Vector2 Blackout => blackout;
+        public Vector2 Chaos => chaos;
+        public Vector2 Dark => dark;
+        public float Restore => restore;
+        public float MinimumGap => minimumGap;
+        public Vector2 SmallMinutes => smallMinutes;
+        public Vector2 SmallMeters => smallMeters;
+        public Vector2 SmallSeconds => smallSeconds;
+        public bool ReduceFlicker => reduceFlicker;
     }
 }

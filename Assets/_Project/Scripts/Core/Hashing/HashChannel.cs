@@ -76,6 +76,12 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         /// <summary>Taşıyıcı ayağın lambaları (Kit/SupportLampPlanner). Girdi: ayağın hücre kimliği.</summary>
         SupportLamps = 49,
 
+        // Atmosfer (bölüm 22): zemindeki su ve ikinci kit. Girdi: hücre kimliği.
+        KitWater = 50,
+        KitFixtures = 51,
+        KitClutter = 52,
+        KitDecorLamps = 53,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }

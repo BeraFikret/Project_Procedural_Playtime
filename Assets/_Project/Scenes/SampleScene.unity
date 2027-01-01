@@ -814,6 +814,7 @@ GameObject:
   - component: {fileID: 983008625}
   - component: {fileID: 983008626}
   - component: {fileID: 983008627}
+  - component: {fileID: 983008628}
   m_Layer: 0
   m_Name: Player
   m_TagString: Untagged
@@ -1059,6 +1060,21 @@ MonoBehaviour:
   surfaces:
     serializedVersion: 2
     m_Bits: 9
+--- !u!114 &983008628
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 983008616}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7b2599433851ec246b58bc389fe815fa, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.BodycamView
+  settings: {fileID: 11400000, guid: 3b3e71626d29a7f42a5fe43dac4738a0, type: 2}
+  view: {fileID: 87059384}
+  streamer: {fileID: 465088819}
 --- !u!1 &1381576934
 GameObject:
   m_ObjectHideFlags: 0

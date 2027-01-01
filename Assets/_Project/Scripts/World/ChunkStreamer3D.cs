@@ -404,6 +404,9 @@ namespace ProjectProceduralPlaytime.World
         public int KitDrawCallCount => kitViews != null ? kitViews.DrawCallCount : 0;
         public int KitColliderCount => kitViews != null ? kitViews.ColliderCount : 0;
 
+        /// <summary>Son karede suyu çizilen hücre sayısı.</summary>
+        public int VisibleWaterCount => kitViews != null ? kitViews.VisibleWater : 0;
+
         /// <summary>Kitin ana iş parçacığındaki son karesi ve plan bekleyen işi (ölçüm için).</summary>
         public float LastKitMs => kitViews != null ? kitViews.LastTickMs : 0f;
         public bool IsKitIdle => kitViews == null || kitViews.IsIdle;

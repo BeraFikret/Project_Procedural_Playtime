@@ -43,7 +43,7 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Sonraki olaya kalan süre (saniye); bu alanda olay yoksa -1.</summary>
         public float SecondsToNext => !IsRunning && TryGetRow(out PowerEventData.Row row)
-            ? Mathf.Max((1f - progress) * Interval(row.minutes, draw), settings.PowerEvent.minimumGap - sinceEnd)
+            ? Mathf.Max((1f - progress) * Interval(row.Minutes, draw), settings.PowerEvent.MinimumGap - sinceEnd)
             : -1f;
 
         public void Configure(AtmosphereSettings settings, ChunkStreamer3D streamer, Flashlight flashlight, Transform view)
@@ -60,7 +60,7 @@ namespace ProjectProceduralPlaytime.World
             if (!Prepare() || outage.IsActive) return false;
 
             PowerEventData data = settings.PowerEvent;
-            outage.Begin((uint)Next(), Time.time, Range(data.blackout), Mathf.Max(0f, seconds), Range(data.dark), data.restore, intensity);
+            outage.Begin((uint)Next(), Time.time, Range(data.Blackout), Mathf.Max(0f, seconds), Range(data.Dark), data.Restore, intensity);
             Started?.Invoke();
             return true;
         }
@@ -80,7 +80,7 @@ namespace ProjectProceduralPlaytime.World
                 return;
             }
 
-            LampFlicker.IsReduced = settings.PowerEvent.reduceFlicker;
+            LampFlicker.IsReduced = settings.PowerEvent.ReduceFlicker;
             random = (ulong)DateTime.Now.Ticks;
             draw = Unit();
             smallDraw = Unit();
@@ -93,7 +93,7 @@ namespace ProjectProceduralPlaytime.World
 
             outage = streamer.Outage;
             var ids = new List<string>();
-            foreach (PowerEventData.Row row in settings.PowerEvent.rows) ids.Add(row.area);
+            foreach (PowerEventData.Row row in settings.PowerEvent.Rows) ids.Add(row.Area);
             outage.SetAreas(ids);
             return true;
         }
@@ -101,7 +101,7 @@ namespace ProjectProceduralPlaytime.World
         private void Update()
         {
             if (!Prepare()) return;
-            if (Debug.isDebugBuild && Input.GetKeyDown(KeyCode.H)) Begin(Range(settings.PowerEvent.chaos));
+            if (Debug.isDebugBuild && Input.GetKeyDown(KeyCode.H)) Begin(Range(settings.PowerEvent.Chaos));
             Advance(Time.deltaTime);
         }
 
@@ -129,21 +129,21 @@ namespace ProjectProceduralPlaytime.World
             sinceEnd += deltaTime;
             if (!streamer.IsLampLit || !TryGetRow(out PowerEventData.Row row)) return;
 
-            progress += deltaTime / Interval(row.minutes, draw);
-            if (progress >= 1f && sinceEnd >= data.minimumGap)
+            progress += deltaTime / Interval(row.Minutes, draw);
+            if (progress >= 1f && sinceEnd >= data.MinimumGap)
             {
-                Begin(Range(data.chaos));
+                Begin(Range(data.Chaos));
                 return;
             }
 
-            if (row.smallEvents && !outage.HasSmall) AdvanceSmall(data, deltaTime);
+            if (row.SmallEvents && !outage.HasSmall) AdvanceSmall(data, deltaTime);
         }
 
         private void AdvanceSmall(PowerEventData data, float deltaTime)
         {
             Vector3 position = streamer.TargetPosition, moved = position - lastPosition;
             lastPosition = position;
-            smallProgress += deltaTime / Interval(data.smallMinutes, smallDraw);
+            smallProgress += deltaTime / Interval(data.SmallMinutes, smallDraw);
             if (smallProgress < 1f || Time.time < nextSearch || view == null) return;
 
             // Oyuncu lambaya doğru yürürken söner.
@@ -153,9 +153,9 @@ namespace ProjectProceduralPlaytime.World
             if (deltaTime <= 0f || Vector3.Dot(moved / deltaTime, forward.normalized) < WalkSpeed) return;
 
             nextSearch = Time.time + SearchEvery;
-            if (!streamer.TryFindLamp(position, forward.normalized, data.smallMeters.x, data.smallMeters.y, out float phase)) return;
+            if (!streamer.TryFindLamp(position, forward.normalized, data.SmallMeters.x, data.SmallMeters.y, out float phase)) return;
 
-            outage.BeginSmall(phase, Time.time, Range(data.smallSeconds));
+            outage.BeginSmall(phase, Time.time, Range(data.SmallSeconds));
             smallProgress = 0f;
             smallDraw = Unit();
         }
@@ -165,9 +165,9 @@ namespace ProjectProceduralPlaytime.World
             row = default;
             if (!streamer.TryGetLampArea(out string area)) return false;
 
-            foreach (PowerEventData.Row candidate in settings.PowerEvent.rows)
+            foreach (PowerEventData.Row candidate in settings.PowerEvent.Rows)
             {
-                if (candidate.area != area || candidate.minutes.y <= 0f) continue;
+                if (candidate.Area != area || candidate.Minutes.y <= 0f) continue;
                 row = candidate;
                 return true;
             }

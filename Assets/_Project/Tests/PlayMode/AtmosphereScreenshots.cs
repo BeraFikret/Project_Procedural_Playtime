@@ -1,6 +1,7 @@
 using System.Collections;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Facility;
+using ProjectProceduralPlaytime.Core.Kit;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEngine;
@@ -15,6 +16,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
     public sealed class AtmosphereScreenshots : SceneShotBase
     {
         private Flashlight flashlight;
+        private BodycamView bodycam;
 
         [UnityTest]
         [Timeout(1800000)]
@@ -64,6 +66,60 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
         }
 
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator Su()
+        {
+            yield return Begin();
+            foreach (string area in new[] { FacilityCatalog.EskiTesis, FacilityCatalog.Gizli })
+            {
+                StructureCell cell = WetCell(area, false);
+                yield return ShootWater($"su-{area}", cell);
+            }
+
+            yield return ShootWater("su-film", WetCell(FacilityCatalog.EskiTesis, true));
+        }
+
+        // En çok (ya da filmli) suyu olan uzun koridor.
+        private StructureCell WetCell(string area, bool film)
+        {
+            StructureCell best = null;
+            int most = 0;
+            var planner = new KitPlanner(new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
+            Find(piece =>
+            {
+                if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || !Facility.TryGetSector(info.Sector, out FacilitySector sector) || sector.Area.Id != area) return false;
+                if (info.Kind != FacilityPieceKind.SideCorridor && info.Kind != FacilityPieceKind.MainCorridor) return false;
+                foreach (StructureCell cell in piece.Cells)
+                {
+                    KitPlan plan = planner.Plan(cell);
+                    bool isFilm = plan.Waters.Count > 0 && plan.Waters[0].IsFilm;
+                    if (isFilm != film || plan.Waters.Count <= most) continue;
+                    most = plan.Waters.Count;
+                    best = cell;
+                }
+
+                return false;
+            }, () => best != null, 3000);
+            return best;
+        }
+
+        private IEnumerator ShootWater(string name, StructureCell cell)
+        {
+            PrismRoom r = cell.Rooms[0];
+            var planner = new KitPlanner(new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
+            KitWater water = planner.Plan(cell).Waters[0];
+            Vector3 along = r.HalfWidth >= r.HalfDepth ? Vector3.right : Vector3.forward;
+            var middle = new Vector3((float)r.CenterXMeters, (float)r.FloorYMeters, (float)r.CenterZMeters);
+            Vector3 at = ToVector(water.Center);
+            if (water.IsFilm) at = middle;
+            if (Vector3.Dot(middle - at, along) < 0f) along = -along;
+            Vector3 eye = middle + along * (Vector3.Dot(at - middle, along) - (water.IsFilm ? 3f : 2.5f)) + Vector3.up * 1.6f;
+            yield return Shoot(name, eye, eye + along * 5f + Vector3.down * 1.3f, false);
+            yield return Shoot(name + "-fener", eye, eye + along * 5f + Vector3.down * 1.3f, true);
+            TestContext.WriteLine($"  {cell}, {planner.Plan(cell).Waters.Count} su");
+        }
+
         private IEnumerator Begin()
         {
             IgnoreUnless("PPP_SCREENSHOTS");
@@ -71,6 +127,51 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             flashlight = player.GetComponent<Flashlight>();
             Assert.IsNotNull(flashlight, "sahnede fener yok (Atmosfer Kur)");
             flashlight.View = shot.transform;
+            bodycam = player.GetComponent<BodycamView>();
+            Assert.IsNotNull(bodycam, "sahnede gövde kamerası yok (Atmosfer Kur)");
+            bodycam.View = shot;
+        }
+
+        // Yansıma önceki kareyi, göz alışması birkaç saniyelik ölçümü kullanır: kamera önce birkaç kez çizer.
+        private IEnumerator Warm(int frames)
+        {
+            var target = new RenderTexture(Width, Height, 24);
+            for (int i = 0; i < frames || i < 400 && bodycam.IsOn && Mathf.Abs(BodycamView.TargetExposure(Settings.Bodycam, bodycam.Luminance) - bodycam.Exposure) > 0.02f; i++)
+            {
+                yield return null;
+                if (flashlight.IsOn) flashlight.Tick(0f, Time.time); // Toz bu karede çizilsin.
+                shot.targetTexture = target;
+                shot.Render();
+            }
+
+            yield return null;
+            if (flashlight.IsOn) flashlight.Tick(0f, Time.time);
+            shot.targetTexture = null;
+            target.Release();
+            Object.Destroy(target);
+        }
+
+        private static AtmosphereSettings Settings => UnityEditor.AssetDatabase.LoadAssetAtPath<AtmosphereSettings>("Assets/_Project/Settings/Atmosfer.asset");
+
+        [UnityTest]
+        [Timeout(1800000)]
+        public IEnumerator Bodycam()
+        {
+            yield return Begin();
+            FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.EskiTesis, 1.6f, 0, out Vector3 eye, out Vector3 look, out _);
+            yield return Shoot("bodycam-1-acik", eye, look, true);
+            TestContext.WriteLine($"  parlaklık {bodycam.Luminance:F4}, pozlama {bodycam.Exposure:F2} EV");
+            bodycam.SetOn(false);
+            yield return Shoot("bodycam-2-kapali", eye, look, true);
+            bodycam.SetOn(true);
+            FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.HalkaAcik, 1.6f, 0, out eye, out look, out _);
+            yield return Shoot("bodycam-3-halka-acik", eye, look, false);
+            TestContext.WriteLine($"  parlaklık {bodycam.Luminance:F4}, pozlama {bodycam.Exposure:F2} EV");
+            Assert.IsTrue(player.GetComponent<NoclipController>().JumpToNearestSupport(true, out FacilitySupport support), "ayak yok");
+            PrismRoom leg = streamer.Growth.Ledger.Pieces[support.PieceIndex].Cells[0].Rooms[0];
+            Vector3 at = player.transform.position + Vector3.up * 0.6f;
+            yield return Shoot("bodycam-4-ayak", at, new Vector3((float)leg.CenterXMeters, at.y - 8f, (float)leg.CenterZMeters), false);
+            TestContext.WriteLine($"  parlaklık {bodycam.Luminance:F4}, pozlama {bodycam.Exposure:F2} EV");
         }
 
         private IEnumerator Shoot(string name, Vector3 eye, Vector3 look, bool lit)
@@ -79,7 +180,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             flashlight.SetOn(lit);
             flashlight.Snap();
             for (int i = 0; i < 40; i++) yield return null;
-            if (lit) flashlight.Tick(0f, Time.time); // Toz bu karede çizilsin.
+            yield return Warm(40);
             Save(name);
         }
     }

@@ -42,6 +42,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
         /// <summary>Alanın satırı.</summary>
         public KitAreaRule RuleOf(string areaId) => table.Get(areaId);
 
+        /// <summary>Alanın ikinci kit satırı.</summary>
+        public KitDecorRule DecorOf(string areaId) => table.Decor(areaId);
+
         /// <summary>Kararı verilmiş parça sayısı.</summary>
         public int Count => states.Count;
 

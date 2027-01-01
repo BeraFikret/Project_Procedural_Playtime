@@ -8,9 +8,12 @@ namespace ProjectProceduralPlaytime.Core.Kit
     public sealed class KitAreaTable
     {
         private readonly Dictionary<string, KitAreaRule> byArea = new Dictionary<string, KitAreaRule>();
+        private readonly Func<string, KitDecorRule> decor;
 
-        public KitAreaTable(IEnumerable<KitAreaRule> rules)
+        /// <param name="decor">Alanın ikinci kit satırı; boşsa başlangıç verisi.</param>
+        public KitAreaTable(IEnumerable<KitAreaRule> rules, Func<string, KitDecorRule> decor = null)
         {
+            this.decor = decor ?? KitDecorRule.DefaultOf;
             foreach (KitAreaRule rule in rules)
             {
                 if (string.IsNullOrEmpty(rule.AreaId) || byArea.ContainsKey(rule.AreaId))
@@ -24,6 +27,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         public KitAreaRule Get(string areaId) =>
             areaId != null && byArea.TryGetValue(areaId, out KitAreaRule rule) ? rule : new KitAreaRule(areaId, 0, 0, 0, PlainLight);
+
+        /// <summary>Alanın ikinci kit satırı (su, eşya, ray...).</summary>
+        public KitDecorRule Decor(string areaId) => decor(areaId) ?? KitDecorRule.None;
 
         private static readonly KitLighting PlainLight = new KitLighting(4000, 1f, 0.16f, 0, 0);
 

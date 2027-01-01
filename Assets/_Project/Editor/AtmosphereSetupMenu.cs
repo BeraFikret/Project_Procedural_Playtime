@@ -1,8 +1,11 @@
 using System;
 using ProjectProceduralPlaytime.World;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 
 namespace ProjectProceduralPlaytime.EditorTools
@@ -29,6 +32,10 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             UpdateSettings();
+#if URP_SCREEN_SPACE_REFLECTION
+            SetupReflection();
+            AssetDatabase.SaveAssets();
+#endif
             if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
             Scene scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
@@ -52,6 +59,13 @@ namespace ProjectProceduralPlaytime.EditorTools
                 EditorSceneManager.MarkSceneDirty(scene);
             }
 
+            if (!player.TryGetComponent(out BodycamView bodycam))
+            {
+                bodycam = player.AddComponent<BodycamView>();
+                bodycam.Configure(settings, camera, streamer);
+                EditorSceneManager.MarkSceneDirty(scene);
+            }
+
             if (!streamer.TryGetComponent(out PowerEvent power))
             {
                 power = streamer.gameObject.AddComponent<PowerEvent>();
@@ -62,6 +76,52 @@ namespace ProjectProceduralPlaytime.EditorTools
             if (scene.isDirty && !EditorSceneManager.SaveScene(scene)) throw new InvalidOperationException("Sahne kaydedilemedi.");
             Debug.Log("Atmosfer kuruldu.");
         }
+
+        // Batchmode: önce bu (tanımı ekler, kod yeniden derlenir), sonra SetupAtmosphere.
+        public static void EnableScreenSpaceReflection()
+        {
+            NamedBuildTarget target = NamedBuildTarget.Standalone;
+            string defines = PlayerSettings.GetScriptingDefineSymbols(target);
+            if (!defines.Contains(ReflectionDefine)) PlayerSettings.SetScriptingDefineSymbols(target, defines.Length == 0 ? ReflectionDefine : defines + ";" + ReflectionDefine);
+            AssetDatabase.SaveAssets();
+        }
+
+        private const string ReflectionDefine = "URP_SCREEN_SPACE_REFLECTION";
+
+#if URP_SCREEN_SPACE_REFLECTION
+        private static void SetupReflection()
+        {
+            var renderer = Load<UniversalRendererData>("Assets/Settings/PC_Renderer.asset");
+            if (!renderer.rendererFeatures.Exists(f => f is ScreenSpaceReflectionRendererFeature))
+            {
+                var feature = ScriptableObject.CreateInstance<ScreenSpaceReflectionRendererFeature>();
+                feature.name = "ScreenSpaceReflection";
+                AssetDatabase.AddObjectToAsset(feature, renderer);
+                AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out _, out long id);
+                var serialized = new SerializedObject(renderer);
+                SerializedProperty list = serialized.FindProperty("m_RendererFeatures"), map = serialized.FindProperty("m_RendererFeatureMap");
+                list.arraySize++;
+                list.GetArrayElementAtIndex(list.arraySize - 1).objectReferenceValue = feature;
+                map.arraySize++;
+                map.GetArrayElementAtIndex(map.arraySize - 1).longValue = id;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            var profile = Load<VolumeProfile>("Assets/Settings/SampleSceneProfile.asset");
+            if (!profile.TryGet(out ScreenSpaceReflectionVolumeSettings settings))
+            {
+                settings = profile.Add<ScreenSpaceReflectionVolumeSettings>();
+                AssetDatabase.AddObjectToAsset(settings, profile);
+            }
+
+            settings.mode.Override(ScreenSpaceReflectionVolumeSettings.ReflectionMode.OpaquesOnly);
+            settings.minimumSmoothness.Override(0.6f);
+            settings.smoothnessFadeStart.Override(0.7f);
+            settings.maxRayLength.Override(30f);
+            EditorUtility.SetDirty(settings);
+            EditorUtility.SetDirty(profile);
+        }
+#endif
 
         private static void UpdateSettings()
         {

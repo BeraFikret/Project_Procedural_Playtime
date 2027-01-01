@@ -390,3 +390,4 @@ MonoBehaviour:
     dustCount: 150
     dustBrightness: 1
   haloShader: {fileID: 4800000, guid: d92142373a6b4f644812c65f6dec6b8e, type: 3}
+  water: {fileID: 2100000, guid: 357de693278b91048b3ad94a48ccbf55, type: 2}

@@ -114,6 +114,7 @@ namespace ProjectProceduralPlaytime.World
                 });
             }
 
+            water = set.Water;
             Material tube = set.TryGet(KitPart.Lamba_Floresan, out KitPartData lamp) ? Array.Find(lamp.Materials, m => m != null && m.name == TubeMaterial) : null;
             Palette = new LampPalette(planner.History, tube);
             for (int i = 0; i < tubes.Length; i++) tubes[i] = new Matrix4x4[16];
@@ -257,7 +258,11 @@ namespace ProjectProceduralPlaytime.World
                 if (!wanted.Contains(pair.Key) && pair.Value.Colliders.Count == 0) scratch.Add(pair.Key);
             }
 
-            foreach (ulong id in scratch) cache.Remove(id);
+            foreach (ulong id in scratch)
+            {
+                if (cache[id].Water != null) Object.Destroy(cache[id].Water);
+                cache.Remove(id);
+            }
         }
 
         /// <summary>Kare başına iş: bütçeyle plan, gerekiyorsa liste, collider'lar ve çizim.</summary>
@@ -332,7 +337,7 @@ namespace ProjectProceduralPlaytime.World
 
             float height = cell.Kind == CellKind.Stairwell ? StairLampHeight : (float)cell.Rooms[0].HeightMeters;
             return new KitCellView(cell.Id, plan, bounds, matrices, starts, tint, tubeStates, phases,
-                LampSlice.Split(SourcesOf(cell.Id, plan, height, tint), bounds, LampLightSet.SliceMeters));
+                LampSlice.Split(SourcesOf(cell.Id, plan, height, tint), bounds, LampLightSet.SliceMeters), water != null ? WaterMesh.Build(plan.Waters) : null);
         }
 
         // Merdivende lambanın altındaki yürüme yüzeyi en çok bir kat aşağıdadır.
@@ -680,6 +685,7 @@ namespace ProjectProceduralPlaytime.World
                 }
             }
 
+            calls += DrawWater();
             if (farTubes.Count > 0)
             {
                 DrawHalos();
@@ -688,6 +694,31 @@ namespace ProjectProceduralPlaytime.World
 
             DrawCallCount = calls;
         }
+
+        // Görünen hücrelerin suyu; lambalar kapalıyken (düz gri görünüm) çizilmez.
+        private int DrawWater()
+        {
+            VisibleWater = 0;
+            if (water == null || !isLampLit) return 0;
+
+            var p = new RenderParams(water) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true, renderingLayerMask = uint.MaxValue };
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Water == null || view.Bounds.SqrDistance(target) > WaterRange * WaterRange) continue;
+
+                p.worldBounds = view.Water.bounds;
+                Graphics.RenderMesh(p, view.Water, 0, Matrix4x4.identity);
+                VisibleWater++;
+            }
+
+            return VisibleWater;
+        }
+
+        private const float WaterRange = 90f;
+        private readonly Material water;
+
+        /// <summary>Son karede suyu çizilen hücre sayısı.</summary>
+        public int VisibleWater { get; private set; }
 
         private static int Draw(in RenderParams p, Mesh mesh, int sub, Matrix4x4[] matrices, int count)
         {
@@ -764,6 +795,7 @@ namespace ProjectProceduralPlaytime.World
         public void Destroy()
         {
             halos.Destroy();
+            foreach (KitCellView view in cache.Values) if (view.Water != null) Object.Destroy(view.Water);
             if (colliderRoot != null) Object.Destroy(colliderRoot);
             Palette.Destroy();
         }

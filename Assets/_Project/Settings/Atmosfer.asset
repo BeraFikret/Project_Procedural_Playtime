@@ -50,4 +50,19 @@ MonoBehaviour:
     smallMeters: {x: 15, y: 30}
     smallSeconds: {x: 20, y: 60}
     reduceFlicker: 0
+  bodycam:
+    onAtStart: 1
+    fisheye: 0.2
+    vignette: 0.27
+    grain: 0.16
+    grainInDark: 0.3
+    colorShift: 0.07
+    bloom: 0.22
+    brighten: 0.6
+    darken: 0.45
+    middle: 0.1
+    toDark: 3
+    toBright: 0.7
+    sway: 1
+    swayLag: 0.12
   haloShader: {fileID: 4800000, guid: d92142373a6b4f644812c65f6dec6b8e, type: 3}

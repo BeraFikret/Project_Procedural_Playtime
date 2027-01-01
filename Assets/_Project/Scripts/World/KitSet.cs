@@ -29,6 +29,10 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Lamba halelerinin shader'ı (Shaders/LampHalo); menü doldurur.")]
         [SerializeField] private Shader haloShader;
 
+        [Tooltip("Zemindeki suyun malzemesi (Shaders/Water); menü doldurur. Boşsa su çizilmez.")]
+        [SerializeField] private Material water;
+
+        public Material Water => water;
         public SupportLightData Support => support;
         public Shader HaloShader => haloShader;
         public bool Turn180 => turn180;
@@ -46,6 +50,9 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Menü için.</summary>
         public void UseHaloShader(Shader shader) => haloShader = shader;
+
+        /// <summary>Menü için.</summary>
+        public void UseWater(Material material) => water = material;
 
         /// <summary>Alan tablosunu başlangıç verisiyle doldurur (menü, tablo boşsa çağırır).</summary>
         public void FillDefaultAreas()

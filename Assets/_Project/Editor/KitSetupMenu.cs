@@ -18,6 +18,7 @@ namespace ProjectProceduralPlaytime.EditorTools
         private const string ModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti.fbx";
         private const string KitPath = "Assets/_Project/Models/Kit/Koridor_Kiti.asset";
         private const string HaloShaderPath = "Assets/_Project/Shaders/LampHalo.shader";
+        private const string WaterShaderPath = "Assets/_Project/Shaders/Water.shader";
         private const string MaterialsRoot = "Assets/_Project/Materials";
         private const string MaterialsFolder = MaterialsRoot + "/Kit";
         private const string ScenePath = "Assets/_Project/Scenes/SampleScene.unity";
@@ -75,6 +76,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             if (set.AreaCount == 0) set.FillDefaultAreas();
             set.FillMissingLighting();
+            set.UseWater(GetOrCreateWater());
             set.UseHaloShader(AssetDatabase.LoadAssetAtPath<Shader>(HaloShaderPath));
             EditorUtility.SetDirty(set);
             AssetDatabase.SaveAssets();
@@ -186,6 +188,20 @@ namespace ProjectProceduralPlaytime.EditorTools
             Color color = Colors[name].gamma;
             color.a = 1f;
             ProjectSetupMenu.MakeMatte(material, color, name == Glowing ? Colors[name] : Color.black);
+            AssetDatabase.CreateAsset(material, path);
+            return material;
+        }
+
+        private static Material GetOrCreateWater()
+        {
+            string path = $"{MaterialsFolder}/Su.mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(WaterShaderPath);
+            if (shader == null) throw new InvalidOperationException($"Su shader'ı yok: {WaterShaderPath}");
+
+            var material = new Material(shader);
             AssetDatabase.CreateAsset(material, path);
             return material;
         }

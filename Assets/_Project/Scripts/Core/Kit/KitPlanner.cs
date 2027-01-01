@@ -19,18 +19,18 @@ namespace ProjectProceduralPlaytime.Core.Kit
     public sealed class KitPlanner
     {
         /// <summary>Karar birimi: metrede 1600.</summary>
-        private const int M = 1600;
+        internal const int M = 1600;
 
         private const int UnitScale = M / StructureUnits.PerMeter;
         private const int CentimeterHalf = M / 200;
 
-        private const int FrameSpacing = 4 * M;
+        internal const int FrameSpacing = 4 * M;
         private const int FrameStep = M / 4;
         private const int PreferredStart = 2 * M;
         private const int ColumnHalf = M / 4;
         private const int ColumnToOpening = M / 4;
         private const int ColumnToEnd = M / 2;
-        private const double ColumnWidth = 0.5, ColumnDepth = 0.25, BeamHeight = 0.3, BeamWidth = 0.4;
+        internal const double ColumnWidth = 0.5, ColumnDepth = 0.25, BeamHeight = 0.3, BeamWidth = 0.4;
 
         private const int LampHalf = M * 6 / 10;
         private const int LampToEnd = M / 10;
@@ -61,7 +61,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private const int LampFrom = 20, LampPerWear = 50;
         private const int CableFrom = 20, CablePerWear = 60;
 
-        private struct Opening
+        internal struct Opening
         {
             /// <summary>0 ve 1 yan duvarlar, 2 baş (t = 0), 3 son.</summary>
             public int Wall;
@@ -69,7 +69,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             public int Top;
         }
 
-        private struct Frame
+        internal struct Frame
         {
             public int T;
             public bool Left, Right;
@@ -87,6 +87,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private readonly List<(int LowT, int HighT)> ceilingHoles = new List<(int, int)>(2);
         private readonly List<Frame> frames = new List<Frame>(32);
         private readonly List<int> candidates = new List<int>(32);
+        private readonly KitDecorPlanner decor;
         private readonly List<bool> damaged = new List<bool>(32);
 
         // Hücrenin çerçevesi.
@@ -99,9 +100,16 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public KitPlanner(KitHistory history)
         {
             this.history = history ?? throw new ArgumentNullException(nameof(history));
+            decor = new KitDecorPlanner(this);
         }
 
         public KitHistory History => history;
+
+        // KitDecorPlanner'ın okudukları: hücrenin çerçevesi ve birinci kitin kararları.
+        internal int Length => length;
+        internal int Width => width;
+        internal List<Opening> Openings => openings;
+        internal List<Frame> Frames => frames;
 
         public KitPlan Plan(StructureCell cell)
         {
@@ -112,6 +120,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             colliders.Clear();
             lamps.Clear();
             lampStates.Clear();
+            decor.Clear();
             wear = context.Piece.Wear;
             double path = -1.0;
             if (context.Coverage == KitCoverage.Stairs)
@@ -133,7 +142,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 lampStates.Apply(lamps, history.HashOf(cell.Id, HashChannel.KitLampState), history.RuleOf(context.Piece.AreaId).Lighting, path);
             }
 
-            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray());
+            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray(), decor.Waters);
         }
 
         /// <summary>Bozuk lamba olasılığı, on binde.</summary>
@@ -215,15 +224,15 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return edge == 3 ? 0 : edge == 1 ? 1 : edge == 0 ? 2 : 3;
         }
 
-        private static double Meters(int value) => value / (double)M;
+        internal static double Meters(int value) => value / (double)M;
 
-        private Vec3 At(double t, double s, double y) => alongX ? new Vec3(minX + t, floor + y, minZ + s) : new Vec3(minX + s, floor + y, minZ + t);
+        internal Vec3 At(double t, double s, double y) => alongX ? new Vec3(minX + t, floor + y, minZ + s) : new Vec3(minX + s, floor + y, minZ + t);
 
         // Yan duvardan d uzakta nokta.
-        private Vec3 AtWall(int side, double t, double d, double y) => At(t, side == 0 ? d : Meters(width) - d, y);
+        internal Vec3 AtWall(int side, double t, double d, double y) => At(t, side == 0 ? d : Meters(width) - d, y);
 
         // Duvara bakan (+Z'si duvara dönük) parçanın çeyrek turu.
-        private int WallTurns(int side) => alongX ? (side == 0 ? 2 : 0) : (side == 0 ? 3 : 1);
+        internal int WallTurns(int side) => alongX ? (side == 0 ? 2 : 0) : (side == 0 ? 3 : 1);
 
         private void AddRoomLamps(ulong cellId)
         {
@@ -289,6 +298,10 @@ namespace ProjectProceduralPlaytime.Core.Kit
             {
                 AddBayDetails(t, bay, traySide, pipeSide);
             }
+
+            int areaWear = history.RuleOf(context.Piece.AreaId).Wear;
+            int share = areaWear <= 0 ? 100 : Math.Max(50, Math.Min(150, 100 * wear / areaWear));
+            decor.AddCorridor(cell.Id, history.DecorOf(context.Piece.AreaId), start, share);
         }
 
         private void AddCorridorLamps(int t, ulong hash, int bay)

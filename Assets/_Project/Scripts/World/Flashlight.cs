@@ -86,7 +86,7 @@ namespace ProjectProceduralPlaytime.World
 
             aim = view.rotation;
             lastView = view.position;
-            near = settings != null ? settings.Flashlight.nearMeters : 0f;
+            near = settings != null ? settings.Flashlight.NearMeters : 0f;
         }
 
         private void Awake() => body = GetComponent<Rigidbody>();
@@ -104,7 +104,7 @@ namespace ProjectProceduralPlaytime.World
             beamData.softShadowQuality = SoftShadowQuality.High;
             bounce = NewLight("FenerSekme", LightType.Point, out bounceData);
             dustBatch = new HaloBatch(settings.HaloShader);
-            dust = new Vector3[data.dustCount];
+            dust = new Vector3[data.DustCount];
             for (int i = 0; i < dust.Length; i++)
             {
                 ulong h = Core.Hashing.WorldHash.Mix64((ulong)i + 77UL);
@@ -141,23 +141,23 @@ namespace ProjectProceduralPlaytime.World
             FlashlightData data = settings.Flashlight;
             Vector3 eye = view.position;
             if ((eye - lastView).sqrMagnitude > 9f) Snap();
-            aim = Quaternion.Slerp(aim, view.rotation, 1f - Mathf.Exp(-deltaTime / Mathf.Max(0.001f, data.lagSeconds)));
+            aim = Quaternion.Slerp(aim, view.rotation, 1f - Mathf.Exp(-deltaTime / Mathf.Max(0.001f, data.LagSeconds)));
             lastView = eye;
 
-            Vector3 origin = Hand(eye, data.hand);
+            Vector3 origin = Hand(eye, data.Hand);
             Quaternion rotation = aim * Sway(data, deltaTime, time);
             Vector3 forward = rotation * Vector3.forward;
             beam.transform.SetPositionAndRotation(origin, rotation);
-            beam.spotAngle = data.outerAngle;
-            beam.innerSpotAngle = data.innerAngle;
-            beam.range = data.range;
-            beam.color = data.color;
+            beam.spotAngle = data.OuterAngle;
+            beam.innerSpotAngle = data.InnerAngle;
+            beam.range = data.Range;
+            beam.color = data.Color;
 
-            bool found = Cast(origin, forward, data.range, 0f, out RaycastHit hit);
-            float distance = found ? hit.distance : data.range;
+            bool found = Cast(origin, forward, data.Range, 0f, out RaycastHit hit);
+            float distance = found ? hit.distance : data.Range;
             near = Mathf.Lerp(near, distance, 1f - Mathf.Exp(-deltaTime / 0.12f));
-            float ease = data.nearMeters <= 0f ? 1f : Mathf.Clamp01(near / data.nearMeters);
-            float power = data.power * Level * Mathf.Max(0.02f, ease * ease);
+            float ease = data.NearMeters <= 0f ? 1f : Mathf.Clamp01(near / data.NearMeters);
+            float power = data.Power * Level * Mathf.Max(0.02f, ease * ease);
             beam.intensity = power;
             ShowBounce(data, found, hit, origin, power, deltaTime);
             DrawDust(data, origin, forward, distance, time);
@@ -182,8 +182,8 @@ namespace ProjectProceduralPlaytime.World
             moving = Mathf.Lerp(moving, Mathf.Clamp01(speed / WalkSpeed), 1f - Mathf.Exp(-deltaTime / 0.25f));
             walked += speed * deltaTime;
             float step = walked / StepMeters * Mathf.PI;
-            float pitch = data.walkSway * moving * 0.6f * Mathf.Sin(2f * step) + data.idleSway * (Mathf.PerlinNoise(time * 0.9f, 3.1f) - 0.5f) * 2f;
-            float yaw = data.walkSway * moving * Mathf.Sin(step) + data.idleSway * (Mathf.PerlinNoise(7.7f, time * 0.8f) - 0.5f) * 2f;
+            float pitch = data.WalkSway * moving * 0.6f * Mathf.Sin(2f * step) + data.IdleSway * (Mathf.PerlinNoise(time * 0.9f, 3.1f) - 0.5f) * 2f;
+            float yaw = data.WalkSway * moving * Mathf.Sin(step) + data.IdleSway * (Mathf.PerlinNoise(7.7f, time * 0.8f) - 0.5f) * 2f;
             return Quaternion.Euler(pitch, yaw, 0f);
         }
 
@@ -216,16 +216,16 @@ namespace ProjectProceduralPlaytime.World
                 Color albedo = surface != null && surface.sharedMaterial != null && surface.sharedMaterial.HasProperty(BaseColor)
                     ? surface.sharedMaterial.GetColor(BaseColor).linear
                     : new Color(0.5f, 0.4f, 0.28f); // Kitin kutuları: kolon turuncusuyla gri arası.
-                bounceColor = Color.Lerp(bounceColor, albedo * data.color, 1f - Mathf.Exp(-deltaTime / 0.1f));
+                bounceColor = Color.Lerp(bounceColor, albedo * data.Color, 1f - Mathf.Exp(-deltaTime / 0.1f));
 
                 // Gölgesizdir: yalnızca vurduğu hücreyi aydınlatır, duvarın arkasına sızmaz.
                 if (surface != null) bounceData.renderingLayers = surface.renderingLayerMask & ~1u;
                 bounce.transform.position = hit.point + hit.normal * Mathf.Min(BounceOut, hit.distance * 0.4f);
-                wanted = data.power * Level * data.bounce * Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(near / Mathf.Max(0.01f, data.nearMeters))) * Mathf.Max(0.05f, Vector3.Dot(hit.normal, (origin - hit.point).normalized)) / (1f + 0.04f * hit.distance * hit.distance);
+                wanted = data.Power * Level * data.Bounce * Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(near / Mathf.Max(0.01f, data.NearMeters))) * Mathf.Max(0.05f, Vector3.Dot(hit.normal, (origin - hit.point).normalized)) / (1f + 0.04f * hit.distance * hit.distance);
             }
 
             bounceLevel = Level <= 0f ? 0f : Mathf.Lerp(bounceLevel, wanted, 1f - Mathf.Exp(-deltaTime / 0.08f));
-            bounce.range = data.bounceRange;
+            bounce.range = data.BounceRange;
             bounce.color = bounceColor.gamma;
             bounce.intensity = bounceLevel;
         }
@@ -244,11 +244,11 @@ namespace ProjectProceduralPlaytime.World
         private void DrawDust(FlashlightData data, Vector3 origin, Vector3 forward, float distance, float time)
         {
             dustBatch.Clear();
-            if (data.dustBrightness <= 0f || Level <= 0f) return;
+            if (data.DustBrightness <= 0f || Level <= 0f) return;
 
             Vector3 center = origin + forward * (DustBox * 0.4f);
-            float cosOuter = Mathf.Cos(data.outerAngle * 0.42f * Mathf.Deg2Rad), cosInner = Mathf.Cos(data.innerAngle * 0.5f * Mathf.Deg2Rad);
-            Color linear = data.color.linear;
+            float cosOuter = Mathf.Cos(data.OuterAngle * 0.42f * Mathf.Deg2Rad), cosInner = Mathf.Cos(data.InnerAngle * 0.5f * Mathf.Deg2Rad);
+            Color linear = data.Color.linear;
             var tint = new Vector3(linear.r, linear.g, linear.b);
             var drift = new Vector3(0.04f * time, -0.025f * time, 0.03f * time);
             for (int i = 0; i < dust.Length; i++)
@@ -262,7 +262,7 @@ namespace ProjectProceduralPlaytime.World
                 if (edge <= 0f || d < 0.3f || d > distance) continue;
 
                 float cone = Mathf.InverseLerp(cosOuter, cosInner, Vector3.Dot(way, forward) / d);
-                float light = edge * cone * cone * data.power * Level * DustShare * data.dustBrightness / (d * d + 1f);
+                float light = edge * cone * cone * data.Power * Level * DustShare * data.DustBrightness / (d * d + 1f);
                 if (light < 0.004f) continue;
                 dustBatch.Add(at, DustRadius * (1f + (i % 3) * 0.5f), tint * light, -1.1f);
             }
