@@ -282,6 +282,7 @@ namespace ProjectProceduralPlaytime.World
                 case DoorRole.Landing: return "iniş";
                 case DoorRole.Stair: return "merdiven";
                 case DoorRole.LowerHall: return "alt kat holü";
+                case DoorRole.FloorCorridor: return "kat koridoru";
                 case DoorRole.SectorLink: return "sektör bağlantısı";
                 case DoorRole.LinkStair: return "dikey bağlantı";
                 case DoorRole.Passage: return "geçit";

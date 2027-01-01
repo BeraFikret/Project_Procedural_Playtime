@@ -17,7 +17,7 @@ namespace ProjectProceduralPlaytime.World
     public sealed class LoreAsset : ScriptableObject
     {
         /// <summary>Verinin biçimi: daha eski asset'i alan menüsü başlangıç verisiyle yeniler.</summary>
-        public const int CurrentVersion = 3;
+        public const int CurrentVersion = 4;
 
         [Tooltip("Alana uyan modülün ağırlığı gri odalara göre (binde; 3000 = x3).")]
         [SerializeField] private int moduleWeightPerMille = 3000;
@@ -48,6 +48,16 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private int areaChangeSidePerMille = 300;
         [Tooltip("Bağlanacak kapı yoksa odanın ikinci kapısının destek odası olma olasılığı (binde); kalanı yeni yan koridor.")]
         [SerializeField] private int roomLinkPerMille = 500;
+        [Header("Bina kuralları (DESIGN.md bölüm 18)")]
+        [Tooltip("Merdiven ve şaft kapısının arkasındaki kat koridorunun boyu (m).")]
+        [SerializeField] private int floorCorridorMinMeters = 16;
+        [SerializeField] private int floorCorridorMaxMeters = 32;
+        [Tooltip("Kat koridorunun yanındaki en az oda yuvası.")]
+        [SerializeField] private int floorCorridorSlots = 3;
+        [Tooltip("Ucu boş koridorun en uzun boyu (m).")]
+        [SerializeField] private int deadEndMeters = 15;
+        [Tooltip("Bu kadar ve daha çok odalı sektörün en az iki çıkışı olur; ana koridoru mümkünse halkaya kapanır.")]
+        [SerializeField] private int twoExitRooms = 7;
         [SerializeField, HideInInspector] private int dataVersion;
         [SerializeField] private List<LoreRuleData> rules = new List<LoreRuleData>();
 
@@ -80,7 +90,37 @@ namespace ProjectProceduralPlaytime.World
             landingDoorPerMille = n.LandingDoorPerMille;
             areaChangeSidePerMille = n.AreaChangeSidePerMille;
             roomLinkPerMille = n.RoomLinkPerMille;
+            FacilityBuildingRules g = facility.Building;
+            floorCorridorMinMeters = g.FloorCorridorMinMeters;
+            floorCorridorMaxMeters = g.FloorCorridorMaxMeters;
+            floorCorridorSlots = g.FloorCorridorSlots;
+            deadEndMeters = g.DeadEndMeters;
+            twoExitRooms = g.TwoExitRooms;
             dataVersion = CurrentVersion;
+        }
+
+        /// <summary>
+        /// Biçim 3 → 4: bina kuralları geldi. Yalnızca değişen başlangıç satırları (bağlantı koridoru, çıkmaz kuralları)
+        /// yenilenir; elle yapılan öbür değişiklikler kalır. Daha eski biçimde false (Fill gerekir).
+        /// </summary>
+        public bool TryUpgrade()
+        {
+            if (dataVersion != 3) return false;
+
+            foreach (FacilityLinkType t in FacilityCatalog.Default.LinkTypes)
+            {
+                int i = linkTypes.FindIndex(l => l.id == t.Id);
+                if (i >= 0 && t.Id == "koridor") linkTypes[i] = LinkTypeData.From(t);
+            }
+
+            foreach (FacilityContextRule c in FacilityCatalog.Default.ContextRules)
+            {
+                int i = contextRules.FindIndex(r => r.id == c.Id);
+                if (i >= 0 && c.Kind == FacilityContextRuleKind.DeadEnd) contextRules[i] = ContextRuleData.From(c);
+            }
+
+            dataVersion = 4;
+            return true;
         }
 
         public void SetAreas(IEnumerable<AreaAsset> list) => areas = new List<AreaAsset>(list);
@@ -112,9 +152,10 @@ namespace ProjectProceduralPlaytime.World
                 foreach (ContextRuleData x in contextRules) c.Add(x.ToRule());
                 var tuning = new FacilityTuning(contextHorizontalMeters, contextVerticalMeters, reconnectMeters, reconnectMaxFloors, roomReachMeters,
                     landingDoorPerMille, areaChangeSidePerMille, roomLinkPerMille);
+                var building = new FacilityBuildingRules(floorCorridorMinMeters, floorCorridorMaxMeters, floorCorridorSlots, deadEndMeters, twoExitRooms);
                 catalog = new FacilityCatalog(list, d.Sizes, l.Count > 0 ? l : (IEnumerable<FacilityLinkType>)d.LinkTypes,
                     r.Count > 0 ? r : (IEnumerable<LandingRule>)d.LandingRules, string.IsNullOrEmpty(startArea) ? d.StartAreaId : startArea,
-                    c.Count > 0 ? c : (IEnumerable<FacilityContextRule>)d.ContextRules, tuning, support);
+                    c.Count > 0 ? c : (IEnumerable<FacilityContextRule>)d.ContextRules, tuning, support, building);
                 return true;
             }
             catch (ArgumentException exception)

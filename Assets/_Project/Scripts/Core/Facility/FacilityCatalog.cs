@@ -29,6 +29,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public IReadOnlyList<FacilityContextRule> ContextRules => contextRules;
         public FacilityTuning Tuning { get; }
 
+        /// <summary>Gerçek bina kurallarının sayıları (kat koridoru, çıkmaz, iki çıkış).</summary>
+        public FacilityBuildingRules Building { get; }
+
         /// <summary>Taşıyıcı ayağın kuralı (DESIGN.md bölüm 19); alanı boşsa ayak gelmez.</summary>
         public FacilitySupportRule Support { get; }
 
@@ -40,7 +43,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public FacilityCatalog(IEnumerable<FacilityArea> areas, IEnumerable<FacilitySizeClass> sizes, IEnumerable<FacilityLinkType> links,
             IEnumerable<LandingRule> landings, string startAreaId, IEnumerable<FacilityContextRule> contextRules = null,
-            FacilityTuning tuning = null, FacilitySupportRule support = null)
+            FacilityTuning tuning = null, FacilitySupportRule support = null,
+            FacilityBuildingRules building = null)
         {
             this.areas = new List<FacilityArea>(areas ?? new FacilityArea[0]).ToArray();
             this.sizes = new List<FacilitySizeClass>(sizes ?? new FacilitySizeClass[0]).ToArray();
@@ -49,6 +53,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             this.contextRules = new List<FacilityContextRule>(contextRules ?? DefaultContextRules()).ToArray();
             Tuning = tuning ?? FacilityTuning.Default;
             Support = support ?? FacilitySupportRule.Default;
+            Building = building ?? FacilityBuildingRules.Default;
             foreach (FacilityLinkType link in this.links)
             {
                 if (link != null && link.IsGallery && link.Weight > 0)
@@ -71,11 +76,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Kurmayı dener; hata varsa false ve Türkçe hatalar.</summary>
         public static bool TryCreate(IEnumerable<FacilityArea> areas, IEnumerable<FacilitySizeClass> sizes, IEnumerable<FacilityLinkType> links,
             IEnumerable<LandingRule> landings, string startAreaId, out FacilityCatalog catalog, out List<string> errors,
-            IEnumerable<FacilityContextRule> contextRules = null, FacilityTuning tuning = null, FacilitySupportRule support = null)
+            IEnumerable<FacilityContextRule> contextRules = null, FacilityTuning tuning = null, FacilitySupportRule support = null,
+            FacilityBuildingRules building = null)
         {
             try
             {
-                catalog = new FacilityCatalog(areas, sizes, links, landings, startAreaId, contextRules, tuning, support);
+                catalog = new FacilityCatalog(areas, sizes, links, landings, startAreaId, contextRules, tuning, support, building);
                 errors = new List<string>();
                 return true;
             }
@@ -241,6 +247,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             if (links.Length > 0 && !openHorizontal) errors.Add("Tesis verisi: bütün alanlara açık (izinli alanı boş) bir yatay bağlantı türü olmalı.");
             ValidateSupport(errors);
+            FacilityBuildingRules g = Building;
+            if (g.FloorCorridorMinMeters < 16 || g.FloorCorridorMaxMeters < g.FloorCorridorMinMeters || g.FloorCorridorSlots < 0 ||
+                g.FloorCorridorSlots > g.FloorCorridorMinMeters / 8 * 2 || g.DeadEndMeters < 4 || g.TwoExitRooms < 1)
+            {
+                errors.Add("Tesis verisi: bina kurallarının sayıları geçersiz (kat koridoru en az 16 m; yuva sayısı boyuna sığmalı).");
+            }
 
             foreach (LandingRule rule in landings)
             {
@@ -419,7 +431,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public static List<FacilityLinkType> DefaultLinks() => new List<FacilityLinkType>
         {
-            new FacilityLinkType("koridor", "bağlantı koridoru", FacilityLinkKind.Horizontal, 8, 40, 4.0, 3.0, null, 1),
+            new FacilityLinkType("koridor", "bağlantı koridoru", FacilityLinkKind.Horizontal, 8, 40, 5.0, 4.0, null, 1),
             new FacilityLinkType("lojistik_kanal", "lojistik kanalı", FacilityLinkKind.Horizontal, 60, 120, 5.0, 4.0, new[] { Lojistik }, 3),
             new FacilityLinkType("merdiven", "merdiven", FacilityLinkKind.Stairs, 1, 3, 4.0, 3.0, null, 3),
             new FacilityLinkType("kare_saft", "kare şaft", FacilityLinkKind.Shaft, 4, 8, 4.0, 3.0, null, 1),
@@ -447,9 +459,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 "Çevrede hiç Lojistik yok: her yere mal taşınmalı."),
             new FacilityContextRule("alt-bolum", FacilityContextRuleKind.SameSubSection, 1, int.MaxValue, 3000, 1000, null,
                 "Yakında aynı alt bölüm var: benzer yerler kümelenir."),
-            new FacilityContextRule("cikmaz-seyrek", FacilityContextRuleKind.DeadEnd, 0, 119, 40, 1000, null,
+            new FacilityContextRule("cikmaz-seyrek", FacilityContextRuleKind.DeadEnd, 0, 119, 80, 1000, null,
                 "Doluluk %12'nin altında: çıkmaz seyrek."),
-            new FacilityContextRule("cikmaz-orta", FacilityContextRuleKind.DeadEnd, 120, 279, 150, 1000, null,
+            new FacilityContextRule("cikmaz-orta", FacilityContextRuleKind.DeadEnd, 120, 279, 250, 1000, null,
                 "Doluluk %12-28: ara sıra çıkmaz."),
             new FacilityContextRule("cikmaz-dolu", FacilityContextRuleKind.DeadEnd, 280, 1000, 400, 1000, null,
                 "Doluluk %28'in üstünde: yer azaldı, çıkmaz sık."),

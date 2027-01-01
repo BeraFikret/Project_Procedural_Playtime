@@ -17,6 +17,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public const string Link = "f_link";
         public const string Loop = "f_loop";
         public const string Stub = "f_stub";
+        public const string Floor = "f_floor";
         public const string Stair = "f_stair";
         public const string Room = "f_room";
         public const string RoomWithSupport = "f_room_support";
@@ -50,6 +51,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 new FacilityLayoutTemplate(Side, "yan koridor", CorridorTag, CellKind.Corridor, types),
                 new FacilityLayoutTemplate(Link, "sektör bağlantısı", CorridorTag, CellKind.Corridor, types),
                 new FacilityLayoutTemplate(Loop, "halka koridoru", CorridorTag, CellKind.Corridor, types),
+                new FacilityLayoutTemplate(Floor, "kat koridoru", CorridorTag, CellKind.Corridor, types),
                 new FacilityLayoutTemplate(Stub, "kısa koridor", CorridorTag, CellKind.Corridor, types),
                 new FacilityStairTemplate(Stair, "merdiven", StairTag),
                 new FacilityLayoutTemplate(Gallery, "büyük galeri", GalleryTag, CellKind.Corridor, types),

@@ -410,7 +410,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
             bool outside = notes.Kind == FacilityPieceKind.Link || notes.Kind == FacilityPieceKind.Reconnect ||
                 notes.Kind == FacilityPieceKind.DeadEnd || notes.Kind == FacilityPieceKind.Passage ||
                 notes.Kind == FacilityPieceKind.SupportShaft || notes.Kind == FacilityPieceKind.Gallery ||
-                notes.Kind == FacilityPieceKind.Stair && opened.Role == DoorRole.LinkStair;
+                notes.Kind == FacilityPieceKind.Stair && opened.Role == DoorRole.LinkStair ||
+                (notes.Kind == FacilityPieceKind.FloorCorridor || notes.Kind == FacilityPieceKind.Room) && !(sector != null && FacilityState.Contains(sector.Plan.Box, piece.Shape.Boxes[0].Placed(entry.QuarterTurns, entry.OffsetX, entry.OffsetY, entry.OffsetZ)));
             if (outside)
             {
                 foreach (GridBox local in piece.Shape.Boxes)

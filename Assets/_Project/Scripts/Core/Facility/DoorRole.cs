@@ -43,6 +43,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Merdivenden alt katın holüne (kat argümanda).</summary>
         LowerHall = 'W',
 
+        /// <summary>Merdivenin ya da şaftın sahanlık kapısı: arkasında yalnızca kat koridoru (kod ve kat argümanda, yeri parselde).</summary>
+        FloorCorridor = 'B',
+
         /// <summary>Sektör bağlantı kapısı: açılınca sırayla geri bağlanma, çıkmaz ya da yeni dal.</summary>
         SectorLink = 'K',
 

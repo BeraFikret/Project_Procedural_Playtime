@@ -4,7 +4,7 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Core.Facility
 {
     /// <summary>
-    /// Bir kapıdan başka bir kapıya koridor biçimleri (geri bağlanma, oda bağlantısı, geçit): düz, L ya da Z. Yerel
+    /// Bir kapıdan başka bir kapıya koridor biçimleri (geri bağlanma, oda bağlantısı, geçit): düz, L, Z ya da U. Yerel
     /// çerçeve: başlangıç kapısı orijinde, batıya bakar, koridor +X'e uzanır. Kutular birbirine değer (iç içe girmez);
     /// ardışık kutuların ortak yüzüne bir kapı çifti konur. Yalnızca tamsayı (1/16 m). Bellek: çağıranın listeleri.
     /// </summary>
@@ -14,6 +14,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         // Z biçiminde ortadaki bacağın yeri (binde): önce orta, sonra üçte bir, sonra üçte iki.
         private static readonly int[] Splits = { 500, 300, 700 };
+
+        // U biçiminde dönüşün hedeften uzaklığına eklenen pay.
+        private static readonly int[] Turns = { 0, 128, 256 };
 
         /// <summary>
         /// Hedef kapıya (yerel ux, uz; yerel yönü facing, hedefin dış yüzü) koridor. half: koridorun dış yarı genişliği,
@@ -53,6 +56,15 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 boxes.Add(new GridBox(0, Low, -half, xm + half, top, half));
                 boxes.Add(s > 0 ? new GridBox(xm - half, Low, half, xm + half, top, uz - half) : new GridBox(xm - half, Low, uz + half, xm + half, top, -half));
                 boxes.Add(new GridBox(xm - half, Low, uz - half, ux, top, uz + half));
+            }
+            else if (facing == SocketFacing.East && (uz >= 2 * half + 32 || uz <= -2 * half - 32))
+            {
+                // U: +X ile hedefin ötesine, yana, geri (hedefin önü +X'tedir).
+                int xm = (System.Math.Max(minFirst, ux + 64) + half + Turns[variant % Turns.Length] + 3) / 4 * 4;
+                int s = uz > 0 ? 1 : -1;
+                boxes.Add(new GridBox(0, Low, -half, xm + half, top, half));
+                boxes.Add(s > 0 ? new GridBox(xm - half, Low, half, xm + half, top, uz - half) : new GridBox(xm - half, Low, uz + half, xm + half, top, -half));
+                boxes.Add(new GridBox(ux, Low, uz - half, xm + half, top, uz + half));
             }
             else
             {

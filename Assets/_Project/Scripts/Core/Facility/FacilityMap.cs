@@ -208,7 +208,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         private static bool IsCorridor(FacilityPieceKind kind) =>
             kind == FacilityPieceKind.MainCorridor || kind == FacilityPieceKind.SideCorridor || kind == FacilityPieceKind.Loop ||
-            kind == FacilityPieceKind.Stub || kind == FacilityPieceKind.Link || kind == FacilityPieceKind.Gallery || kind == FacilityPieceKind.SupportShaft;
+            kind == FacilityPieceKind.Stub || kind == FacilityPieceKind.FloorCorridor || kind == FacilityPieceKind.Link || kind == FacilityPieceKind.Gallery || kind == FacilityPieceKind.SupportShaft;
 
         // Kök çerçevedeki ızgara kutusunun dünya kutusu (tesiste bütün parçalar aynı çerçevededir).
         private static Aabb WorldBox(WorldLedger ledger, in GridBox box) =>

@@ -27,8 +27,8 @@ MonoBehaviour:
     kind: 0
     min: 8
     max: 40
-    innerWidthMeters: 4
-    innerHeightMeters: 3
+    innerWidthMeters: 5
+    innerHeightMeters: 4
     areas: []
     weight: 1
   - id: lojistik_kanal
@@ -130,7 +130,7 @@ MonoBehaviour:
     kind: 4
     min: 0
     max: 119
-    factorPerMille: 40
+    factorPerMille: 80
     otherFactorPerMille: 1000
     areas: []
     reason: "Doluluk %12'nin alt\u0131nda: \xE7\u0131kmaz seyrek."
@@ -138,7 +138,7 @@ MonoBehaviour:
     kind: 4
     min: 120
     max: 279
-    factorPerMille: 150
+    factorPerMille: 250
     otherFactorPerMille: 1000
     areas: []
     reason: "Doluluk %12-28: ara s\u0131ra \xE7\u0131kmaz."
@@ -185,6 +185,50 @@ MonoBehaviour:
     otherFactorPerMille: 1000
     areas: []
     reason: "Yak\u0131nda 3'ten az a\xE7\u0131lmam\u0131\u015F ba\u011Flant\u0131 kap\u0131s\u0131: \xE7\u0131kmaz yok, yeni sekt\xF6r en az 2 ba\u011Flant\u0131 kap\u0131s\u0131 a\xE7ar."
+  supportRule:
+    id: 
+    areas: []
+    minRooms: 80
+    loadHorizontalMeters: 300
+    loadVerticalMeters: 150
+    spacingMeters: 700
+    sizes: []
+    aboveMin: 1
+    aboveMax: 4
+    belowSteps: 
+    approachMeters: 
+    pullMeters: 200
+    areaGapMeters: 40
+    farDoorsMin: 2
+    farDoorsMax: 4
+    description: 
+    open:
+      topExtensionMeters: 600
+      bottomExtensionMeters: 1200
+      wrapDepthMeters: 500
+      wrapStepMeters: 96
+      wrapRepeats: 4
+      topStartMeters: 404
+      topFogEndMeters: 190
+      viewMeters: 512
+      maxFallSpeed: 60
+      fogFromMeters: 100
+      fogFullMeters: 400
+      fogNearEndMeters: 330
+      cubeSizePerMille: 100
+      cubeVariationPercent: 20
+      cubeGridUnits: 4
+      cubeAboveMeters: 60
+      cubeBelowMeters: 60
+      cubeSlotMeters: 20
+      cubeSparseChancePercent: 60
+      cubeFullChancePercent: 25
+      cubeFullLevel: 2
+      cubeRampClearanceMeters: 4
+      cubeCatwalkClearanceMeters: 3
+      cubeSpacingMeters: 12
+      cubeAttempts: 8
+      cubeVariants: 3
   contextHorizontalMeters: 100
   contextVerticalMeters: 48
   reconnectMeters: 120
@@ -193,7 +237,12 @@ MonoBehaviour:
   landingDoorPerMille: 400
   areaChangeSidePerMille: 300
   roomLinkPerMille: 500
-  dataVersion: 3
+  floorCorridorMinMeters: 16
+  floorCorridorMaxMeters: 32
+  floorCorridorSlots: 3
+  deadEndMeters: 15
+  twoExitRooms: 7
+  dataVersion: 4
   rules:
   - id: 4-buyuk-alan
     reason: "B\xFCy\xFCk alan \xF6zel hissettirsin."

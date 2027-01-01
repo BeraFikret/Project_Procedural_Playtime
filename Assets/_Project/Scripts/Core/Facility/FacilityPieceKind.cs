@@ -34,5 +34,8 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         /// <summary>Büyük galeri (10 × 7 m): ayağa giden ya da ayağın kapısından açılan yol.</summary>
         Gallery = 'Z',
+
+        /// <summary>Kat koridoru: merdivenin ve şaftın sahanlık kapısından açılan tek şey (DESIGN.md bölüm 18, bina kuralları).</summary>
+        FloorCorridor = 'F',
     }
 }

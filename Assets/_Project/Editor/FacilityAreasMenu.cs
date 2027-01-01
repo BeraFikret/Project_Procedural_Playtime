@@ -90,7 +90,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
             else if (data.DataVersion < LoreAsset.CurrentVersion || !SameAreas(data.Areas, areas))
             {
-                if (data.DataVersion < LoreAsset.CurrentVersion) data.Fill(LoreCatalog.Default, FacilityCatalog.Default);
+                if (data.DataVersion < LoreAsset.CurrentVersion && !data.TryUpgrade()) data.Fill(LoreCatalog.Default, FacilityCatalog.Default);
                 data.SetAreas(areas);
                 EditorUtility.SetDirty(data);
             }
