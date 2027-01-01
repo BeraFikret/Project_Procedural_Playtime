@@ -136,20 +136,25 @@ namespace ProjectProceduralPlaytime.World
         private void SetWallRange() => ChunkMesh.SetSubMesh(wallMesh, 0, 0, AreRailsShown ? wallIndexCount + railIndexCount : wallIndexCount,
             wallVertexCount, meshBounds);
 
-        /// <summary>
-        /// Hücrenin ışık katmanı: gölgesiz lamba yalnızca kendi hücresinin katmanını aydınlatır, duvardan sızmaz. Yedi
-        /// katman vardır; komşu iki hücre nadiren aynı katmana düşebilir (25 m'den uzaktaki lambalarda).
-        /// </summary>
-        internal static uint LayerOf(ulong cellId) => 1u << (1 + (int)(Core.Hashing.WorldHash.Mix64(cellId) % 7));
+        /// <summary>Hücrenin ışık katmanı (CellLayers); görünen hücreler değişince yenilenir.</summary>
+        internal void SetLayer(uint layer)
+        {
+            if (lightLayer == layer) return;
 
-        internal void Begin(CellPart part, Vector3 position, bool isShown)
+            lightLayer = layer;
+            wallRenderer.renderingLayerMask = plateRenderer.renderingLayerMask = 1u | layer;
+        }
+
+        private uint lightLayer;
+
+        internal void Begin(CellPart part, Vector3 position, bool isShown, uint layer)
         {
             Part = part;
             State = ChunkViewState.Building;
             IsShown = isShown;
             ApplyShown();
             root.transform.localPosition = position;
-            wallRenderer.renderingLayerMask = plateRenderer.renderingLayerMask = 1u | LayerOf(part.CellId);
+            SetLayer(layer);
             root.SetActive(true);
         }
 

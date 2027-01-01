@@ -25,11 +25,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private readonly List<ulong> lit = new List<ulong>();
         private readonly List<float> samples = new List<float>();
         private Light[] lights;
-        private int mostShadowed;
+        private int mostShadowed, mostUnits, mostLights;
 
         [UnityTest]
         [Timeout(900000)]
-        public IEnumerator Isiklar_GolgeliOnAltiyiGecmez_SureVeBellek()
+        public IEnumerator Isiklar_AtlasaSigar_SureVeBellek()
         {
             yield return CreateWorld(true);
             StructureCell cell = LongestCorridor(5, 4);
@@ -63,7 +63,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 samples.Sort();
                 worst.Add(samples[samples.Count - 1]);
                 TestContext.WriteLine($"{run + 1}. ölçüm: {samples.Count} kare, ortanca {samples[samples.Count / 2]:F3} ms, p99 {samples[samples.Count * 99 / 100]:F3} ms, en uzun {worst[run]:F3} ms; " +
-                    $"en çok {mostShadowed} gölgeli, şimdi {streamer.ShadowedLampCount} + {streamer.UnshadowedLampCount}");
+                    $"en çok {mostShadowed} gölgeli, {mostUnits}/64 atlas birimi, {mostLights} ışık; şimdi {streamer.ShadowedLampCount} + {streamer.UnshadowedLampCount}");
             }
 
             // Uzak yerlere ışınlanırken de sınır aşılmaz.
@@ -83,7 +83,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return Place(start + along * 2f);
             for (int i = 0; i < 60; i++) yield return null;
             Assert.That(() => streamer.TickLamps(0.016f), Is.Not.AllocatingGCMemory());
-            Assert.LessOrEqual(mostShadowed, 16);
+            Assert.LessOrEqual(mostShadowed, 32, "8 x 1024 + 24 x 512");
+            Assert.LessOrEqual(mostUnits, 64, "gölge atlası taştı");
+            Assert.LessOrEqual(mostLights, 200);
             worst.Sort();
             Assert.LessOrEqual(worst[MeasureRuns / 2], LimitMs, "ışık yöneticisinin en uzun karesi (üç ölçümün ortancası)");
         }
@@ -231,6 +233,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             int count = 0;
             foreach (Light light in lights) if (light.isActiveAndEnabled && light.shadows != LightShadows.None) count++;
             mostShadowed = Mathf.Max(mostShadowed, count);
+            mostUnits = Mathf.Max(mostUnits, streamer.ShadowAtlasUnits);
+            mostLights = Mathf.Max(mostLights, streamer.LampLightCount + streamer.SupportLightCount);
         }
 
         private void CollectLit()

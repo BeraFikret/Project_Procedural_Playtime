@@ -3,7 +3,10 @@ using UnityEngine.Rendering.Universal;
 
 namespace ProjectProceduralPlaytime.World
 {
-    /// <summary>Havuzdaki bir ışık: aşağı bakan geniş spot ve tavanı aydınlatan gölgesiz, kısa menzilli point.</summary>
+    /// <summary>
+    /// Havuzdaki tek ışık (görevi sabittir). Gölgeli ve gölgesiz spotun biçimi ve gücü aynıdır; kademeler bu yüzden
+    /// sınırda eşit parlaktır.
+    /// </summary>
     internal sealed class LampLight
     {
         private const float OuterAngle = 150f, InnerAngle = 105f, ExtraRange = 4f;
@@ -18,106 +21,110 @@ namespace ProjectProceduralPlaytime.World
         // Çiftin ortasında tüp yoktur: leke iki lambaya yayılacak kadar geniş ve zayıf.
         private const float PairGlowDrop = 1.1f, PairGlowRange = 4f;
 
-        private readonly GameObject root;
-        private readonly Light spot, glow;
-        private readonly UniversalAdditionalLightData spotData, glowData;
-        private float shownPower = -1f, shownShadow = -1f, scale;
-        private uint cellLayer;
+        private readonly Light light;
+        private readonly UniversalAdditionalLightData data;
+        private float shown, scale;
+        private uint layer;
+        private bool isSharp = true;
 
-        public LampSource Source { get; private set; }
-        public bool IsUsed { get; private set; }
+        public LampLightKind Kind { get; }
+        public ulong Key { get; private set; }
+        public ulong CellId { get; private set; }
 
-        /// <summary>Son seçimde istendi mi; gölgesi istendi mi?</summary>
-        public bool IsWanted { get; set; }
-        public bool WantsShadow { get; set; }
+        /// <summary>İstenen ve şu anki pay (0-1); şu anki pay isteneni kısa sürede yakalar.</summary>
+        public float Target { get; set; }
+        public float Weight { get; set; }
 
-        /// <summary>Görünürlük ve gölge payı (0-1), zamanla değişir.</summary>
-        public float Fade { get; set; }
-        public float Shadow { get; private set; }
-        public bool HasShadow { get; private set; }
+        /// <summary>Lambanın (dilimin) bu karedeki gücü, titreme dahil.</summary>
+        public float Power { get; set; }
 
-        public LampLight(Transform parent)
+        /// <summary>1024'lük gölge haritası mı (değilse 512)?</summary>
+        public bool IsSharp
         {
-            root = new GameObject("LampLight");
-            root.transform.SetParent(parent, false);
-            spot = Add(root, LightType.Spot, out spotData);
-            spot.spotAngle = OuterAngle;
-            spot.innerSpotAngle = InnerAngle;
-            spot.shadowNearPlane = 0.1f;
-            var child = new GameObject("Glow");
-            child.transform.SetParent(root.transform, false);
-            glow = Add(child, LightType.Point, out glowData);
+            get => isSharp;
+            set
+            {
+                if (isSharp == value) return;
+
+                isSharp = value;
+                data.additionalLightsShadowResolutionTier = value
+                    ? UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierHigh
+                    : UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierMedium;
+            }
         }
 
-        private static Light Add(GameObject host, LightType type, out UniversalAdditionalLightData data)
+        public LampLight(Transform parent, LampLightKind kind)
         {
-            Light light = host.AddComponent<Light>();
-            light.type = type;
-            light.shadows = LightShadows.None;
+            Kind = kind;
+            var host = new GameObject("LampLight" + kind);
+            host.transform.SetParent(parent, false);
+            light = host.AddComponent<Light>();
+            light.type = kind == LampLightKind.Glow ? LightType.Point : LightType.Spot;
+            light.shadows = kind == LampLightKind.Shadowed ? LightShadows.Soft : LightShadows.None;
+            light.shadowNearPlane = 0.1f;
+            light.shadowStrength = 1f;
             light.useColorTemperature = false;
+            if (kind != LampLightKind.Glow)
+            {
+                light.spotAngle = OuterAngle;
+                light.innerSpotAngle = InnerAngle;
+            }
+
             light.enabled = false; // Nesne hep açık kalır; bileşeni açmak nesneyi açmaktan ucuzdur.
             data = host.AddComponent<UniversalAdditionalLightData>();
-            return light;
+            layer = uint.MaxValue;
+            data.renderingLayers = layer;
+            if (kind == LampLightKind.Shadowed) IsSharp = false;
         }
 
-        public void Begin(in LampSource source, LampPalette palette, uint layer)
+        public void Begin(ulong key, in LampSource source, LampPalette palette)
         {
-            Source = source;
-            IsUsed = true;
-            Fade = 0f;
-            Shadow = 0f;
-            HasShadow = false;
-            shownPower = shownShadow = -1f;
-            cellLayer = layer;
-            root.transform.SetPositionAndRotation(source.Position, Quaternion.LookRotation(source.Direction, Mathf.Abs(source.Direction.y) > 0.99f ? Vector3.forward : Vector3.up));
-            // Duvar lambasında parlama duvardan dik uzaklaşır; aşağı kaymaz.
-            var outward = new Vector3(source.Direction.x, 0f, source.Direction.z);
-            Vector3 away = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.down;
-            glow.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : GlowDrop);
-            glow.range = source.IsPair ? PairGlowRange : GlowRange;
-            spot.range = source.Height + ExtraRange;
-            spot.color = glow.color = palette.Colors[source.Tint];
+            Key = key;
+            CellId = source.CellId;
+            Weight = 0f;
+            shown = 0f;
+            light.intensity = 0f;
+            light.color = palette.Colors[source.Tint];
             scale = palette.Intensities[source.Tint] * Mathf.Pow(source.Height / ReferenceHeight, HeightPower);
-            spot.shadows = LightShadows.None;
-            spotData.renderingLayers = layer;
-            glowData.renderingLayers = layer;
-            spot.enabled = glow.enabled = true;
+            if (Kind == LampLightKind.Glow)
+            {
+                // Duvar lambasında parlama duvardan dik uzaklaşır; aşağı kaymaz.
+                var outward = new Vector3(source.Direction.x, 0f, source.Direction.z);
+                Vector3 away = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.down;
+                light.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : GlowDrop);
+                light.range = source.IsPair ? PairGlowRange : GlowRange;
+            }
+            else
+            {
+                light.transform.SetPositionAndRotation(source.Position, Quaternion.LookRotation(source.Direction, Mathf.Abs(source.Direction.y) > 0.99f ? Vector3.forward : Vector3.up));
+                light.range = source.Height + ExtraRange;
+            }
+
+            light.enabled = true;
+        }
+
+        /// <summary>Gölgesiz ışığın katmanı (gölgeli ışık hep bütün katmanlardadır).</summary>
+        public void SetLayer(uint value)
+        {
+            if (Kind == LampLightKind.Shadowed || layer == value) return;
+
+            layer = value;
+            data.renderingLayers = value;
         }
 
         public void End()
         {
-            IsUsed = false;
-            HasShadow = false;
-            spot.enabled = glow.enabled = false;
+            light.enabled = false;
+            if (Kind == LampLightKind.Shadowed) IsSharp = false;
         }
 
-        /// <summary>
-        /// Gölgeli ışık her katmanı aydınlatır (duvarı gölge keser). Gölgesiz ışık yalnızca kendi hücresinin katmanını:
-        /// duvardan komşu odaya sızmaz.
-        /// </summary>
-        public void SetShadow(float value)
+        public void Show()
         {
-            Shadow = value;
-            bool has = value > 0f;
-            if (has != HasShadow)
-            {
-                HasShadow = has;
-                spot.shadows = has ? LightShadows.Soft : LightShadows.None;
-                spotData.renderingLayers = has ? uint.MaxValue : cellLayer;
-            }
+            float power = Weight * Power * scale * (Kind == LampLightKind.Glow ? GlowPower : SpotPower);
+            if (Mathf.Abs(power - shown) < 1e-4f) return;
 
-            if (has && shownShadow != value) spot.shadowStrength = shownShadow = value;
-        }
-
-        public void Show(float time)
-        {
-            float level = Source.Flickering > 0f ? LampFlicker.Level(LampFlicker.LevelIndex(Source.Phase, time)) : 1f;
-            float power = Fade * (Source.Steady + Source.Flickering * level) * scale;
-            if (Mathf.Abs(power - shownPower) < 1e-4f) return;
-
-            shownPower = power;
-            spot.intensity = power * SpotPower;
-            glow.intensity = power * GlowPower;
+            shown = power;
+            light.intensity = power;
         }
     }
 }

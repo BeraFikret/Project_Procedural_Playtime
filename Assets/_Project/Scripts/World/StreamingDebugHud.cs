@@ -182,7 +182,7 @@ namespace ProjectProceduralPlaytime.World
             if (!s.IsKitShown) builder.Append(" (kapalı)");
             builder.Append("   Işık: ");
             if (!s.IsLampLit) builder.Append("kapalı (düz gri)");
-            else builder.Append(s.ShadowedLampCount).Append(" gölgeli, ").Append(s.UnshadowedLampCount).Append(" gölgesiz (").Append(s.LastLampMs.ToString("F2")).Append(" ms)");
+            else builder.Append(s.ShadowedLampCount).Append(" gölgeli, ").Append(s.UnshadowedLampCount).Append(" gölgesiz, toplam ").Append(s.LampLightCount).Append(" (").Append(s.LastLampMs.ToString("F2")).Append(" ms)");
             if (s.TryGetLighting(out Core.Kit.KitLighting l, out bool isSupport))
             {
                 if (isSupport) builder.Append(", ayak: ").Append(s.SupportLightCount).Append(" ışık, ").Append(s.SupportShadowedCount).Append(" gölgeli");

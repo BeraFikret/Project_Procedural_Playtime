@@ -94,12 +94,12 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         }
 
         /// <summary>
-        /// Galeriden açık kapıdan girip rampadan iki aralık iner: gölgeli ışık hiçbir karede 16'yı aşmaz; ayakta bütün kapı
+        /// Galeriden açık kapıdan girip rampadan iki aralık iner: gölge haritaları hiçbir karede atlası aşmaz; ayakta bütün kapı
         /// ışıkları açıktır, küçüklerden en çok 12'si (ve sönenler); L hepsini kapatır; dururken bellek ayırmaz.
         /// </summary>
         [UnityTest]
         [Timeout(900000)]
-        public IEnumerator Isiklar_GolgeliOnAltiyiGecmez_KapilarHepAcik_LKapatir()
+        public IEnumerator Isiklar_AtlasaSigar_KapilarHepAcik_LKapatir()
         {
             yield return CreateLeg();
             Time.captureFramerate = 60;
@@ -124,7 +124,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 {
                     Put(d);
                     yield return null;
-                    most = Mathf.Max(most, Shadowed(lights));
+                    most = Mathf.Max(most, streamer.ShadowAtlasUnits);
                 }
 
                 // Rampada 7.5 m/sn; girişten aşağıya iki aralık.
@@ -141,7 +141,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                         targetObject.transform.position = Vector3.Lerp(p, q, k / (float)steps);
                         yield return null;
                         frames++;
-                        most = Mathf.Max(most, Shadowed(lights));
+                        most = Mathf.Max(most, streamer.ShadowAtlasUnits);
                         mostSupport = Mathf.Max(mostSupport, streamer.SupportShadowedCount);
                         mostLit = Mathf.Max(mostLit, streamer.SupportLightCount);
                         if (frames > 120) fewestDoors = Mathf.Min(fewestDoors, LitDoors(lights));
@@ -149,8 +149,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     }
                 }
 
-                TestContext.WriteLine($"{frames} kare rampada: gölgeli en çok {most} (ayağın {mostSupport}), ışık en çok {mostLit}, yanan kapı ışığı en az {fewestDoors}/{leg.Layout.DoorCount}, yönetici en uzun {worst:F3} ms");
-                Assert.That(most, Is.InRange(1, 16), "gölgeli ışık");
+                TestContext.WriteLine($"{frames} kare rampada: gölge atlası en çok {most}/64 birim (ayağın {mostSupport} haritası), ışık en çok {mostLit}, yanan kapı ışığı en az {fewestDoors}/{leg.Layout.DoorCount}, yönetici en uzun {worst:F3} ms");
+                Assert.That(most, Is.InRange(1, 64), "gölge atlası");
                 Assert.That(mostSupport, Is.GreaterThan(0));
                 Assert.That(fewestDoors, Is.EqualTo(leg.Layout.DoorCount), "kapı ışıkları hep açık olmalı");
                 Assert.That(mostLit, Is.LessThanOrEqualTo(leg.Layout.DoorCount + 16));

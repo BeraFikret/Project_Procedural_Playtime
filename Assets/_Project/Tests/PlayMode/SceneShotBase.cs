@@ -141,6 +141,26 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             throw new AssertionException("Aranan parça bulunamadı.");
         }
 
+        // Türü tutan, en az bu kadar uzun ilk hücre; yoksa en uzunu (en az bu uzunluğun onda dokuzu).
+        protected StructureCell LongCell(Predicate<FacilityPieceInfo> match, float atLeast)
+        {
+            StructureCell best = null;
+            float length = 0f;
+            Find(piece =>
+            {
+                if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || !match(info)) return false;
+                foreach (StructureCell cell in piece.Cells)
+                {
+                    PrismRoom room = cell.Rooms[0];
+                    float here = Mathf.Max(room.HalfWidth, room.HalfDepth) / 8f;
+                    if (here > length) (best, length) = (cell, here);
+                }
+
+                return length >= atLeast;
+            }, () => length >= 0.9f * atLeast, MaxOpenings);
+            return best;
+        }
+
         protected static Vector3 In(Stairwell well, float a, float b, float y) => new Vector3(
             (float)(well.OriginX + (a * well.AxisX - b * well.AxisZ) / 16.0), y / 16f, (float)(well.OriginZ + (a * well.AxisZ + b * well.AxisX) / 16.0));
 

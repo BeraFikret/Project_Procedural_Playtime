@@ -8,7 +8,7 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Bir hücrenin planı, çizime hazır: türe göre sıralı matrisler ve sahneye konmuş çarpışma kutuları.</summary>
     internal sealed class KitCellView
     {
-        public KitCellView(ulong id, KitPlan plan, Bounds bounds, Matrix4x4[] matrices, int[] starts, int tint, int[] tubes, float[] phases, LampSource[] sources)
+        public KitCellView(ulong id, KitPlan plan, Bounds bounds, Matrix4x4[] matrices, int[] starts, int tint, int[] tubes, float[] phases, LampSlice[] slices)
         {
             Id = id;
             Plan = plan;
@@ -18,7 +18,7 @@ namespace ProjectProceduralPlaytime.World
             Tint = tint;
             Tubes = tubes;
             Phases = phases;
-            Sources = sources;
+            Slices = slices;
         }
 
         public ulong Id { get; }
@@ -36,8 +36,8 @@ namespace ProjectProceduralPlaytime.World
         public int[] Tubes { get; }
         public float[] Phases { get; }
 
-        /// <summary>Işık alacak lambalar.</summary>
-        public LampSource[] Sources { get; }
+        /// <summary>Işık alacak lambalar, ~8 m'lik dilimlerle.</summary>
+        public LampSlice[] Slices { get; }
 
         /// <summary>Havuzdan alınmış collider'lar (çarpışma açıkken).</summary>
         public List<BoxCollider> Colliders { get; } = new List<BoxCollider>();

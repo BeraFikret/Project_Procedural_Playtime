@@ -104,6 +104,7 @@ namespace ProjectProceduralPlaytime.World
         private DoorViewSet doors;
         private ModuleViewSet modules;
         private KitViewSet kitViews;
+        private readonly CellLayers layers = new CellLayers();
         private LampLightSet lampLights;
         private SupportMouths mouths;
         private SupportLightSet supportLights;
@@ -432,6 +433,30 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Işık yöneticisinin sayıları (HUD ve testler için).</summary>
         public int ShadowedLampCount => lampLights != null ? lampLights.ShadowedCount : 0;
         public int UnshadowedLampCount => lampLights != null ? lampLights.UnshadowedCount : 0;
+
+        /// <summary>Koridor ve oda lambalarının bütün ışıkları (parlama ve uzak dilimler dahil).</summary>
+        public int LampLightCount => lampLights != null ? lampLights.LightCount : 0;
+
+        /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak dahil; sığan en çok 64 (testler).</summary>
+        public int ShadowAtlasUnits => lampLights != null ? lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
+
+        /// <summary>Lambalar titrer mi (testler: parlaklık ölçerken kapatılır)?</summary>
+        public bool IsFlickerOn
+        {
+            get => LampFlicker.IsOn;
+            set => LampFlicker.IsOn = value;
+        }
+
+        /// <summary>Hücrenin ışık katmanı (testler).</summary>
+        public uint LightLayerOf(ulong cellId) => layers.Of(cellId);
+
+        /// <summary>Görünen hücreler (testler; liste temizlenip doldurulur).</summary>
+        public void GetRenderedCells(List<StructureCell> output)
+        {
+            output.Clear();
+            output.AddRange(rendered);
+        }
+
         public float LastLampMs => lampLights != null ? lampLights.LastTickMs : 0f;
 
         /// <summary>Şu an ışık veren lambaların hücreleri (testler için).</summary>
@@ -442,9 +467,9 @@ namespace ProjectProceduralPlaytime.World
         {
             if (lampLights == null) return;
 
-            lampLights.ShadowLimit = LampLightSet.MaxShadowed - supportLights.ReservedShadows;
-            lampLights.Tick(target.position, TargetCell != null ? TargetCell.Id : 0UL, IsLampLit, deltaTime, Time.time);
-            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.ShadowedCount, deltaTime, Time.time);
+            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits;
+            lampLights.Tick(target.position, IsLampLit, deltaTime, Time.time);
+            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits, deltaTime, Time.time);
         }
 
         /// <summary>Ayağın gerçek ışıkları ve bunlardan gölgeli olanlar (HUD, testler).</summary>
@@ -1089,9 +1114,9 @@ namespace ProjectProceduralPlaytime.World
             {
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
-                lampLights = new LampLightSet(transform, kitViews);
+                lampLights = new LampLightSet(transform, kitViews, layers);
                 mouths = new SupportMouths(growth.Ledger);
-                supportLights = new SupportLightSet(transform, kit, growth.Ledger);
+                supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
                 ApplyLampLit();
             }
@@ -1132,7 +1157,7 @@ namespace ProjectProceduralPlaytime.World
             far = new FarRing(
                 settings, new ChunkStreamingPlanner3D(farRadius, farVertical, unloadMargin), visibilityGraceSeconds,
                 NearWillBuild, IsCoveredByNear, FindCell, OnFarReady, isInteriorReady,
-                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds);
+                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds, layers);
         }
 
         // Yakın halka bu parçayı kuracak mı: hücresi çiziliyor ve chunk'ı yakın yükleme kutusunda.
@@ -1226,7 +1251,14 @@ namespace ProjectProceduralPlaytime.World
             double chunk = settings.ChunkWorldSizeMeters;
             doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
             modules?.Sync(rendered);
-            kitViews?.Sync(rendered, prepared);
+            if (kitViews != null)
+            {
+                layers.Sync(rendered, prepared);
+                foreach (ChunkView3D view in views.Values) view.SetLayer(layers.Of(view.Part.CellId));
+                far?.UpdateLayers();
+                kitViews.Sync(rendered, prepared);
+            }
+
             supportLights?.Sync(rendered, prepared);
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
@@ -1459,7 +1491,7 @@ namespace ProjectProceduralPlaytime.World
             // Core double kullanır; float'a dönüşüm yalnızca burada, sahneye koyarken yapılır.
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
             buildingView = pool.Get();
-            buildingView.Begin(part, position, IsRendered(part));
+            buildingView.Begin(part, position, IsRendered(part), layers.Of(part.CellId));
             buildingView.SetRailsShown(!IsKitShown);
             views.Add(part, buildingView);
         }
