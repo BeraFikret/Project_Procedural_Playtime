@@ -168,6 +168,23 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 TestContext.WriteLine($"{name}: kare arası en büyük parlaklık farkı %{100f * worst:F2} ({worstAt:F0}. m), kamera dururken yalnızca ışıktan %{100f * lightWorst:F2} ({lightAt:F0}. m); en çok {mostLights} ışık, {mostUnits}/64 atlas birimi");
                 jumps.Sort((a, b) => b.Jump.CompareTo(a.Jump));
                 for (int i = 0; i < 8; i++) TestContext.WriteLine($"  %{100f * jumps[i].Jump:F2} @ {jumps[i].At:F2} m");
+                // Bütün ışıklar sönükten yerine kaç saniyede oturur (kapı açılınca da aynı yol işler)?
+                float full = TotalIntensity();
+                streamer.IsLampLit = false;
+                yield return null;
+                yield return null;
+                float off = TotalIntensity();
+                streamer.IsLampLit = true;
+                int lightFrames = 0;
+                do
+                {
+                    yield return null;
+                    lightFrames++;
+                } while (TotalIntensity() < 0.99f * full && lightFrames < 120);
+
+                TestContext.WriteLine($"{name}: ışıklar {lightFrames} karede ({lightFrames / 60f:F2} sn, 60 kare/sn) tamam (toplam güç {off:F0} -> {full:F0})");
+                Assert.That(off, Is.LessThan(0.1f * full), "ışıklar sönmedi (deney boş)");
+                Assert.That(lightFrames / 60f, Is.LessThanOrEqualTo(0.2f), "ışıklar 0.2 sn'de tamamlanmadı");
                 Assert.That(farthest, Is.GreaterThan(atLeast - 20f), "uzak uçta yanan dilim yok");
                 Assert.That(lowest, Is.GreaterThan(0.75f), "uzaktaki dilimin zemini karanlık");
                 Assert.That(highest, Is.LessThan(1.35f), "uzaktaki dilimin zemini fazla parlak");
@@ -183,6 +200,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 streamer.IsFlickerOn = true;
                 UnityEngine.Object.Destroy(pixels);
             }
+        }
+
+        private static float TotalIntensity()
+        {
+            float sum = 0f;
+            foreach (Light light in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude))
+            {
+                if (light.enabled && light.type != LightType.Directional) sum += light.intensity;
+            }
+
+            return sum;
         }
 
         // Zemindeki 3 m'lik karenin ortalama parlaklığı (LINEAR), 2 m yukarıdan dik bakışla.

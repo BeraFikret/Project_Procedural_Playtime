@@ -8,7 +8,8 @@ namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
     /// Görünen lambaların havuzlu ışıkları, uzaklığa göre kademeli (DESIGN.md bölüm 21): en yakın 8'i 1024, sonraki 24'ü
-    /// 512 haritayla gölgeli (45 m), 70 m'ye kadar gölgesiz, 220 m'ye kadar ~8 m'lik dilim başına tek ışık.
+    /// 512 haritayla gölgeli (45 m), 70 m'ye kadar gölgesiz, 220 m'ye kadar ~8 m'lik dilim başına tek ışık. Tavandaki
+    /// parlama (lamba ya da çift başına küçük ışık) da 220 m'ye kadar sürer, en yakın 40'ı.
     /// <para>
     /// Kademeler uzaklıkla karışır: payların toplamı hep 1'dir, aynı lamba iki kademede aynı biçim ve güçtedir. Bir
     /// kademeye sınırından çok lamba düşerse o kademe, sığmayan ilk lambanın uzaklığında biter. Süre yalnızca yeni görünen
@@ -29,7 +30,7 @@ namespace ProjectProceduralPlaytime.World
 
         // Kapı açılınca ışıklar 0.2 sn içinde tamam olsun: birkaç karede açılır, hızla belirir.
         private const float FadeSeconds = 0.1f;
-        private const int StartsPerFrame = 8;
+        private const int StartsPerFrame = 16;
 
         // Başka kattaki lamba, aynı uzaklıktakinden sonra gelir (yürüyüşte daha uzaktır).
         private const float VerticalWeight = 1.6f;
@@ -103,7 +104,7 @@ namespace ProjectProceduralPlaytime.World
             SplitUnits(out int sharp, out int shadowed);
             float shadowEnd = Cut(distances, lamps, shadowed, ShadowRange);
             float sharpEnd = Cut(distances, lamps, sharp, ShadowRange);
-            float glowEnd = Cut(distances, lamps, MaxGlow, ShadowRange);
+            float glowEnd = Cut(distances, lamps, MaxGlow, FarRange);
             float shadowStart = Start(shadowEnd, Blend), glowStart = Start(glowEnd, Blend);
             float plainEnd = PlainCut(shadowStart), plainStart = Start(plainEnd, FarBlend);
 
