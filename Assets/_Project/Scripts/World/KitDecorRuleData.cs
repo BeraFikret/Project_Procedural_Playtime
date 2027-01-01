@@ -31,8 +31,12 @@ namespace ProjectProceduralPlaytime.World
         [Min(0)] [SerializeField] private int projectorMeters;
         [Min(0)] [SerializeField] private int fanMeters;
 
+        [Tooltip("Gri odaların takımı (yüzde): ameliyathane, işkence odası, koğuş, ofis, soyunma, depo. Kalanı boş oda.")]
+        [SerializeField] private int[] roomSets = Array.Empty<int>();
+
         public KitDecorRuleData(string areaId, KitDecorRule rule)
         {
+            roomSets = (int[])rule.RoomSets.Clone();
             this.areaId = areaId;
             puddlePercent = rule.PuddlePercent;
             floorGloss = rule.FloorGloss;
@@ -59,9 +63,12 @@ namespace ProjectProceduralPlaytime.World
             bulbPercent = rule.BulbPercent;
         }
 
+        /// <summary>Eski biçimdeki satıra oda takımlarını ekler (Kit Kur).</summary>
+        public void UpgradeRoomSets() => roomSets = (int[])KitDecorRule.DefaultOf(areaId).RoomSets.Clone();
+
         public KitDecorRule ToRule() => new KitDecorRule
         {
-            PuddlePercent = puddlePercent, FloorGloss = floorGloss, SensorPercent = sensorPercent, HandrailPercent = handrailPercent, DuctPercent = ductPercent,
+            RoomSets = (int[])roomSets.Clone(), PuddlePercent = puddlePercent, FloorGloss = floorGloss, SensorPercent = sensorPercent, HandrailPercent = handrailPercent, DuctPercent = ductPercent,
             TrackPercent = trackPercent, ClusterPercent = clusterPercent, Weights = (int[])weights.Clone(), BulbPercent = bulbPercent,
             HasEmergency = hasEmergency, ProjectorMeters = projectorMeters, FanMeters = fanMeters,
         };

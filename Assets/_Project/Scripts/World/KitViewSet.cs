@@ -18,7 +18,7 @@ namespace ProjectProceduralPlaytime.World
     internal sealed class KitViewSet
     {
         /// <summary>Aynalar (Korkuluk_Uc, Tutamak_Uc): parça türlerinden sonra.</summary>
-        private const int MirrorKey = (int)KitPart.Alarm_Kafa + 1;
+        private const int MirrorKey = (int)KitPart.Zincir_Kanca + 1;
         private const int HandrailMirrorKey = MirrorKey + 1;
         private const int KeyCount = HandrailMirrorKey + 1;
 
@@ -42,10 +42,10 @@ namespace ProjectProceduralPlaytime.World
         internal const string TubeMaterial = "Lamba_Tup", BulbMaterial = "Ampul", AlarmMaterial = "Acil";
 
         // Her kare hesaplanan türler (KitMover) ve parlaklığa göre kovaları.
-        private static readonly KitPart[] MoverParts = { KitPart.Ampul_Ciplak, KitPart.Projektor, KitPart.Fan_Pervane, KitPart.Alarm_Kafa };
+        private static readonly KitPart[] MoverParts = { KitPart.Ampul_Ciplak, KitPart.Projektor, KitPart.Fan_Pervane, KitPart.Alarm_Kafa, KitPart.Ameliyat_Lambasi };
         private const int Levels = 4;
-        private readonly Matrix4x4[][] moverBuffers = new Matrix4x4[4 * Levels][];
-        private readonly int[] moverCounts = new int[4 * Levels];
+        private readonly Matrix4x4[][] moverBuffers = new Matrix4x4[5 * Levels][];
+        private readonly int[] moverCounts = new int[5 * Levels];
         private readonly List<KitMover> movers = new List<KitMover>();
 
         // Collider'lar hedefe bundan yakın hücrelerde; bırakma mesafesi daha uzun (sınırda gidip gelmesin).
@@ -119,7 +119,7 @@ namespace ProjectProceduralPlaytime.World
                 meshes[key] = key == MirrorKey ? set.MirroredRailEnd : key == HandrailMirrorKey ? set.MirroredHandrailEnd : data.Mesh;
                 isTube[key] = Array.ConvertAll(data.Materials, m => m != null && m.name == TubeMaterial);
                 isBulb[key] = Array.ConvertAll(data.Materials, m => m != null && m.name == BulbMaterial);
-                materials[key] = Array.ConvertAll(data.Materials, m => new RenderParams(m)
+                materials[key] = Array.ConvertAll(data.Materials, m => new RenderParams(Instanced(m))
                 {
                     shadowCastingMode = ShadowCastingMode.Off,
                     receiveShadows = true,
@@ -174,6 +174,7 @@ namespace ProjectProceduralPlaytime.World
 
                 isLampLit = value;
                 isDirty = true;
+                ShowCopies();
             }
         }
 
@@ -378,7 +379,21 @@ namespace ProjectProceduralPlaytime.World
             for (int k = 0; k < KeyCount; k++) starts[k + 1] += starts[k];
             Array.Copy(starts, order, order.Length);
             var matrices = new Matrix4x4[placements.Count];
-            for (int i = 0; i < placements.Count; i++) matrices[order[KeyOf(placements[i])]++] = MatrixOf(placements[i]) * modelTurn;
+            var props = new List<KitProp>();
+            for (int i = 0; i < placements.Count; i++) 
+            {
+                int index = order[KeyOf(placements[i])]++;
+                matrices[index] = MatrixOf(placements[i]) * modelTurn;
+                if (!KitPlan.IsMovable(placements[i].Part)) continue;
+
+                // Oynamış eşya oturum boyunca son duruşundadır.
+                ulong id = Core.Hashing.WorldHash.Mix64(cell.Id + 7919UL * (ulong)(i + 1));
+                if (!touched.TryGetValue(id, out KitProp prop)) prop = new KitProp(id, placements[i].Part, cell.Id, MatrixOf(placements[i]));
+                else matrices[index] = prop.IsGone || prop.IsLive ? Matrix4x4.zero : prop.Pose * modelTurn;
+                prop.Bind(i, matrices, index);
+                props.Add(prop);
+            }
+
             string area = planner.History.ContextOf(cell).Piece.AreaId;
             int tint = Palette.TintOf(area);
             var tubeStates = new int[starts[LampKey + 1] - starts[LampKey]];
@@ -393,12 +408,14 @@ namespace ProjectProceduralPlaytime.World
                 KitPart part = placements[i].Part;
 
                 // Kendi ışığı olan parçalar (alarm, projektör, fan) tavan lambalarından sonra, aynı sıradadır.
-                if (part == KitPart.Alarm_Kafa || part == KitPart.Projektor || part == KitPart.Fan_Pervane)
+                if (part == KitPart.Alarm_Kafa || part == KitPart.Projektor || part == KitPart.Fan_Pervane || part == KitPart.Ameliyat_Lambasi || part == KitPart.Rontgen_Panosu)
                 {
                     while (lamps[special].Kind <= KitLampKind.Bulb) special++;
                     KitLamp own = lamps[special++];
                     bool isAlarm = part == KitPart.Alarm_Kafa;
-                    moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, isAlarm ? tint : Palette.TintOf(area, own.Kind), own.State, PhaseOf(own)));
+                    KitProp prop = PropAt(props, i);
+                    prop?.SetLamp(own, MatrixOf(placements[i]));
+                    if (part != KitPart.Rontgen_Panosu) moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, isAlarm ? tint : Palette.TintOf(area, own.Kind), own.State, PhaseOf(own), null, prop));
                     if (isAlarm)
                     {
                         Vector3 axis = KitCellView.ToVector(own.Facing);
@@ -423,7 +440,7 @@ namespace ProjectProceduralPlaytime.World
 
             float height = cell.Kind == CellKind.Stairwell ? StairLampHeight : (float)cell.Rooms[0].HeightMeters;
             return new KitCellView(cell.Id, plan, bounds, matrices, starts, tint, tubeStates, phases,
-                LampSlice.Split(SourcesOf(cell.Id, plan, height, area, sensor), bounds, LampLightSet.SliceMeters), BuildWaters(cell.Id, plan), moving.ToArray(), alarms.ToArray(), sensor);
+                LampSlice.Split(SourcesOf(cell.Id, plan, height, area, sensor, props), bounds, LampLightSet.SliceMeters), BuildWaters(cell.Id, plan), moving.ToArray(), alarms.ToArray(), sensor, props.ToArray());
         }
 
         private WaterView[] BuildWaters(ulong cellId, KitPlan plan)
@@ -464,7 +481,7 @@ namespace ProjectProceduralPlaytime.World
             return (float)(h - Math.Floor(h));
         }
 
-        private LampSource[] SourcesOf(ulong cellId, KitPlan plan, float height, string area, LampSensor sensor)
+        private LampSource[] SourcesOf(ulong cellId, KitPlan plan, float height, string area, LampSensor sensor, List<KitProp> props)
         {
             var result = new List<LampSource>();
             IReadOnlyList<KitLamp> lamps = plan.Lamps;
@@ -485,7 +502,9 @@ namespace ProjectProceduralPlaytime.World
                 Vector3 facing = KitCellView.ToVector(a.Facing);
                 if (kind != KitLampKind.Tube && !isPair || kind == KitLampKind.Bulb)
                 {
-                    result.Add(SpecialSource(Core.Hashing.WorldHash.Mix64(cellId + (ulong)i), cellId, a, b, kind, facing, height, steady, flicker, tint, isPair, steady - steadyA, flicker - flickerA, sensor));
+                    KitProp prop = null;
+                    if (kind == KitLampKind.Projector) foreach (KitProp p in props) if (p.IsLampOf(a)) prop = p;
+                    result.Add(SpecialSource(Core.Hashing.WorldHash.Mix64(cellId + (ulong)i), cellId, a, b, kind, facing, height, steady, flicker, tint, isPair, steady - steadyA, flicker - flickerA, sensor, prop));
                     continue;
                 }
 
@@ -509,7 +528,7 @@ namespace ProjectProceduralPlaytime.World
         private const float FanBehind = 0.25f, ProjectorUp = 0.1f, FanDown = 0.2f;
 
         private static LampSource SpecialSource(ulong id, ulong cellId, in KitLamp a, in KitLamp b, KitLampKind kind, Vector3 facing, float height, float steady, float flicker, int tint,
-            bool isPair, float steadyB, float flickerB, LampSensor sensor)
+            bool isPair, float steadyB, float flickerB, LampSensor sensor, KitProp prop)
         {
             Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5), direction = facing;
             if (kind == KitLampKind.Projector) direction = (facing + Vector3.up * ProjectorUp).normalized;
@@ -519,7 +538,70 @@ namespace ProjectProceduralPlaytime.World
                 direction = (facing + Vector3.down * FanDown).normalized;
             }
 
-            return new LampSource(id, cellId, position, direction, kind == KitLampKind.Bulb ? height : 3f, steady, flicker, PhaseOf(a), tint, isPair, PhaseOf(b), steadyB, flickerB, kind, kind == KitLampKind.Bulb ? sensor : null);
+            return new LampSource(id, cellId, position, direction, kind == KitLampKind.Bulb ? height : 3f, steady, flicker, PhaseOf(a), tint, isPair, PhaseOf(b), steadyB, flickerB, kind, kind == KitLampKind.Bulb ? sensor : null, prop);
+        }
+
+        private readonly Dictionary<ulong, KitProp> touched = new Dictionary<ulong, KitProp>();
+
+        private static KitProp PropAt(List<KitProp> props, int placement)
+        {
+            for (int i = 0; i < props.Count; i++) if (props[i].Placement == placement) return props[i];
+            return null;
+        }
+
+        /// <summary>Görünen hücrelerin from'a yakın, henüz fizikte olmayan oynar eşyası.</summary>
+        public void CollectProps(List<KitProp> output, Vector3 from, float range)
+        {
+            if (!isEnabled) return;
+
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Props.Length == 0 || view.Bounds.SqrDistance(from) > range * range) continue;
+                foreach (KitProp prop in view.Props) if (!prop.IsLive && !prop.IsGone && (prop.Position - from).sqrMagnitude <= range * range) output.Add(prop);
+            }
+        }
+
+        public bool IsShown(ulong cellId) => shown.Contains(cellId);
+
+        /// <summary>Eşya fiziğe geçti (toplu çizimden çıkar) ya da yerleşti; son duruşu oturum boyunca hatırlanır.</summary>
+        public void OnPropChanged(KitProp prop)
+        {
+            touched[prop.Id] = prop;
+            prop.WriteMatrix(modelTurn);
+            isDirty = true;
+        }
+
+        /// <summary>Fizikteki eşya türünün çizimi (her kare).</summary>
+        public void DrawLive(KitPart part, Matrix4x4[] matrices, int count, Bounds bounds)
+        {
+            int key = (int)part;
+            if (count == 0 || meshes[key] == null) return;
+
+            for (int sub = 0; sub < materials[key].Length; sub++)
+            {
+                RenderParams p = materials[key][sub];
+                p.worldBounds = bounds;
+                if (isLampLit && casts[key]) p.shadowCastingMode = ShadowCastingMode.On;
+                Draw(p, meshes[key], sub, matrices, count);
+            }
+        }
+
+        public Matrix4x4 ModelTurn => modelTurn;
+
+        /// <summary>
+        /// Hücrenin tavan ve duvar delikleri. Hücrenin mesh'i kitten önce kurulabilir: plan yoksa burada yapılır (hücre
+        /// başına bir kez; yoksa kopuk önce kapalı görünürdü).
+        /// </summary>
+        public IReadOnlyList<KitHole> HolesOf(StructureCell cell)
+        {
+            if (cache.TryGetValue(cell.Id, out KitCellView view)) return view.Plan.Holes;
+            if (!planned.TryGetValue(cell.Id, out KitPlan plan))
+            {
+                while (!planner.History.CatchUp(64)) { }
+                planned.Add(cell.Id, plan = planner.Plan(cell));
+            }
+
+            return plan.Holes;
         }
 
         // Motorun duvarları gibi iri parçalar gölge düşürür; lamba gövdesi, kelepçe, ayak, vana, ızgara düşürmez.
@@ -551,28 +633,11 @@ namespace ProjectProceduralPlaytime.World
         internal static Matrix4x4 MatrixOf(in KitPlacement p)
         {
             // Aynalı parçada x' = -x mesh'in içindedir; ölçek ve eğim aynen uygulanır.
-            p.GetAxes(out Vec3 ax, out Vec3 az);
-            return Compose(p, ax, az, Mathf.Abs(p.ScaleX), p.Slope);
-        }
-
-        private static Matrix4x4 Compose(in KitPlacement p, Vec3 ax, Vec3 az, float scale, float slope)
-        {
-            var x = new Vector4((float)ax.X * scale, slope * scale, (float)ax.Z * scale, 0f);
-            Vector4 y, z;
-            if (p.Mount == KitMount.Upright)
-            {
-                y = new Vector4(0f, 1f, 0f, 0f);
-                z = new Vector4((float)az.X, 0f, (float)az.Z, 0f);
-            }
-            else
-            {
-                x.y = 0f;
-                y = new Vector4(-(float)az.X, 0f, -(float)az.Z, 0f);
-                z = new Vector4(0f, 1f, 0f, 0f);
-            }
-
+            p.GetBasis(out Vec3 ax, out Vec3 ay, out Vec3 az);
+            float scale = Mathf.Abs(p.ScaleX);
+            var x = new Vector4((float)ax.X * scale, (float)ax.Y * scale + (p.Mount == KitMount.Upright ? p.Slope * scale : 0f), (float)ax.Z * scale, 0f);
             Vector3 at = KitCellView.ToVector(p.Position);
-            return new Matrix4x4(x, y, z, new Vector4(at.x, at.y, at.z, 1f));
+            return new Matrix4x4(x, KitCellView.ToVector(ay), KitCellView.ToVector(az), new Vector4(at.x, at.y, at.z, 1f));
         }
 
         private static float RangeOf(KitPart part)
@@ -724,17 +789,18 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
-        private static bool IsMover(int key) => key == (int)KitPart.Ampul_Ciplak || key == (int)KitPart.Projektor || key == (int)KitPart.Fan_Pervane || key == (int)KitPart.Alarm_Kafa;
+        private static bool IsMover(int key) => key == (int)KitPart.Ampul_Ciplak || key == (int)KitPart.Projektor || key == (int)KitPart.Fan_Pervane || key == (int)KitPart.Alarm_Kafa || key == (int)KitPart.Ameliyat_Lambasi;
 
         private void CollectMovers(KitCellView view)
         {
             foreach (KitMover mover in view.Movers)
             {
+                if (mover.Prop != null && mover.Prop.IsGone) continue;
                 var at = (Vector3)mover.Matrix.GetColumn(3);
                 float squared = (at - target).sqrMagnitude, range = LampRange + RebuildStep;
                 if (squared > range * range) continue;
 
-                if (isLampLit && mover.Part != KitPart.Fan_Pervane && mover.Part != KitPart.Alarm_Kafa && mover.State <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
+                if (isLampLit && mover.Part != KitPart.Fan_Pervane && mover.Part != KitPart.Alarm_Kafa && mover.Part != KitPart.Ameliyat_Lambasi && mover.State <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
                 {
                     Vector3 light = mover.Part == KitPart.Ampul_Ciplak ? Vector3.down * (float)KitPlanner.BulbDrop : (Vector3)mover.Matrix.GetColumn(2) * tubeOut;
                     farTubes.Add((at + light, mover.Tint, mover.Phase, mover.State == KitLampState.Lit, mover.Sensor));
@@ -1045,6 +1111,23 @@ namespace ProjectProceduralPlaytime.World
             foreach (KitCellView view in cache.Values) foreach (WaterView w in view.Waters) Object.Destroy(w.Mesh);
             if (colliderRoot != null) Object.Destroy(colliderRoot);
             Palette.Destroy();
+            foreach (Material m in copies.Values) Object.Destroy(m);
+        }
+
+        // Motorun duvar ve tavan malzemesi toplu çizime kapalıdır: kopukların yüzeyi açık bir kopyasını kullanır.
+        private readonly Dictionary<Material, Material> copies = new Dictionary<Material, Material>();
+
+        private Material Instanced(Material source)
+        {
+            if (source == null || source.enableInstancing) return source;
+            if (!copies.TryGetValue(source, out Material copy)) copies.Add(source, copy = new Material(source) { hideFlags = HideFlags.DontSave, enableInstancing = true });
+            return copy;
+        }
+
+        // Eski düz ışıkta (L) tavan kendi ışır; lambalar açıkken ışımaz.
+        private void ShowCopies()
+        {
+            foreach (KeyValuePair<Material, Material> pair in copies) pair.Value.SetColor("_EmissionColor", isLampLit ? Color.black : pair.Key.GetColor("_EmissionColor"));
         }
     }
 }

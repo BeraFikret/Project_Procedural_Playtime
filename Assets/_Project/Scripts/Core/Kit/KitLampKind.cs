@@ -17,5 +17,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         /// <summary>Duvar fanının arkasındaki ışık: dönen kanat gölgesi düşürür.</summary>
         Fan,
+
+        /// <summary>Ameliyat lambası: masaya inen geniş koni.</summary>
+        Surgical,
+
+        /// <summary>Röntgen panosunun zayıf soğuk ışığı.</summary>
+        Xray,
     }
 }

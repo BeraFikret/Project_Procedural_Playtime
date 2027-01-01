@@ -105,6 +105,23 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             IndexCount += count;
         }
 
+        /// <summary>İndekslerin [start, start + count) aralığını verilen listeyle değiştirir; sonrası kayar.</summary>
+        internal void ReplaceIndices(int start, int count, System.Collections.Generic.List<int> with)
+        {
+            int tail = IndexCount - start - count, total = start + with.Count + tail;
+            while (total > indices.Length) Array.Resize(ref indices, indices.Length * 2);
+            Array.Copy(indices, start + count, indices, start + with.Count, tail);
+            with.CopyTo(indices, start);
+            IndexCount = total;
+        }
+
+        internal int AddVertex(in MeshVertex vertex)
+        {
+            if (VertexCount == vertices.Length) Array.Resize(ref vertices, vertices.Length * 2);
+            vertices[VertexCount] = vertex;
+            return VertexCount++;
+        }
+
         private void AddVertex(Vec3 position, Vec3 normal, double u, double v)
         {
             vertices[VertexCount++] = new MeshVertex(

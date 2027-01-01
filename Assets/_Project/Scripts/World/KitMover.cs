@@ -9,18 +9,25 @@ namespace ProjectProceduralPlaytime.World
         // Ampul: 0.6 m'lik sarkaç; pervane: saniyede 0.2 tur.
         private const float SwayDegrees = 3.5f, SwaySpeed = 4.05f, FanDegrees = 72f;
 
-        public KitMover(KitPart part, Matrix4x4 matrix, int tint, KitLampState state, float phase, LampSensor sensor = null)
+        public KitMover(KitPart part, Matrix4x4 matrix, int tint, KitLampState state, float phase, LampSensor sensor = null, KitProp prop = null)
         {
+            Prop = prop;
+            matrixAtStart = matrix;
+            turn = prop != null ? prop.Pose.inverse * matrix : Matrix4x4.identity;
             Sensor = sensor;
             Part = part;
-            Matrix = matrix;
             Tint = tint;
             State = state;
             Phase = phase;
         }
 
         public KitPart Part { get; }
-        public Matrix4x4 Matrix { get; }
+        public Matrix4x4 Matrix => Prop != null ? Prop.Pose * turn : matrixAtStart;
+
+        /// <summary>Devrilebilen parça (projektör); duruşu fizikten gelir.</summary>
+        public KitProp Prop { get; }
+
+        private readonly Matrix4x4 matrixAtStart, turn;
         public int Tint { get; }
         public KitLampState State { get; }
         public float Phase { get; }

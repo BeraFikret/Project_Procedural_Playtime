@@ -41,6 +41,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public int ProjectorMeters { get; set; }
         public int FanMeters { get; set; }
 
+        /// <summary>Gri odaların takım payları (yüzde; KitRoomSet'in None'dan sonraki sırası). Toplamın kalanı boş oda.</summary>
+        public int[] RoomSets { get; set; } = Array.Empty<int>();
+
         /// <summary>Başlangıç verisi.</summary>
         public static KitDecorRule DefaultOf(string areaId)
         {
@@ -49,25 +52,25 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 case FacilityCatalog.HalkaAcik:
                     return new KitDecorRule { HandrailPercent = 70, TrackPercent = 50, FloorGloss = 80 };
                 case FacilityCatalog.UstDuzey:
-                    return new KitDecorRule { FloorGloss = 80, HandrailPercent = 70, TrackPercent = 50, ClusterPercent = 2, Weights = new[] { 0, 0, 0, 4, 0, 0, 2, 0, 4, 0 } };
+                    return new KitDecorRule { RoomSets = new[] { 0, 0, 0, 50, 0, 0 }, FloorGloss = 80, HandrailPercent = 70, TrackPercent = 50, ClusterPercent = 2, Weights = new[] { 0, 0, 0, 4, 0, 0, 2, 0, 4, 0 } };
                 case FacilityCatalog.Personel:
-                    return new KitDecorRule { FloorGloss = 65, HandrailPercent = 40, DuctPercent = 30, TrackPercent = 50, ClusterPercent = 6, Weights = new[] { 0, 1, 0, 5, 1, 0, 2, 0, 4, 0 } };
+                    return new KitDecorRule { RoomSets = new[] { 0, 0, 0, 30, 15, 0 }, FloorGloss = 65, HandrailPercent = 40, DuctPercent = 30, TrackPercent = 50, ClusterPercent = 6, Weights = new[] { 0, 1, 0, 5, 1, 0, 2, 0, 4, 0 } };
                 case FacilityCatalog.Lojistik:
                     return new KitDecorRule
                     {
-                        FloorGloss = 50, PuddlePercent = 6, HandrailPercent = 15, DuctPercent = 60, TrackPercent = 50, ClusterPercent = 18,
+                        RoomSets = new[] { 0, 0, 0, 0, 0, 40 }, FloorGloss = 50, PuddlePercent = 6, HandrailPercent = 15, DuctPercent = 60, TrackPercent = 50, ClusterPercent = 18,
                         Weights = new[] { 1, 1, 1, 7, 6, 7, 1, 0, 1, 0 }, ProjectorMeters = 150, FanMeters = 200,
                     };
                 case FacilityCatalog.Gizli:
                     return new KitDecorRule
                     {
-                        FloorGloss = 35, PuddlePercent = 15, HandrailPercent = 15, DuctPercent = 40, TrackPercent = 50, ClusterPercent = 15,
+                        RoomSets = new[] { 20, 8, 12, 10, 0, 0 }, FloorGloss = 35, PuddlePercent = 15, HandrailPercent = 15, DuctPercent = 40, TrackPercent = 50, ClusterPercent = 15,
                         Weights = new[] { 2, 2, 2, 4, 2, 3, 3, 1, 4, 1 }, BulbPercent = 15, HasEmergency = true, ProjectorMeters = 150, FanMeters = 200,
                     };
                 case FacilityCatalog.EskiTesis:
                     return new KitDecorRule
                     {
-                        FloorGloss = 10, PuddlePercent = 40, HandrailPercent = 15, DuctPercent = 50, TrackPercent = 50, ClusterPercent = 35,
+                        RoomSets = new[] { 15, 15, 10, 0, 0, 0 }, FloorGloss = 10, PuddlePercent = 40, HandrailPercent = 15, DuctPercent = 50, TrackPercent = 50, ClusterPercent = 35,
                         Weights = new[] { 8, 3, 4, 3, 1, 2, 2, 5, 3, 5 }, BulbPercent = 35, HasEmergency = true,
                     };
                 default:

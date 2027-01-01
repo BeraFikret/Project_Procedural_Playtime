@@ -104,6 +104,7 @@ namespace ProjectProceduralPlaytime.World
         private DoorViewSet doors;
         private ModuleViewSet modules;
         private KitViewSet kitViews;
+        private KitPropSet props;
         private readonly CellLayers layers = new CellLayers();
         private LampLightSet lampLights;
         private AlarmLightSet alarmLights;
@@ -501,6 +502,11 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Son karede gölge, koridorun gölgesizi, ötekilerin gölgesizi ve koridorun parlaması nerede bitti (testler).</summary>
         internal Vector4 LampEnds => lampLights.Ends;
         internal KitViewSet KitViews => kitViews;
+        internal KitPropSet Props => props;
+
+        /// <summary>Fiziği uyanık eşya sayısı ve eşya işinin son karedeki süresi.</summary>
+        public int AwakePropCount => props != null ? props.AwakeCount : 0;
+        public float LastPropMs => props != null ? props.LastTickMs : 0f;
 
         public float LastLampMs => lampLights != null ? lampLights.LastTickMs : 0f;
 
@@ -1141,6 +1147,7 @@ namespace ProjectProceduralPlaytime.World
             far?.Destroy();
             ahead?.Destroy();
             modules?.Destroy();
+            props?.Destroy();
             kitViews?.Destroy();
             lampLights?.Destroy();
             alarmLights?.Destroy();
@@ -1178,6 +1185,7 @@ namespace ProjectProceduralPlaytime.World
         {
             if (kitViews == null) return;
 
+            props.Tick(target.position, target.forward, TargetCell, Time.deltaTime);
             kitViews.Tick(target.position);
             if (IsLampLit) stripes.Draw(target.position);
         }
@@ -1213,6 +1221,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
+                props = new KitPropSet(transform, kitViews, kit, IsCellBuilt, worldSeed);
                 lampLights = new LampLightSet(transform, kitViews, layers);
                 alarmLights = new AlarmLightSet(transform, kitViews, layers);
                 floors = new FloorPalette(growth.Ledger, kitViews.History, floorMaterial);
@@ -1589,7 +1598,9 @@ namespace ProjectProceduralPlaytime.World
         {
             loadedParts.Add(part);
             Aabb bounds = Chunk3Math.BoundsOf(settings, part.Chunk);
-            geometryBuilder.Build(FindCell(part.CellId), bounds, geometry);
+            StructureCell cell = FindCell(part.CellId);
+            geometryBuilder.Build(cell, bounds, geometry);
+            if (kitViews != null) geometry.CutHoles(kitViews.HolesOf(cell), bounds);
             if (geometry.IsEmpty)
             {
                 far?.OnNearCovered(part);

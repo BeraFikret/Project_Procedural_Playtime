@@ -8,8 +8,9 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Bir hücrenin planı, çizime hazır: türe göre sıralı matrisler ve sahneye konmuş çarpışma kutuları.</summary>
     internal sealed class KitCellView
     {
-        public KitCellView(ulong id, KitPlan plan, Bounds bounds, Matrix4x4[] matrices, int[] starts, int tint, int[] tubes, float[] phases, LampSlice[] slices, WaterView[] waters, KitMover[] movers, KitAlarm[] alarms, LampSensor sensor)
+        public KitCellView(ulong id, KitPlan plan, Bounds bounds, Matrix4x4[] matrices, int[] starts, int tint, int[] tubes, float[] phases, LampSlice[] slices, WaterView[] waters, KitMover[] movers, KitAlarm[] alarms, LampSensor sensor, KitProp[] props)
         {
+            Props = props;
             Alarms = alarms;
             Sensor = sensor;
             Movers = movers;
@@ -50,6 +51,9 @@ namespace ProjectProceduralPlaytime.World
         public WaterView[] Waters { get; }
 
         public KitAlarm[] Alarms { get; }
+
+        /// <summary>Oyuncu yaklaşınca fiziğe geçen eşya.</summary>
+        public KitProp[] Props { get; }
 
         /// <summary>Sensörlü koridorun lamba dilimleri (yoksa null).</summary>
         public LampSensor Sensor { get; }

@@ -28,8 +28,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public KitDecorPlanner(KitPlanner plan)
         {
             this.plan = plan;
-            clutter = new KitClutterPlanner(plan);
+            clutter = new KitClutterPlanner(plan) { Breaches = Breaches = new KitBreachPlanner(plan) };
         }
+
+        /// <summary>Tavan ve duvar kopukları.</summary>
+        public KitBreachPlanner Breaches { get; }
 
         public KitWater[] Waters => waters.Count == 0 ? Array.Empty<KitWater>() : waters.ToArray();
 
@@ -45,6 +48,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             ductSide = -1;
             waters.Clear();
             Lamps.Clear();
+            Breaches.Clear();
         }
 
         /// <param name="wearShare">Parçanın yıpranmasının alanınkine oranı (yüzde, 50-150).</param>
@@ -64,6 +68,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
             }
 
             clutter.Begin(plan.History.HashOf(cellId, HashChannel.KitClutter), trackSide, trackLow, trackHigh);
+            clutter.PosePercent = KitRoomPlanner.PosePercent(context.Piece.Wear);
+            if (plan.CollapseAt >= 0) clutter.Reserve(plan.CollapseAt - KitPlanner.CollapseHalf, plan.CollapseAt + KitPlanner.CollapseHalf);
             ulong lights = SiteRandom.Draw(plan.History.HashOf(cellId, HashChannel.KitDecorLamps), 90000);
             for (int t = start - Bay / 2, bay = 0; t - Bay / 2 < plan.Length; t += Bay, bay++)
             {
@@ -71,11 +77,55 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 if (IsRolled(lights, 4 * bay + 2, rule.FanMeters)) AddFan(SiteRandom.Draw(lights, 4 * bay + 3), t);
             }
 
+            Breaches.Begin();
+            if (plan.CollapseAt >= 0) AddCollapse(plan.History.HashOf(cellId, HashChannel.KitBreach), context.Piece.Wear);
             ulong clusters = plan.History.HashOf(cellId, HashChannel.KitClutter);
             for (int t = start - Bay / 2, bay = 0; t - Bay / 2 < plan.Length; t += Bay, bay++)
             {
                 if (SiteRandom.Pick(clusters, 100 + bay, 10000) < rule.ClusterPercent * wearShare * (clutter.HasSource(t) ? 2 : 1)) clutter.AddCluster(t, bay, rule);
             }
+        }
+
+        // Koridoru tavana kadar kapatan yığın: üstünde oyuk, çevresinde serpinti, arada bir yarı gömülü yatak. Çarpışması
+        // ortada tavana kadar tam kapalı, iki yana basamaklıdır.
+        private void AddCollapse(ulong hash, int wear)
+        {
+            int at = plan.CollapseAt, width = plan.Width, turn = plan.TurnsAlong(SiteRandom.Pick(hash, 0, 2) == 0) + 1;
+            KitPart part = plan.Height >= 4 * M ? KitPart.Cokme_5x4 : width >= 4 * M ? KitPart.Cokme_4x3 : KitPart.Cokme_3x3;
+            plan.Add(new KitPlacement(part, plan.At(KitPlanner.Meters(at), KitPlanner.Meters(width) * 0.5, 0), turn));
+            AddPile(at, 1.8, KitPlanner.Meters(plan.Height));
+            AddPile(at, 2.4, 1.3);
+            AddPile(at, 2.7, 0.6);
+            Breaches.AddCeilingAt(at, width / 2);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                // Yığının kenarından başlar; baypas kapısının önüne taşmayacak kadar içeri çekilir.
+                double s = KitPlanner.Meters(width) * (30 + SiteRandom.Pick(hash, 2 + side, 41)) / 100.0;
+                int scatterTurn = SiteRandom.Pick(hash, 6 + side, 4), t = at + side * 3 * M;
+                while (Math.Abs(t - at) > M && HitsDoorFront(t, M * 9 / 10)) t -= side * M / 10;
+                plan.Add(new KitPlacement(KitPart.Moloz_Serpinti, plan.At(KitPlanner.Meters(t), s, 0), scatterTurn));
+            }
+
+            if (SiteRandom.Pick(hash, 10, 100) >= BuriedBedPercent) return;
+
+            int toward = SiteRandom.Pick(hash, 11, 2) == 0 ? 1 : -1, beside = SiteRandom.Pick(hash, 12, 2);
+            double off = beside == 0 ? 0.62 : KitPlanner.Meters(width) - 0.62;
+            plan.Add(new KitPlacement(KitPart.Hasta_Yatagi, plan.At(KitPlanner.Meters(at) + toward * 2.45, off, 0.14), plan.TurnsAlong(toward > 0), slope: -0.16, yaw: 9f));
+            AddPile(at + toward * 245 * M / 100, 0.9, 0.9, off - 0.45, off + 0.45);
+        }
+
+        private const int BuriedBedPercent = 35;
+
+        private bool HitsDoorFront(int t, int half)
+        {
+            foreach (KitPlanner.Opening o in plan.Openings) if (o.Wall < 2 && o.High > t - half && o.Low < t + half) return true;
+            return false;
+        }
+
+        private void AddPile(int at, double half, double height, double s0 = 0.0, double s1 = -1.0)
+        {
+            double t = KitPlanner.Meters(at);
+            plan.AddBox(plan.At(t - half, s0, 0), plan.At(t + half, s1 < 0.0 ? KitPlanner.Meters(plan.Width) : s1, height));
         }
 
         // meters'te bir: 4 m'lik bölme başına şans.
@@ -144,7 +194,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         // Havalandırma kanalı: kirişlerin altında, yan duvardan 0.95 m; yıpranmışsa yarıda kopuk.
         private void AddDuct(ulong piece, ulong cell, int wear)
         {
-            if (plan.Height < DuctMinHeight || plan.HasCeilingHole || SiteRandom.Pick(piece, 20, 100) >= rule.DuctPercent) return;
+            if (plan.Height < DuctMinHeight || plan.HasCeilingHole || plan.CollapseAt >= 0 || SiteRandom.Pick(piece, 20, 100) >= rule.DuctPercent) return;
 
             int side = SiteRandom.Pick(piece, 21, 2);
             if (!DuctFits(side)) side = 1 - side;
@@ -227,6 +277,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private bool IsPlainWall(int side, int from, int to)
         {
+            if (plan.InCollapse((from + to) / 2, (to - from) / 2)) return false;
             foreach (KitPlanner.Opening o in plan.Openings) if (o.Wall == side && o.High > from && o.Low < to) return false;
             foreach (KitPlacement p in plan.Placements)
             {
@@ -242,7 +293,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
         {
             if (!clutter.TryAddProjector(hash, middle, out KitPlacement placed, out bool _)) return;
 
-            Vec3 facing = KitPlacement.AxisZ(placed.Turns) * -1.0;
+            placed.GetBasis(out Vec3 _, out Vec3 _, out Vec3 front);
+            Vec3 facing = front * -1.0;
             Lamps.Add(new KitLamp(placed.ToWorld(0, ProjectorHeight, ProjectorFront), KitPlacement.AxisX(placed.Turns), facing, KitLampState.Lit, -1, KitLampKind.Projector));
         }
 
@@ -254,7 +306,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private void AddFan(ulong hash, int middle)
         {
-            if (plan.Height < FanMinHeight) return;
+            if (plan.Height < FanMinHeight || plan.InCollapse(middle, FanHalf + M)) return;
 
             int first = SiteRandom.Pick(hash, 0, 2);
             for (int i = 0; i < 2; i++)
@@ -395,6 +447,10 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 case KitPart.Kanal_Agiz:
                     (x, z, below, above) = (0.6, 0.4, 0.35, 0.35);
                     break;
+                case KitPart.Tavan_Krater_A:
+                case KitPart.Tavan_Krater_B:
+                    (x, z, below, above) = (0.82, 0.62, 0.47, 0.2);
+                    break;
                 case KitPart.Kablo_Tava:
                 case KitPart.Boru_Duz:
                     (x, z, below, above) = (0.5, 0.25, 0.2, 0.2);
@@ -499,6 +555,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private bool IsBlocked(double t, double s)
         {
             double width = KitPlanner.Meters(plan.Width);
+            if (plan.CollapseAt >= 0 && Math.Abs(t - KitPlanner.Meters(plan.CollapseAt)) < 2.9) return true;
             if (t < WallGap || t > KitPlanner.Meters(plan.Length) - WallGap || s < WallGap || s > width - WallGap) return true;
 
             foreach ((int low, int high) in plan.FloorHoles) if (t > KitPlanner.Meters(low) - 0.3 && t < KitPlanner.Meters(high) + 0.3) return true;

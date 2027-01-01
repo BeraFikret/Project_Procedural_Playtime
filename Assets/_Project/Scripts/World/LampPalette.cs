@@ -10,7 +10,7 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     internal sealed class LampPalette
     {
-        public const int MaxTints = 16;
+        public const int MaxTints = 32;
 
         /// <summary>Tüp kovaları: 0 sönük, sonra renk başına yarım, tam ve kısık (sensör).</summary>
         public const int BucketCount = 1 + 3 * MaxTints;
@@ -20,8 +20,8 @@ namespace ProjectProceduralPlaytime.World
         private const float TubeGlow = 2.2f, BulbGlow = 3f;
 
         // Işıklı parçaların rengi ve gücü; ampulünki alanın gücüyle çarpılır.
-        private const int BulbKelvin = 2700, ProjectorKelvin = 3800, FanKelvin = 4200;
-        private const float AlarmGlow = 5f, ProjectorPower = 3.5f, FanPower = 2.2f;
+        private const int BulbKelvin = 2700, ProjectorKelvin = 3800, FanKelvin = 4200, SurgicalKelvin = 4600, XrayKelvin = 9000;
+        private const float AlarmGlow = 5f, ProjectorPower = 3.5f, FanPower = 2.2f, SurgicalPower = 1.9f, XrayPower = 0.22f;
         private static readonly Color AlarmRed = new Color(1f, 0.05f, 0.03f);
         private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
@@ -81,10 +81,10 @@ namespace ProjectProceduralPlaytime.World
             byArea.Add((areaId, kind), tint);
             Areas[tint] = areaId;
             KitLighting lighting = history.RuleOf(areaId).Lighting;
-            Color linear = LinearTint(kind == KitLampKind.Bulb ? BulbKelvin : kind == KitLampKind.Projector ? ProjectorKelvin : kind == KitLampKind.Fan ? FanKelvin : lighting.Kelvin);
+            Color linear = LinearTint(kind == KitLampKind.Bulb ? BulbKelvin : kind == KitLampKind.Projector ? ProjectorKelvin : kind == KitLampKind.Fan ? FanKelvin : kind == KitLampKind.Surgical ? SurgicalKelvin : kind == KitLampKind.Xray ? XrayKelvin : lighting.Kelvin);
             Linear[tint] = linear;
             Colors[tint] = linear.gamma;
-            Intensities[tint] = kind == KitLampKind.Projector ? ProjectorPower : kind == KitLampKind.Fan ? FanPower : lighting.Intensity;
+            Intensities[tint] = kind == KitLampKind.Projector ? ProjectorPower : kind == KitLampKind.Fan ? FanPower : kind == KitLampKind.Surgical ? SurgicalPower : kind == KitLampKind.Xray ? XrayPower : lighting.Intensity;
             if (source == null || kind != KitLampKind.Tube) return tint;
 
             Tubes[BucketOf(tint, 1)] = Copy(source, linear * (TubeGlow * LampFlicker.Half));

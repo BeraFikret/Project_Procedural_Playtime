@@ -7,8 +7,9 @@ namespace ProjectProceduralPlaytime.World
     internal readonly struct LampSource
     {
         public LampSource(ulong id, ulong cellId, Vector3 position, Vector3 direction, float height, float steady, float flickering, float phase, int tint, bool isPair, float phaseB = 0f, float steadyB = 0f, float flickeringB = 0f, KitLampKind kind = KitLampKind.Tube,
-            LampSensor sensor = null)
+            LampSensor sensor = null, KitProp prop = null)
         {
+            Prop = prop;
             this.sensor = sensor;
             sensorSlice = sensor != null ? sensor.SliceOf(position) : 0;
             Kind = kind;
@@ -17,8 +18,8 @@ namespace ProjectProceduralPlaytime.World
             FlickeringB = flickeringB;
             Id = id;
             CellId = cellId;
-            Position = position;
-            Direction = direction;
+            fixedPosition = position;
+            fixedDirection = direction;
             Height = height;
             Steady = steady;
             Flickering = flickering;
@@ -30,8 +31,13 @@ namespace ProjectProceduralPlaytime.World
         public KitLampKind Kind { get; }
         public ulong Id { get; }
         public ulong CellId { get; }
-        public Vector3 Position { get; }
-        public Vector3 Direction { get; }
+        public Vector3 Position => Prop != null ? Prop.LampPosition : fixedPosition;
+        public Vector3 Direction => Prop != null ? Prop.LampDirection : fixedDirection;
+
+        /// <summary>Işığı taşıyan oynar eşya (projektör); yoksa null.</summary>
+        public KitProp Prop { get; }
+
+        private readonly Vector3 fixedPosition, fixedDirection;
 
         /// <summary>Lambanın aydınlattığı yükseklik (metre).</summary>
         public float Height { get; }
@@ -49,6 +55,7 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Bu anki güç, titreme ve elektrik olayı dahil.</summary>
         public float PowerAt(LampOutage outage, string area, float time)
         {
+            if (Prop != null && Prop.IsGone) return 0f;
             float power = 0f, steady = Steady - SteadyB, flickering = Flickering - FlickeringB;
             if (steady > 0f) power += steady * Level(outage, area, true, Phase, time);
             if (flickering > 0f) power += flickering * Level(outage, area, false, Phase, time);

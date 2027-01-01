@@ -6,8 +6,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
     /// </summary>
     public readonly struct KitPieceState
     {
-        public KitPieceState(string areaId, int wear, bool hasTray, bool hasPipe, bool leftSide)
+        public KitPieceState(string areaId, int wear, bool hasTray, bool hasPipe, bool leftSide, KitRoomSet roomSet = KitRoomSet.None)
         {
+            RoomSet = roomSet;
             AreaId = areaId;
             Wear = wear;
             HasTray = hasTray;
@@ -23,5 +24,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public bool HasTray { get; }
         public bool HasPipe { get; }
         public bool LeftSide { get; }
+
+        /// <summary>Gri odanın takımı; aynı sektörde bir önceki odanınkiyle aynı olmaz.</summary>
+        public KitRoomSet RoomSet { get; }
     }
 }

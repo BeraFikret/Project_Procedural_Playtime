@@ -397,12 +397,39 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: aed22f7ffd2d62e42be249758dcc9e12, type: 2}
     - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+  - name: Alet_Sehpasi
+    mesh: {fileID: 4827190890530823100, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+  - name: Ameliyat_Lambasi
+    mesh: {fileID: -7078379839254874681, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: aed22f7ffd2d62e42be249758dcc9e12, type: 2}
+  - name: Ameliyat_Masasi
+    mesh: {fileID: -1214533955246037623, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: 10d17f2e784273a46bec4d3997e5fbaf, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
   - name: Ampul_Ciplak
     mesh: {fileID: 9174388224003246679, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
     - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
     - {fileID: 2100000, guid: aed22f7ffd2d62e42be249758dcc9e12, type: 2}
+  - name: Baglama_Koltugu
+    mesh: {fileID: 163052631844285324, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 10d17f2e784273a46bec4d3997e5fbaf, type: 2}
   - name: Beton_Parca
     mesh: {fileID: -7652907476978744134, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -425,6 +452,53 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: 9ec5c7e6b52dccc46a96bd753f137430, type: 2}
     - {fileID: 2100000, guid: 27a4fe1ec1134b947929a49f0f6d7596, type: 2}
+  - name: Calisma_Masasi
+    mesh: {fileID: -9220031339663469730, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+  - name: Cokme_3x3
+    mesh: {fileID: -7923247412371776826, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: fa63dfad441bc9b49bb4dd661049c421, type: 2}
+    - {fileID: 2100000, guid: 889a93b5f1f385d4a97fd706d7b830e7, type: 2}
+    - {fileID: 2100000, guid: ead2193f0959a1c4b82b98317c81e2a7, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: f99b4100d1fcc4149aafcbc322fe0237, type: 2}
+    - {fileID: 2100000, guid: f6bd4305b0475e048acb2dd5298d5c97, type: 2}
+  - name: Cokme_4x3
+    mesh: {fileID: -2420909197047272960, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: fa63dfad441bc9b49bb4dd661049c421, type: 2}
+    - {fileID: 2100000, guid: 889a93b5f1f385d4a97fd706d7b830e7, type: 2}
+    - {fileID: 2100000, guid: ead2193f0959a1c4b82b98317c81e2a7, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: f99b4100d1fcc4149aafcbc322fe0237, type: 2}
+    - {fileID: 2100000, guid: f6bd4305b0475e048acb2dd5298d5c97, type: 2}
+  - name: Cokme_5x4
+    mesh: {fileID: -5366370978326189758, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: fa63dfad441bc9b49bb4dd661049c421, type: 2}
+    - {fileID: 2100000, guid: ead2193f0959a1c4b82b98317c81e2a7, type: 2}
+    - {fileID: 2100000, guid: 889a93b5f1f385d4a97fd706d7b830e7, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: f99b4100d1fcc4149aafcbc322fe0237, type: 2}
+    - {fileID: 2100000, guid: f6bd4305b0475e048acb2dd5298d5c97, type: 2}
+  - name: Dosya_Dolabi
+    mesh: {fileID: -3916729308097245087, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+    - {fileID: 2100000, guid: 150d097b2da7aa94b83f4d5f683bbb98, type: 2}
+  - name: Duvar_Krater
+    mesh: {fileID: 6430961370376993042, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 3e80b30893ea9d04b8765b96403f7b7c, type: 2}
+    - {fileID: 2100000, guid: ead2193f0959a1c4b82b98317c81e2a7, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
   - name: Fan_Govde
     mesh: {fileID: 6006032515255540164, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -434,6 +508,26 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
     - {fileID: 2100000, guid: 031e821b289525b4baa2e520ab92f447, type: 2}
+  - name: Gaz_Tupu
+    mesh: {fileID: 3967547676604327844, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 7f283aa18a5d9c24eb7e92b42281f01c, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 4387051f1268a8e4e9d645059b9cd489, type: 2}
+  - name: Hasta_Yatagi
+    mesh: {fileID: -8083631633710348832, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: aa8f16ed5ce2acf409eee764e89513a4, type: 2}
+  - name: Ilac_Dolabi
+    mesh: {fileID: 7737471646495061611, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 4387051f1268a8e4e9d645059b9cd489, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+    - {fileID: 2100000, guid: 10d17f2e784273a46bec4d3997e5fbaf, type: 2}
   - name: Izgara
     mesh: {fileID: -7578477185422876070, guid: 50630be9e2dc6cb42b771f73e58424d2, type: 3}
     materials:
@@ -470,6 +564,10 @@ MonoBehaviour:
     mesh: {fileID: -475841759118878052, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
     - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+  - name: Kafes
+    mesh: {fileID: 4774040707904181856, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
   - name: Kanal_Agiz
     mesh: {fileID: 1009561056293631218, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -544,6 +642,11 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: deb2296341c87b64abd7b208bb7fdaf6, type: 2}
     - {fileID: 2100000, guid: cbb16be649229a84c8d4d9e439650760, type: 2}
+  - name: Kova
+    mesh: {fileID: -2166080571488659732, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
   - name: Lamba_Floresan
     mesh: {fileID: 8781415631504999032, guid: 50630be9e2dc6cb42b771f73e58424d2, type: 3}
     materials:
@@ -561,6 +664,12 @@ MonoBehaviour:
     - {fileID: 2100000, guid: acd8318fa4c9d414c91f0e717a937013, type: 2}
     - {fileID: 2100000, guid: 27a4fe1ec1134b947929a49f0f6d7596, type: 2}
     - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+  - name: Lavabo
+    mesh: {fileID: 5603335968894890566, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
   - name: Masa
     mesh: {fileID: -6550304938925093688, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -571,6 +680,12 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
     - {fileID: 2100000, guid: b2f35e7547b46fe47948d799b1d0dcef, type: 2}
+  - name: Metal_Dolap
+    mesh: {fileID: 8535980033913824419, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
   - name: Moloz_Serpinti
     mesh: {fileID: 4762568698600949628, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -580,10 +695,20 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: 889a93b5f1f385d4a97fd706d7b830e7, type: 2}
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+  - name: Monitor
+    mesh: {fileID: -5072188773914483968, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 9daf9a7568d000d45a99d5a0f511a86d, type: 2}
   - name: Palet
     mesh: {fileID: -77116560475971987, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
     - {fileID: 2100000, guid: b2f35e7547b46fe47948d799b1d0dcef, type: 2}
+  - name: Paravan
+    mesh: {fileID: -3802089301154846864, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: c635518dbff22c24ca4978d191a33ca9, type: 2}
   - name: Projektor
     mesh: {fileID: -5531757860931856177, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -591,6 +716,11 @@ MonoBehaviour:
     - {fileID: 2100000, guid: aed22f7ffd2d62e42be249758dcc9e12, type: 2}
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
     - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+  - name: Radyator
+    mesh: {fileID: -5771174746591823729, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2d8e7d4576001fc45a673f86e81bd79d, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
   - name: Ray_Duz
     mesh: {fileID: 2834131615062713053, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -602,11 +732,43 @@ MonoBehaviour:
     materials:
     - {fileID: 2100000, guid: 4c825c1fc59148d4eb6b3c043addb248, type: 2}
     - {fileID: 2100000, guid: 07b6d5a516c26b743aaf076876228880, type: 2}
+  - name: Rontgen_Panosu
+    mesh: {fileID: 8636726087939591986, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+    - {fileID: 2100000, guid: d2006eefdbc93144f87b2e5634327ec6, type: 2}
+    - {fileID: 2100000, guid: 9daf9a7568d000d45a99d5a0f511a86d, type: 2}
   - name: Sandalye
     mesh: {fileID: -6363963286108843282, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
     - {fileID: 2100000, guid: b2f35e7547b46fe47948d799b1d0dcef, type: 2}
+  - name: Serum_Askisi
+    mesh: {fileID: -7183243891499596011, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: 4387051f1268a8e4e9d645059b9cd489, type: 2}
+    - {fileID: 2100000, guid: c635518dbff22c24ca4978d191a33ca9, type: 2}
+  - name: Tavan_Krater_A
+    mesh: {fileID: -7724741352045857989, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: bc111c0a9c1f9d6498ed838ffe9acc24, type: 2}
+    - {fileID: 2100000, guid: ead2193f0959a1c4b82b98317c81e2a7, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+  - name: Tavan_Krater_B
+    mesh: {fileID: -7621530208143111031, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: bc111c0a9c1f9d6498ed838ffe9acc24, type: 2}
+    - {fileID: 2100000, guid: ead2193f0959a1c4b82b98317c81e2a7, type: 2}
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+  - name: Tekerlekli_Sandalye
+    mesh: {fileID: 4813795248678411786, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
+    - {fileID: 2100000, guid: 10d17f2e784273a46bec4d3997e5fbaf, type: 2}
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
   - name: Tutamak_Ayak
     mesh: {fileID: -8447696510690840108, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -628,6 +790,16 @@ MonoBehaviour:
     mesh: {fileID: 3459009804634965359, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
     - {fileID: 2100000, guid: aa8f16ed5ce2acf409eee764e89513a4, type: 2}
+  - name: Zemin_Gideri
+    mesh: {fileID: -5437541079197160402, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
+    - {fileID: 2100000, guid: 2e686b03327851248a3d4555f4b04398, type: 2}
+  - name: Zincir_Kanca
+    mesh: {fileID: 2972478858347288883, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: 5243842822f1e274289fe1e739064a5e, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
   mirroredRailEnd: {fileID: -1079981544270995549}
   areas:
   - areaId: halka_acik
@@ -698,6 +870,7 @@ MonoBehaviour:
     hasEmergency: 0
     projectorMeters: 0
     fanMeters: 0
+    roomSets: 
   - areaId: personel
     puddlePercent: 0
     floorGloss: 65
@@ -711,6 +884,7 @@ MonoBehaviour:
     hasEmergency: 0
     projectorMeters: 0
     fanMeters: 0
+    roomSets: 0000000000000000000000001e0000000f00000000000000i
   - areaId: lojistik
     puddlePercent: 6
     floorGloss: 50
@@ -724,6 +898,7 @@ MonoBehaviour:
     hasEmergency: 0
     projectorMeters: 150
     fanMeters: 200
+    roomSets: 000000000000000000000000000000000000000028000000i
   - areaId: ust_duzey
     puddlePercent: 0
     floorGloss: 80
@@ -737,6 +912,7 @@ MonoBehaviour:
     hasEmergency: 0
     projectorMeters: 0
     fanMeters: 0
+    roomSets: 000000000000000000000000320000000000000000000000i
   - areaId: gizli
     puddlePercent: 15
     floorGloss: 35
@@ -750,6 +926,7 @@ MonoBehaviour:
     hasEmergency: 1
     projectorMeters: 150
     fanMeters: 200
+    roomSets: 14000000080000000c0000000a0000000000000000000000i
   - areaId: eski_tesis
     puddlePercent: 40
     floorGloss: 10
@@ -763,7 +940,8 @@ MonoBehaviour:
     hasEmergency: 1
     projectorMeters: 0
     fanMeters: 0
-  decorVersion: 1
+    roomSets: 0f0000000f0000000a000000000000000000000000000000i
+  decorVersion: 2
   mirroredHandrailEnd: {fileID: -3705098735127864612}
   support:
     ambient: 0.004
