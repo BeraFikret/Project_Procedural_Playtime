@@ -205,6 +205,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         // Zeminin parlaklığı, koridor boyunca 8 m'de bir (0-255; çekim kamerasının görüntüsünden).
         private string FloorTones(Vector3 eye, Vector3 along, float length)
         {
+            if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null) return "grafik yok";
+
             var target = new RenderTexture(Width, Height, 24);
             shot.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(along + Vector3.down * 0.05f));
             shot.targetTexture = target;

@@ -89,6 +89,9 @@ namespace ProjectProceduralPlaytime.World
         private readonly int[] order = new int[KeyCount + 1];
 
         private int nextUnplanned;
+
+        // Planı yapılmış, görünümü henüz kurulmamış hücreler.
+        private readonly Dictionary<ulong, KitPlan> planned = new Dictionary<ulong, KitPlan>();
         private bool isDirty;
         private bool isEnabled = true;
         private Vector3 builtAt;
@@ -340,8 +343,17 @@ namespace ProjectProceduralPlaytime.World
                 worked = true;
                 if (planner.History.CatchUp(4))
                 {
-                    StructureCell cell = unplanned[nextUnplanned++];
-                    if (!cache.ContainsKey(cell.Id)) cache.Add(cell.Id, CreateView(cell));
+                    // İki adım: önce plan, sonra görünüm (uzun hücrede ikisi bir kareye sığmaz).
+                    StructureCell cell = unplanned[nextUnplanned];
+                    bool isDone = cache.ContainsKey(cell.Id);
+                    if (!isDone && planned.ContainsKey(cell.Id))
+                    {
+                        cache.Add(cell.Id, CreateView(cell));
+                        isDone = true;
+                    }
+
+                    if (isDone) nextUnplanned++;
+                    else planned.Add(cell.Id, planner.Plan(cell));
                 }
 
                 if ((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency >= PlanBudgetMs) break;
@@ -353,7 +365,8 @@ namespace ProjectProceduralPlaytime.World
 
         private KitCellView CreateView(StructureCell cell)
         {
-            KitPlan plan = planner.Plan(cell);
+            KitPlan plan = planned[cell.Id];
+            planned.Remove(cell.Id);
             Vector3 min = KitCellView.ToVector(cell.Bounds.Min), max = KitCellView.ToVector(cell.Bounds.Max);
             var bounds = new Bounds();
             bounds.SetMinMax(min, max);

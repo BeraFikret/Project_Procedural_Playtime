@@ -33,7 +33,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         public IEnumerator KitliKoridorda_Yurunur_TakilmaVeDusmeYok([Values(3, 5)] int width)
         {
             yield return CreateWorld(true);
-            StructureCell cell = LongestCorridor(width, width == 3 ? 3 : 4);
+            StructureCell cell = LongestCorridor(width, width == 3 ? 3 : 4, true);
             yield return Enter(cell);
             Assert.Greater(streamer.KitColliderCount, 0, "kolon ve kiriş collider'ı yok");
 
@@ -298,8 +298,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             motor.GroundCheck();
         }
 
-        private StructureCell LongestCorridor(int width, int height)
+        private StructureCell LongestCorridor(int width, int height, bool isBare = false)
         {
+            // isBare: yerde eşya olmayan koridor (zikzak ayrılan 1.4 m'lik yolun dışına çıkar; eşyalısını EsyaliKoridorda dener).
+            var planner = new KitPlanner(new KitHistory(Seed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
             StructureCell best = null;
             int bestLength = 0;
             foreach (GrowthPiece piece in streamer.Growth.Ledger.Pieces)
@@ -313,6 +315,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     PrismRoom room = cell.Rooms[0];
                     int across = Mathf.Min(room.HalfWidth, room.HalfDepth) * 2, length = Mathf.Max(room.HalfWidth, room.HalfDepth) * 2;
                     if (across != width * 16 || room.Height != height * 16 || length <= bestLength) continue;
+                    if (isBare && HasClutter(planner.Plan(cell))) continue;
 
                     best = cell;
                     bestLength = length;
@@ -321,6 +324,12 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             Assert.IsNotNull(best, $"{width} x {height} m koridor yok");
             return best;
+        }
+
+        private static bool HasClutter(KitPlan plan)
+        {
+            foreach (KitPlacement p in plan.Placements) if (p.Part >= KitPart.Moloz_Yigin && p.Part <= KitPart.Yatak) return true;
+            return false;
         }
 
         private GrowthPiece FindStairs(int flights)
