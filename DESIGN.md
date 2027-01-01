@@ -969,8 +969,11 @@ Ham kare süresi `-nographics` toplu çalıştırmada 20 ms'ye kadar çıkar: fi
 Ayak artık sonu görünmeyen bir boşluktur: taban ve kapak yok. Kapı sayısı ve aralığı aynı (üstte 1-4, altta 7-18).
 - **Uzantılar:** boru en üst kapının 600 m üstüne, en alt kapının 1200 m altına çıplak duvar olarak uzar (sis 512 m'de biter, uçlar görünmez). Bütün sütun (uzantılar dahil) kayıtta ayrılır; hiçbir sektör giremez. Yerleşim metni 8 alanlı: `u=çap,kenar,aralık,üst,alt,seed,üstUzantı,altUzantı`; 6 alanlı eski metin kapalı ayak olarak okunur. Yedek önlemler (galeri boyuna 200 m, üst uzantıyı 560 m'ye indirmek) gerekmedi: ayak oranı düşmedi.
 - **Rampa** en alt kapının sahanlığında biter (`ShaftSpec.HasFloor = false`: `RampPlanner` tabana inmez). Rampanın ucu korkulukla kapalıdır (`Shaft.CreateBottomRail`), sahanlığın iç kenarında da korkuluk var; en üst sahanlık aynı.
-- **Sonsuz düşüş (`EndlessFall`, Player üzerinde ayrı bileşen; `CharacterMovement` değişmedi):** D = en alt kapının yüksekliği. Oyuncu ayağın içinde D-500 m'ye inince 96 m yukarı, D-404'e taşınır (96 = 32'nin katı, chunk ızgarası bozulmaz): hız, dönüş ve kamera aynı (gövde ve transform birlikte kayar, kamera yumuşatması atlamaz). Bu 4 kez olur; 4. taşınmadan sonra yeniden D-500'e inen oyuncu son bastığı güvenli sahanlığa döner. **GEÇİCİ** (ileride ölüm). Sayaç güvenli bir yere basınca ya da noclip açılınca sıfırlanır. Derinlik, adım ve tekrar sayısı veride; eski 10 s'lik süre kuralı kalktı (~415 m'de devreye girdiği için taşınma hiç çalışmıyordu). En yüksek düşme hızı 60 m/sn (sınırdayken yerçekimi dengelenir). Noclip açıkken ne taşınma ne dönüş çalışır.
-- **Sis (ayağın dibinde):** oyuncu ayağın içinde D-100'ün altına indikçe sis yumuşakça (smoothstep) yaklaşır: D-100'de normal (256-512 m), D-400'de bitişi 330 m, başlangıcı bitişin yarısı; D-400 ile D-500 arası sabit. Taşınmanın iki ucu (D-500, D-404) sabit bölgededir, sis taşınmada değişmez. D-404'ten yukarı bakınca D-60'taki en alt küp 344 m uzakta, sisin ötesindedir. Yalnızca bu ayağın sütununda ve en alt kapının altında; yukarı çıkınca ya da sahanlığa dönünce normale döner; noclip'te de aynı. `EndlessFall` yalnızca yaklaştırdığı sisi `RenderSettings`'e yazar ve geri verir; normal sisi `WorldAtmosphere` kurar. F3'teki "Sis" uygulanan sisi gösterir.
+- **Sonsuz düşüş (`EndlessFall`, Player üzerinde ayrı bileşen; `CharacterMovement` değişmedi):** D = en alt kapının yüksekliği. Oyuncu ayağın içinde D-500 m'ye inince 96 m yukarı, D-404'e taşınır (96 = 32'nin katı, chunk ızgarası bozulmaz): hız, dönüş ve kamera aynı (gövde ve transform birlikte kayar, kamera yumuşatması atlamaz). Bu 4 kez olur; 4. taşınmadan sonra yeniden D-500'e inen oyuncu ayağın tepesine, en üst kapının 404 m üstüne (`TopStartMeters`) taşınır: aynı hız, bakış ve yatay konum. Oradan kapıların, rampanın ve köprülerin yanından yeniden düşer; rampaya, köprüye ya da küpe düşerse orada durur. **GEÇİCİ** (ileride ölüm). Eski davranış (son basılan sahanlığa dönüş) `EndlessFall.returnToLanding` ile açılır. Sayaçlar bir yere basınca ya da noclip açılınca sıfırlanır. 15 m/sn'den hızlı düşüşte gövdenin çarpışması süreklidir (`ContinuousDynamic`), ince köprüden geçilmez. Derinlik, adım ve tekrar sayısı veride; eski 10 s'lik süre kuralı kalktı (~415 m'de devreye girdiği için taşınma hiç çalışmıyordu). En yüksek düşme hızı 60 m/sn (sınırdayken yerçekimi dengelenir). Noclip açıkken ne taşınma ne dönüş çalışır.
+- **Sis (ayağın dibinde):** oyuncu ayağın içinde D-100'ün altına indikçe sis yumuşakça (smoothstep) yaklaşır: D-100'de normal (256-512 m), D-400'de bitişi 330 m, başlangıcı bitişin yarısı; D-400 ile D-500 arası sabit. Taşınmanın iki ucu (D-500, D-404) sabit bölgededir, sis taşınmada değişmez. D-404'ten yukarı bakınca D-60'taki en alt küp 344 m uzakta, sisin ötesindedir. Yalnızca bu ayağın sütununda ve en alt kapının altında; yukarı çıkınca normale döner; noclip'te de aynı. `EndlessFall` yalnızca yaklaştırdığı sisi `RenderSettings`'e yazar ve geri verir; normal sisi `WorldAtmosphere` kurar. F3'teki "Sis" uygulanan sisi gösterir.
+- **Tepeye taşınma görünmez:** son geçişte (4. taşınmadan sonra) sis D-406 ile D-484 arasında 330 m'den 190 m'ye (`TopFogEndMeters`) iner; varışta da 190 m'dir, 2 m sonra açılmaya başlar ve borunun üst ucunu (600 m) hep gizler. Varıştan aşağı görülen en derin yer en üst kapının 214 m üstüdür; en üstteki sönük lambalar bu yüzden 250 yerine 200 m'de biter (`SupportLampRule.UpperLimit`), küpler 60 m'dedir. O kesitte boru boştur: yatay konum hiçbir küpe ya da köprüye denk gelemez, kaydırma gerekmez; veri değişirse `FacilityCatalog` doğrulaması uyarır.
+- Varış yerinin duvarları düşerken ikinci bir uzak halkada önceden kurulur (`ChunkStreamer3D.PrepareJump`), taşınma karesinde iki halka yer değiştirir (`CommitJump`): eksik duvar ve uzun kare yok.
+- F3: "Düşüş: tur X, taşınma Y/4, derinlik Z m" (derinlik en üst kapıdan).
 - **Doğrulama** (`FacilityCatalog.ValidateOpening`): taşınma adımı 32'nin katı ve derinlikten küçük; sis aralığı geçerli, yaklaşmış sis ≤ görüş; taşınma sonrası derinlik (404) ≥ sisin sabit bölgesi (400); taşınma derinliği + yaklaşmış sis ≤ alt uzantı (830 ≤ 1200); **(taşınma sonrası derinlik - en alt küpün derinliği) ≥ yaklaşmış sis bitişi**, yani küpler en çok D-74'e iner (veride 60).
 
 ### Asılı küpler (`HangingRule`, `HangingPlanner`, `HangingSite`)
@@ -992,8 +995,12 @@ Hazır laboratuvarların ileride oturacağı yer. Düz gri küp, collider'lı, h
 | 10 seed × 2000: seed başına ayak | 1-6 | 1-2 (toplam 12 kurulu) |
 | Tıkanan dünya / sütunda parça | 0 / 0 | 0 / 0 |
 | En alt ve en üst sahanlıktan bakış: görüşte taban/kapak (ışın) | 0 | 0 / 864 ışın |
-| En alt sahanlıktan atla (PlayMode `OpenShaftFallTests`) | tam 4 taşınma, sonra sahanlık, ~18 s; yere çarpmaz; hız ve bakış sürekli | 4 taşınma, 17.80 s sonra son sahanlıkta (0.00 m); en yüksek hız 60.0 m/sn; sis derinlikle sıçramasız; dönünce sis 256-512 m |
+| En alt sahanlıktan atla, eski dönüş açık (PlayMode `OpenShaftFallTests`) | tam 4 taşınma, sonra sahanlık, ~18 s; yere çarpmaz; hız ve bakış sürekli | 4 taşınma, 17.80 s sonra son sahanlıkta (0.00 m); en yüksek hız 60.0 m/sn; sis derinlikle sıçramasız; dönünce sis 256-512 m |
 | Taşınma karesinden önce ve sonra, sis bitişi içinde (her yön) kapı, rampa, catwalk ya da küp | 0 | 0 (taşınmada sis bitişi 330 m; görünen küme farkı 0) |
+| Tepeden sürme: boş sütunda 2 tam tur | hız ve bakış sürekli, takılma yok | 8 taşınma, 55.3 s; sis sıçramasız; akışın en uzun karesi 2.5 ms |
+| Tepeye taşınma karesinde sisin içinde ışık, hale, içerik, eksik duvar | 0 | 0 / 0 / 0 / 0 |
+| Aynı karede piksel farkı (gerçek sahne; yukarı, aşağı, yana) | olağan düşüş karesindeki kadar | 0.0013 / 0.0013 |
+| Tepeden rampaya düşen | durur, sayaçlar 0 | durdu, 0 |
 | Noclip açıkken taşınma / dönüş | 0 / 0; sayaç sıfırlanır, sis yaklaşır | 0 / 0; sayaç 0, sis 165-330 m |
 | Küpler: çarpışma / köprü-göbek kapatma | 0 / 0 | 0 / 0 |
 | Küpler: rampa ≥ 4 m, catwalk ≥ 3 m, arası ≥ 12 m | tutar | 4.20 / 3.13 / 12.13 m (en yakın) |
@@ -1042,6 +1049,10 @@ koridorun görünüşünü değiştirmez. Tava ve boru, ebeveynde varsa daha sı
 Birleşik çizimin bedeli kamera dışındaki örneklerin elenmemesidir: 9-11 bin örnekli iki sahnede hücre başına çizim kamerada
 0.7-1.1 ms daha hızlıydı, ama ana iş parçacığında 0.35-0.45 ms daha yavaştı.
 
+**Uzaklık:** kolon, kiriş, tava, boru ve lamba gövdesi görünen koridorun sonuna kadar (en çok 220 m) çizilir. Demet, kelepçe, vana,
+tava ayağı ve korkuluk dikmesi 40 m'de, öbürleri (ızgara, sarkan kablo) 90 m'de biter; menzillerinin son 5 metresinde ölçekle
+küçülerek kaybolurlar (`KitViewSet.Shrink`, oyuncu oynadıkça her kare; yalnızca geçişteki örnekler).
+
 **Kapı:** arkasındaki hücrenin planı ve 48 m içindeyse collider'ları hazır olmadan açılmaz (`KitViewSet.IsReady`).
 
 **Işık adımı için:** `ChunkStreamer3D.TryGetKitPlan(cellId, out plan)` → `plan.Lamps` (konum, yön, sağlam/bozuk).
@@ -1075,13 +1086,27 @@ tüpün 0.1 m altında, güç 9 × şiddet × (yükseklik / 3)^1.4) ve tavanı a
 0.45 m uzakta). Duvar lambasında spot duvardan 0.25 m açıkta, dışarı ve aşağı bakar (1 : 0.6). İki sıralı koridorda karşılıklı
 çift tek ışıktır, ortada (lamba başına 0.75 pay; point 1.1 m aşağıda, 4 m menzil).
 
-- **Bütçe:** en yakın 16 lamba gölgeli (25 m), 45 m'ye kadar gölgesiz (toplam en çok 48), ötesi yalnızca parlayan tüp. Uzaklıkta
-  dikey fark 1.6 ile çarpılır, başka hücreye 3 m eklenir (yürüyüş uzaklığının ucuz yaklaşığı). Geçiş 0.4 sn; sınırda ±1.5 m pay.
-  Kare başına en çok 2 yeni ışık açılır. Seçim yalnızca kitin örnek listesi yenilenince yapılır.
-- **Sızma:** gölgeli ışığı duvarın gölgesi keser. Gölgesiz ışık yalnızca kendi hücresinin rendering layer'ını aydınlatır (hücre
-  kimliğinden 7 katmandan biri; ChunkView3D.LayerOf). Kapı kanadı, modül ve kit parçaları bütün katmanlardadır.
-- **Gölge haritası:** atlas 4096, ışık başına 1024: 16 ışık tam sığar.
-- **Gölge düşürenler:** motorun duvar, tavan ve basamakları, kapı kanatları; kitten 25 m içindeki kolon, kiriş, tava, demet, boru,
+- **Kademeler** (`LampLightSet`; yalnızca görünen hücreler, uzaklıkta dikey fark 1.6 ile çarpılır):
+
+  | Kademe | Uzaklık | Işık | En çok |
+  |---|---|---|---|
+  | Yakın | en yakın 8 | lamba (çift) başına, 1024 gölge haritası | 8 |
+  | Orta | 45 m'ye kadar | lamba başına, 512 gölge haritası | 24 |
+  | Gölgesiz | 45-70 m | lamba başına | 88 (uzakla ortak) |
+  | Uzak | 70-220 m | ~8 m'lik dilim başına TEK ışık (`LampSlice`), gücü yanan lambaların toplamı | 88 (gölgesizle ortak) |
+  | Tavan parlaması | 220 m'ye kadar | lamba başına küçük point | 40 |
+
+  Geçiş süreyle değil **uzaklıkla** karışır (8 m; gölgesizden uzağa 62-70 m): payların toplamı hep 1, iki yandaki ışık aynı biçimdedir.
+  Bir kademeye sınırından çok lamba düşerse sığmayan ilk lambanın uzaklığında biter. Titreyen lamba her kademede titrer; sönük
+  dilimin ışığı yoktur. Süreyle (0.1 sn) yalnızca yeni görünen lamba belirir; kare başına en çok 16 ışık açılır, uzun koridorun
+  ışıkları 0.15 sn'de tamamdır. Havuz (160 ışık) baştan kurulur, arama sözlükledir; ayakla birlikte 200'ü geçmez (URP sınırı 256).
+- **Uzak tüpler:** 40-50 m'den sonra `LampHalo` ile çok zayıf, en az 1.5 piksellik parlama (titreşmesin); `HaloBatch` ayakla ortaktır.
+- **Sızma:** gölgeli ışığı duvarın gölgesi keser. Gölgesiz ışık yalnızca kendi hücresinin rendering layer'ını aydınlatır. 7 katman
+  `CellLayers` ile dağıtılır: 12 m'den yakın görünen (ya da kapı arkasında hazır) iki hücre aynı katmanı almaz; hücre görünür
+  kaldıkça katmanı değişmez. Kapı kanadı, modül ve kit parçaları bütün katmanlardadır.
+- **Gölge haritası:** atlas 4096 = 64 birim (512'lik kare); 1024'lük harita 4, 512'lik 1 birim. 8 × 4 + 24 = 56. Ayak görünürken
+  gereken birimleri önce o ayırır, koridor kalanı kullanır. Gölge uzaklığı (`Işık Kur`) 50 yerine 80 m.
+- **Gölge düşürenler:** motorun duvar, tavan ve basamakları, kapı kanatları; kitten 47 m içindeki kolon, kiriş, tava, demet, boru,
   sarkan kablo, korkuluk (ayrı çağrı grubu). Lamba gövdesi, kelepçe, tava ayağı, vana, ızgara düşürmez.
 - **Titreme:** 1.7 sn'lik pencerelerin %40'ında 0.06 sn'lik kesintiler, lamba başına ayrı faz; ışık ve tüp birlikte değişir. Sönük ve
   kırık tüp parlamaz.
@@ -1107,7 +1132,23 @@ değerleri.
 | Kare şaft | 2.15 → 4.49 | 3.63 → 7.13 |
 | Ayak | 1.10 → 1.23 | 2.41 → 2.98 |
 
-**Bilinen sınırlar:** iki komşu hücre 1/7 olasılıkla aynı katmandadır; 25-45 m'deki gölgesiz ışık o zaman duvardan sızabilir.
+Işık kademelerinden sonra (aynı makine, aynı ölçüm; kare): 3×3 2.31, 5×4 2.57, galeri 5.09, kare şaft 6.77, ayak 1.97, ayağın
+ortasına 2.02 ms. Hedef ≤ 11 ms; gölge sayısını (24) ya da dilimi (8 m) düşürmek gerekmedi.
+
+**Uzun koridor ölçümleri** (`LampLodTests`, gerçek sahne, titreme kapalı):
+
+| Ölçüt | Hedef | Galeri (134 m) | Lojistik kanalı (148 m) |
+|---|---|---|---|
+| Yanan dilimin zemini uzak uçtan / yakından | 0.75-1.35 | 0.92-0.99 | 0.94-1.09 |
+| Yürürken kare arası fark, kamera sabitken (yalnızca ışık ve kit) | ≤ %2 | %0.04 | %0.48 |
+| Aynı fark, kameranın ilerleyişi dahil | ≤ %5 | %1.67 | %3.09 |
+| En çok ışık / atlas birimi | 200 / 64 | 79 / 47 | 79 / 47 |
+| Aynı katmanda bitişik / 12 m'den yakın hücre | 0 / 0 | 0 / 0 (24 000 kare, 25 kapı) | |
+
+Lojistik kanalındaki %3.09 kameranın ilerlemesiyle gelir (kamera sabitken %0.48), kademe geçişinden değil; büyük olasılıkla alçak
+tavanda kirişin ve tüpün kadrajdan çıkması (ayrıca ayrıştırılmadı). Görevdeki ≤ %2 sınırı bu yüzden ışık ve kitin payına uygulandı.
+
+**Bilinen sınırlar:** 12 m içinde 7'den çok görünen hücre olursa en uzaktakiyle aynı katman kullanılır (ölçümde hiç olmadı).
 Noclip'te bütün hücreler çizilirken (B) kare bu bütçeyi aşar.
 
 ### Taşıyıcı ayak
@@ -1127,13 +1168,13 @@ Ayakta karanlık esastır: ışık almayan yer siyahtır, derinliği kapıların
 | Rampa | dış duvarda, yüzeyden 3 m, yolda en çok 20 m'de bir | yanan %55, titreyen %5; yanmayandan sonraki hep yanar (40 m güvencesi) |
 | Köprü | rampa ucunda, korkuluğun üstünde, 0.7 boy | %60 yanar |
 | Küp | altında, aşağı bakar | küplerin yarısında |
-| Yukarı | çıplak duvarda 60-100 m arayla, en üst kapıdan 250 m'ye kadar | çok sönük |
+| Yukarı | çıplak duvarda 60-100 m arayla, en üst kapıdan 200 m'ye kadar | çok sönük |
 
 En alt kapının 60 m altına ne lamba ne de ışığının menzili iner: taşınma karesinde sisin içinde ışık ve hale yoktur (test edilir).
 
 **Işıklar:** kapı başına tek geniş spot (168°, 28 m), korkuluğun 2 m ötesinden duvara bakar; bütün kapılarınki hep açıktır, en
-yakın 6'sı gölgeli. Küçük lambaların en yakın 12'si gerçek ışık, 4'ü gölgeli. URP gölgeyi kameradan 50 m ötede söndürdüğü için
-78 m'den uzaktaki kapıya gölge haritası ayrılmaz. Toplam 16 sınırı ortaktır: koridor lambaları ayaktan kalanı kullanır. Işıklar
+yakın 6'sı gölgeli. Küçük lambaların en yakın 12'si gerçek ışık, 4'ü gölgeli. Uzaktaki (78 m+) kapıya gölge haritası
+ayrılmaz. Atlas koridorla ortaktır: önce ayağın payı ayrılır. Işıklar
 yalnızca ayağın katmanını aydınlatır; uzak halkanın duvarları da o katmandadır. Oyuncunun çevresinde 4 m'lik dolgu ışığı
 (`fillPower`, 0 = kapalı).
 

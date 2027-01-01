@@ -58,6 +58,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Directory.CreateDirectory(folder);
         }
 
+        // Açılan sahne sonraki testlere kalmasın (ışıkları ve akışı onlarınkine karışır).
+        [UnityTearDown]
+        public IEnumerator UnloadScene()
+        {
+            Scene scene = SceneManager.GetSceneByPath(ScenePath);
+            if (!scene.isLoaded) yield break;
+
+            SceneManager.SetActiveScene(SceneManager.CreateScene("Bos" + Time.frameCount));
+            yield return SceneManager.UnloadSceneAsync(scene);
+        }
+
         protected IEnumerator Corridor(string name, FacilityPieceKind kind, string area, float eye)
         {
             FindCorridor(kind, area, eye, 0, out Vector3 from, out Vector3 look, out StructureCell best);
