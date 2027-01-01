@@ -58,6 +58,17 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Directory.CreateDirectory(folder);
         }
 
+        // Açılan sahne sonraki testlere kalmasın (ışıkları ve akışı onlarınkine karışır).
+        [UnityTearDown]
+        public IEnumerator UnloadScene()
+        {
+            Scene scene = SceneManager.GetSceneByPath(ScenePath);
+            if (!scene.isLoaded) yield break;
+
+            SceneManager.SetActiveScene(SceneManager.CreateScene("Bos" + Time.frameCount));
+            yield return SceneManager.UnloadSceneAsync(scene);
+        }
+
         protected IEnumerator Corridor(string name, FacilityPieceKind kind, string area, float eye)
         {
             FindCorridor(kind, area, eye, 0, out Vector3 from, out Vector3 look, out StructureCell best);
@@ -139,6 +150,26 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             }
 
             throw new AssertionException("Aranan parça bulunamadı.");
+        }
+
+        // Türü tutan, en az bu kadar uzun ilk hücre; yoksa en uzunu (en az bu uzunluğun onda dokuzu).
+        protected StructureCell LongCell(Predicate<FacilityPieceInfo> match, float atLeast)
+        {
+            StructureCell best = null;
+            float length = 0f;
+            Find(piece =>
+            {
+                if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || !match(info)) return false;
+                foreach (StructureCell cell in piece.Cells)
+                {
+                    PrismRoom room = cell.Rooms[0];
+                    float here = Mathf.Max(room.HalfWidth, room.HalfDepth) / 8f;
+                    if (here > length) (best, length) = (cell, here);
+                }
+
+                return length >= atLeast;
+            }, () => length >= 0.9f * atLeast, MaxOpenings);
+            return best;
         }
 
         protected static Vector3 In(Stairwell well, float a, float b, float y) => new Vector3(

@@ -11,9 +11,14 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Ara parlaklık.</summary>
         public const float Half = 0.35f;
 
+        /// <summary>Kapalıyken titreyen lamba hep tam yanar (parlaklık ölçümleri).</summary>
+        public static bool IsOn { get; set; } = true;
+
         /// <summary>0 (sönük), 1 (yarım) ya da 2 (tam).</summary>
         public static int LevelIndex(float phase, float time)
         {
+            if (!IsOn) return 2;
+
             float t = time + phase * 97f;
             uint seed = (uint)(phase * 65535f);
             if (Noise(seed, Mathf.FloorToInt(t / Window)) > ActiveShare) return 2;

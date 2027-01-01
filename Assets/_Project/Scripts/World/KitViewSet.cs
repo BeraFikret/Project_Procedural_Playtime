@@ -24,13 +24,19 @@ namespace ProjectProceduralPlaytime.World
         private const int MaxInstancesPerCall = 1000;
         private const double PlanBudgetMs = 0.2;
         private const int MaxCachedCells = 2048;
-        private const float SmallRange = 40f, NormalRange = 90f, LampRange = 150f;
+        private const float SmallRange = 40f, NormalRange = 90f, LampRange = LampLightSet.FarRange;
+
+        // Uzağa kadar çizilmeyen parça menzilinin son 5 metresinde küçülerek kaybolur.
+        private const float ShrinkMeters = 5f;
+
+        // Uzaktaki tüp bir pikselden ince kalıp titreşmesin: 40 m'den sonra zayıf bir hale belirir.
+        private const float HaloFrom = 40f, HaloFull = 50f, HaloRadius = 0.3f, HaloStrength = 0.35f, HaloMinPixels = 1.5f;
 
         // Örnek listesi hedef bu kadar yer değiştirince yenilenir; menzile o pay eklenir.
         private const float RebuildStep = 2f;
 
         // Yalnızca bu kadar yakındaki örnekler gölge düşürür (gölgeli ışıkların menzili; bölüm 21).
-        private const float ShadowRange = 25f + RebuildStep;
+        private const float ShadowRange = 45f + RebuildStep;
         private const int LampKey = (int)KitPart.Lamba_Floresan;
         internal const string TubeMaterial = "Lamba_Tup";
 
@@ -56,6 +62,13 @@ namespace ProjectProceduralPlaytime.World
         private readonly Matrix4x4[][] tubes = new Matrix4x4[LampPalette.BucketCount][];
         private readonly int[] tubeCounts = new int[LampPalette.BucketCount];
         private readonly List<(Matrix4x4 Matrix, int Tint, float Phase)> flickering = new List<(Matrix4x4, int, float)>();
+        private readonly List<(Vector3 Position, int Tint, float Phase)> farTubes = new List<(Vector3, int, float)>();
+        private readonly HaloBatch halos;
+        private readonly float tubeOut;
+        // Menzilinin sonundaki örnekler: her kare uzaklığa göre ölçeklenip buffers'ın sonuna yazılır.
+        private readonly Matrix4x4[][] shrinking = new Matrix4x4[KeyCount][];
+        private readonly int[] shrinkingCounts = new int[KeyCount], shrunkCounts = new int[KeyCount];
+        private Vector3 shrunkAt;
         private bool isLampLit;
 
         private readonly Dictionary<ulong, KitCellView> cache = new Dictionary<ulong, KitCellView>();
@@ -77,6 +90,8 @@ namespace ProjectProceduralPlaytime.World
         {
             this.planner = planner;
             modelTurn = set.Turn180 ? Matrix4x4.Rotate(Quaternion.Euler(0f, 180f, 0f)) : Matrix4x4.identity;
+            tubeOut = set.Turn180 ? 0.1f : -0.1f; // Modelin -Z'si odaya bakar.
+            halos = new HaloBatch(set.HaloShader);
             colliderRoot = new GameObject("KitColliders");
             colliderRoot.transform.SetParent(parent, false);
             for (int key = 0; key < KeyCount; key++)
@@ -85,6 +100,7 @@ namespace ProjectProceduralPlaytime.World
                 ranges[key] = RangeOf(part);
                 buffers[key] = new Matrix4x4[64];
                 casters[key] = new Matrix4x4[64];
+                shrinking[key] = new Matrix4x4[16];
                 casts[key] = CastsShadow(part);
                 if (!set.TryGet(part, out KitPartData data)) continue;
 
@@ -135,18 +151,19 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Örnek listesi (ve görünen lambalar) her yenilendiğinde artar.</summary>
         public int LampVersion { get; private set; }
 
-        /// <summary>Görünen hücrelerin menzildeki, ışık alacak lambaları.</summary>
-        public void CollectSources(List<LampSource> output, Vector3 from, float range)
+        /// <summary>Görünen hücrelerin menzildeki, ışık alacak lamba dilimleri (liste yenilenene kadarki yürüyüş payıyla).</summary>
+        public void CollectSlices(List<LampSlice> output, Vector3 from, float range)
         {
             if (!isEnabled) return;
 
+            range += RebuildStep + LampLightSet.SliceMeters;
             for (int i = 0; i < shown.Count; i++)
             {
                 if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Bounds.SqrDistance(from) > range * range) continue;
 
-                foreach (LampSource source in view.Sources)
+                foreach (LampSlice slice in view.Slices)
                 {
-                    if ((source.Position - from).sqrMagnitude <= range * range) output.Add(source);
+                    if ((slice.Merged.Position - from).sqrMagnitude <= range * range) output.Add(slice);
                 }
             }
         }
@@ -223,7 +240,11 @@ namespace ProjectProceduralPlaytime.World
             // Plan yapılan karede liste yenilenmez (iki iş aynı kareye binmesin); plan bitince ya da yerinden oynayınca.
             if (isDirty && !worked) Rebuild();
             else if (isEnabled && !worked) UpdateColliders();
-            if (isEnabled) Draw();
+            if (isEnabled)
+            {
+                if (target != shrunkAt) Shrink();
+                Draw();
+            }
             LastTickMs = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
         }
 
@@ -278,7 +299,8 @@ namespace ProjectProceduralPlaytime.World
             }
 
             float height = cell.Kind == CellKind.Stairwell ? StairLampHeight : (float)cell.Rooms[0].HeightMeters;
-            return new KitCellView(cell.Id, plan, bounds, matrices, starts, tint, tubeStates, phases, SourcesOf(cell.Id, plan, height, tint));
+            return new KitCellView(cell.Id, plan, bounds, matrices, starts, tint, tubeStates, phases,
+                LampSlice.Split(SourcesOf(cell.Id, plan, height, tint), bounds, LampLightSet.SliceMeters));
         }
 
         // Merdivende lambanın altındaki yürüme yüzeyi en çok bir kat aşağıdadır.
@@ -383,6 +405,16 @@ namespace ProjectProceduralPlaytime.World
                 case KitPart.Lamba_Floresan:
                 case KitPart.Lamba_Floresan_Bozuk:
                 case KitPart.Lamba_Tavan_Bozuk:
+                case KitPart.Kolon_Kaide:
+                case KitPart.Kolon_Govde:
+                case KitPart.Kolon_Govde_Kirik:
+                case KitPart.Kolon_Baslik:
+                case KitPart.Kiris_Uc:
+                case KitPart.Kiris_Orta:
+                case KitPart.Kiris_Orta_Kirik:
+                case KitPart.Kablo_Tava:
+                case KitPart.Boru_Duz:
+                case KitPart.Boru_Dirsek:
                     return LampRange;
                 case KitPart.Kablo_Demet:
                 case KitPart.Korkuluk_Dikme:
@@ -403,8 +435,11 @@ namespace ProjectProceduralPlaytime.World
             builtAt = target;
             Array.Clear(counts, 0, counts.Length);
             Array.Clear(casterCounts, 0, casterCounts.Length);
+            Array.Clear(shrinkingCounts, 0, shrinkingCounts.Length);
+            Array.Clear(shrunkCounts, 0, shrunkCounts.Length);
             Array.Clear(tubeCounts, 0, tubeCounts.Length);
             flickering.Clear();
+            farTubes.Clear();
             InstanceCount = 0;
             LampVersion++;
             if (!isEnabled) return;
@@ -423,13 +458,14 @@ namespace ProjectProceduralPlaytime.World
                 for (int key = 0; key < KeyCount; key++)
                 {
                     int from = view.Starts[key], to = view.Starts[key + 1];
-                    if (from < to && near <= ranges[key] * ranges[key]) Collect(key, view.Matrices, from, to);
+                    if (from < to && near <= (ranges[key] + RebuildStep) * (ranges[key] + RebuildStep)) Collect(key, view.Matrices, from, to);
                 }
 
                 if (isLampLit) CollectTubes(view);
             }
 
             for (int key = 0; key < KeyCount; key++) InstanceCount += counts[key] + casterCounts[key];
+            Shrink();
             UpdateColliderSet();
         }
 
@@ -452,18 +488,51 @@ namespace ProjectProceduralPlaytime.World
                 casters[key] = near;
             }
 
-            float limit = ranges[key] * ranges[key];
+            float end = ranges[key] + RebuildStep, full = ranges[key] - ShrinkMeters - RebuildStep;
             for (int i = from; i < to; i++)
             {
                 float dx = source[i].m03 - target.x, dy = source[i].m13 - target.y, dz = source[i].m23 - target.z;
                 float distance = dx * dx + dy * dy + dz * dz;
-                if (distance > limit) continue;
-                if (split && distance <= ShadowRange * ShadowRange) near[casterCount++] = source[i];
+                if (distance > end * end) continue;
+                if (distance > full * full) AddShrinking(key, source[i]);
+                else if (split && distance <= ShadowRange * ShadowRange) near[casterCount++] = source[i];
                 else buffer[count++] = source[i];
             }
 
             counts[key] = count;
             casterCounts[key] = casterCount;
+        }
+
+        private void AddShrinking(int key, in Matrix4x4 matrix)
+        {
+            if (shrinking[key].Length == shrinkingCounts[key]) Array.Resize(ref shrinking[key], shrinking[key].Length * 2);
+            shrinking[key][shrinkingCounts[key]++] = matrix;
+        }
+
+        // Menzilin sonundakileri oyuncunun şimdiki yerine göre küçültür; yerinden oynamadıysa iş yoktur.
+        private void Shrink()
+        {
+            shrunkAt = target;
+            for (int key = 0; key < KeyCount; key++)
+            {
+                shrunkCounts[key] = 0;
+                if (shrinkingCounts[key] == 0) continue;
+
+                int count = counts[key];
+                if (buffers[key].Length < count + shrinkingCounts[key]) Array.Resize(ref buffers[key], Math.Max(buffers[key].Length * 2, count + shrinkingCounts[key]));
+                for (int i = 0; i < shrinkingCounts[key]; i++)
+                {
+                    Matrix4x4 m = shrinking[key][i];
+                    float dx = m.m03 - target.x, dy = m.m13 - target.y, dz = m.m23 - target.z;
+                    float scale = Mathf.Min(1f, (ranges[key] - Mathf.Sqrt(dx * dx + dy * dy + dz * dz)) / ShrinkMeters);
+                    if (scale <= 0.01f) continue;
+
+                    m.SetColumn(0, m.GetColumn(0) * scale);
+                    m.SetColumn(1, m.GetColumn(1) * scale);
+                    m.SetColumn(2, m.GetColumn(2) * scale);
+                    buffers[key][count + shrunkCounts[key]++] = m;
+                }
+            }
         }
 
         private void CollectTubes(KitCellView view)
@@ -472,10 +541,15 @@ namespace ProjectProceduralPlaytime.World
             for (int i = 0; i < view.Tubes.Length; i++)
             {
                 Matrix4x4 m = view.Matrices[from + i];
-                float dx = m.m03 - target.x, dy = m.m13 - target.y, dz = m.m23 - target.z;
-                if (dx * dx + dy * dy + dz * dz > LampRange * LampRange) continue;
+                float dx = m.m03 - target.x, dy = m.m13 - target.y, dz = m.m23 - target.z, squared = dx * dx + dy * dy + dz * dz;
+                if (squared > LampRange * LampRange) continue;
 
                 var state = (KitLampState)view.Tubes[i];
+                if (state <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
+                {
+                    farTubes.Add(((Vector3)m.GetColumn(3) + (Vector3)m.GetColumn(2) * tubeOut, view.Tint, state == KitLampState.Flickering ? view.Phases[i] : -1f));
+                }
+
                 if (state == KitLampState.Flickering) flickering.Add((m, view.Tint, view.Phases[i]));
                 else AddTube(LampPalette.BucketOf(view.Tint, state == KitLampState.Lit ? 2 : 0), tubeCounts, m);
             }
@@ -515,6 +589,23 @@ namespace ProjectProceduralPlaytime.World
             return calls;
         }
 
+        private void DrawHalos()
+        {
+            halos.Clear();
+            for (int i = 0; i < farTubes.Count; i++)
+            {
+                (Vector3 position, int tint, float phase) = farTubes[i];
+                float share = Mathf.InverseLerp(HaloFrom, HaloFull, Vector3.Distance(position, target));
+                if (phase >= 0f) share *= LampFlicker.Level(LampFlicker.LevelIndex(phase, Time.time));
+                if (share <= 0f) continue;
+
+                Color c = Palette.Linear[tint];
+                halos.Add(position, HaloRadius, new Vector3(c.r, c.g, c.b) * (share * HaloStrength), HaloMinPixels);
+            }
+
+            halos.Draw(drawBounds);
+        }
+
         private readonly int[] frameTubes = new int[LampPalette.BucketCount];
 
         private void Draw()
@@ -523,7 +614,8 @@ namespace ProjectProceduralPlaytime.World
             for (int key = 0; key < KeyCount; key++)
             {
                 Mesh mesh = meshes[key];
-                if (counts[key] + casterCounts[key] == 0 || mesh == null) continue;
+                int plain = counts[key] + shrunkCounts[key];
+                if (plain + casterCounts[key] == 0 || mesh == null) continue;
 
                 RenderParams[] list = materials[key];
                 for (int sub = 0; sub < list.Length; sub++)
@@ -540,18 +632,24 @@ namespace ProjectProceduralPlaytime.World
                         RenderParams dark = list[sub];
                         dark.material = Palette.Tubes[0];
                         dark.worldBounds = drawBounds;
-                        calls += Draw(dark, mesh, sub, buffers[key], counts[key]);
+                        calls += Draw(dark, mesh, sub, buffers[key], plain);
                         continue;
                     }
 
                     RenderParams p = list[sub];
                     p.worldBounds = drawBounds;
-                    calls += Draw(p, mesh, sub, buffers[key], counts[key]);
+                    calls += Draw(p, mesh, sub, buffers[key], plain);
                     if (casterCounts[key] == 0) continue;
 
                     p.shadowCastingMode = ShadowCastingMode.On;
                     calls += Draw(p, mesh, sub, casters[key], casterCounts[key]);
                 }
+            }
+
+            if (farTubes.Count > 0)
+            {
+                DrawHalos();
+                calls++;
             }
 
             DrawCallCount = calls;
@@ -631,6 +729,7 @@ namespace ProjectProceduralPlaytime.World
 
         public void Destroy()
         {
+            halos.Destroy();
             if (colliderRoot != null) Object.Destroy(colliderRoot);
             Palette.Destroy();
         }

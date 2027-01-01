@@ -171,7 +171,19 @@ namespace ProjectProceduralPlaytime.World
             builder.Append("   Bekleyen kapı: ").Append(s.PendingDoorCount);
             AppendLore(s);
             AppendKit(s);
+            AppendFall();
         }
+
+        // Ayakta düşüş (GEÇİCİ döngü; ileride ölüm). Derinlik en üst kapıdan sayılır.
+        private void AppendFall()
+        {
+            if (fall == null && (doorInteractor == null || !doorInteractor.TryGetComponent(out fall)) || !fall.IsFalling) return;
+
+            builder.Append("\nDüşüş: tur ").Append(fall.LoopsSinceSafe + 1).Append(", taşınma ").Append(fall.WrapsSinceSafe).Append('/').Append(fall.WrapRepeats);
+            builder.Append(", derinlik ").Append(Mathf.RoundToInt(fall.DepthMeters)).Append(" m");
+        }
+
+        private EndlessFall fall;
 
         // Kit: çizilen örnekler, oyuncunun parçasının alanı ve yıpranması.
         private void AppendKit(ChunkStreamer3D s)
@@ -182,7 +194,7 @@ namespace ProjectProceduralPlaytime.World
             if (!s.IsKitShown) builder.Append(" (kapalı)");
             builder.Append("   Işık: ");
             if (!s.IsLampLit) builder.Append("kapalı (düz gri)");
-            else builder.Append(s.ShadowedLampCount).Append(" gölgeli, ").Append(s.UnshadowedLampCount).Append(" gölgesiz (").Append(s.LastLampMs.ToString("F2")).Append(" ms)");
+            else builder.Append(s.ShadowedLampCount).Append(" gölgeli, ").Append(s.UnshadowedLampCount).Append(" gölgesiz, toplam ").Append(s.LampLightCount).Append(" (").Append(s.LastLampMs.ToString("F2")).Append(" ms)");
             if (s.TryGetLighting(out Core.Kit.KitLighting l, out bool isSupport))
             {
                 if (isSupport) builder.Append(", ayak: ").Append(s.SupportLightCount).Append(" ışık, ").Append(s.SupportShadowedCount).Append(" gölgeli");

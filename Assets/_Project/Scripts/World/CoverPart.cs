@@ -43,7 +43,7 @@ namespace ProjectProceduralPlaytime.World
             filter = gameObject.AddComponent<MeshFilter>();
             renderer = gameObject.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
-            renderer.renderingLayerMask = uint.MaxValue; // Gölgesiz lambalar da aydınlatsın (ChunkView3D.LayerOf).
+            renderer.renderingLayerMask = uint.MaxValue; // Gölgesiz lambalar da aydınlatsın (CellLayers).
             colliders = new BoxCollider[maxColliders];
             for (int i = 0; i < maxColliders; i++) colliders[i] = gameObject.AddComponent<BoxCollider>();
         }

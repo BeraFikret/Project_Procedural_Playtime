@@ -20,8 +20,12 @@ namespace ProjectProceduralPlaytime.World
         public int wrapDepthMeters = 500;
         [Tooltip("Taşıma adımı (m; 32'nin katı).")]
         public int wrapStepMeters = 96;
-        [Tooltip("GEÇİCİ: bu kadar taşınmadan sonra oyuncu son bastığı güvenli yere döner (ileride ölüm).")]
+        [Tooltip("GEÇİCİ: bu kadar taşınmadan sonra düşüş ayağın tepesinden sürer (ileride ölüm).")]
         public int wrapRepeats = 4;
+        [Tooltip("GEÇİCİ (ileride ölüm): tepeden sürerken başlangıç, en üst kapının bu kadar üstü (m).")]
+        public int topStartMeters = 404;
+        [Tooltip("Tepeye taşınma karesinde sisin bitişi (m): ne en üstteki lambalar ne borunun ucu görünmeli.")]
+        public int topFogEndMeters = 190;
         [Tooltip("Normal görüş: sisin bittiği yer (m); yalnızca denetim.")]
         public int viewMeters = 512;
         [Tooltip("En yüksek düşme hızı (m/sn).")]
@@ -63,7 +67,7 @@ namespace ProjectProceduralPlaytime.World
             wrapStepMeters, wrapRepeats, viewMeters, maxFallSpeed, fogFromMeters, fogFullMeters, fogNearEndMeters,
             new HangingRule(cubeSizePerMille, cubeVariationPercent, cubeGridUnits, cubeAboveMeters, cubeBelowMeters, cubeSlotMeters,
                 cubeSparseChancePercent, cubeFullChancePercent, cubeFullLevel, cubeRampClearanceMeters, cubeCatwalkClearanceMeters,
-                cubeSpacingMeters, cubeAttempts, cubeVariants));
+                cubeSpacingMeters, cubeAttempts, cubeVariants), topStartMeters, topFogEndMeters);
 
         public static SupportOpeningData From(FacilitySupportOpening o)
         {
@@ -73,6 +77,7 @@ namespace ProjectProceduralPlaytime.World
                 topExtensionMeters = o.TopExtensionMeters, bottomExtensionMeters = o.BottomExtensionMeters, wrapDepthMeters = o.WrapDepthMeters,
                 wrapStepMeters = o.WrapStepMeters, wrapRepeats = o.WrapRepeats, viewMeters = o.ViewMeters, maxFallSpeed = o.MaxFallSpeed,
                 fogFromMeters = o.FogFromMeters, fogFullMeters = o.FogFullMeters, fogNearEndMeters = o.FogNearEndMeters,
+                topStartMeters = o.TopStartMeters, topFogEndMeters = o.TopFogEndMeters,
                 cubeSizePerMille = h.SizePerMille, cubeVariationPercent = h.VariationPercent, cubeGridUnits = h.GridUnits,
                 cubeAboveMeters = h.AboveMeters, cubeBelowMeters = h.BelowMeters, cubeSlotMeters = h.SlotMeters,
                 cubeSparseChancePercent = h.SparseChancePercent, cubeFullChancePercent = h.FullChancePercent, cubeFullLevel = h.FullLevel,

@@ -104,6 +104,7 @@ namespace ProjectProceduralPlaytime.World
         private DoorViewSet doors;
         private ModuleViewSet modules;
         private KitViewSet kitViews;
+        private readonly CellLayers layers = new CellLayers();
         private LampLightSet lampLights;
         private SupportMouths mouths;
         private SupportLightSet supportLights;
@@ -129,6 +130,11 @@ namespace ProjectProceduralPlaytime.World
 
         // Uzak halka ve uzak karşılığı hazır olunca sökülecek yakın parçalar.
         private FarRing far;
+
+        // Uzun sıçramanın (sonsuz düşüşte tepeye) varış yeri: önceden kurulur, sıçrama karesinde far ile yer değiştirir.
+        private FarRing ahead;
+        private bool isJumpPrepared;
+        private Chunk3Coord jumpChunk;
         private Func<CellPart, bool> isInteriorReady;
         private readonly HashSet<CellPart> deferredUnloads = new HashSet<CellPart>();
 
@@ -299,10 +305,10 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Bekleyen hiçbir kurma ve sökme işi yok (bekleme süresindeki hücreler sayılmaz).</summary>
         public bool IsIdle => BuildingPartCount == 0 && QueuedPartCount == 0 && releaseQueue.Count == 0 &&
-                              (far == null || far.IsIdle);
+                              (far == null || (far.IsIdle && ahead.IsIdle));
 
         /// <summary>Yaratılan parça görünümleri (yakın ve uzak havuz).</summary>
-        public long ViewsCreated => (pool != null ? pool.Created : 0) + (far != null ? far.ViewsCreated : 0);
+        public long ViewsCreated => (pool != null ? pool.Created : 0) + (far != null ? far.ViewsCreated + ahead.ViewsCreated : 0);
         public long ViewsReused => pool != null ? pool.Reused : 0;
         public long DoorsCreated => doors != null ? doors.Created : 0;
         public int DoorCount => doors != null ? doors.ActiveCount : 0;
@@ -310,7 +316,7 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Akışın yarattığı GameObject'ler (havuzda bekleyenler dahil).</summary>
         public int GameObjectCount => pool != null
             ? 2 + alive.Count * ChunkView3D.GameObjectsPerView + doors.AliveCount * DoorView.GameObjectsPerView +
-              (far != null ? 1 + far.ViewCount * ChunkView3D.GameObjectsPerView : 0) +
+              (far != null ? 1 + (far.ViewCount + ahead.ViewCount) * ChunkView3D.GameObjectsPerView : 0) +
               (modules != null ? 1 + modules.InstanceCount : 0) + (kitViews != null ? 1 : 0) + 1 + panels.AliveCount
             : 0;
 
@@ -432,6 +438,30 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Işık yöneticisinin sayıları (HUD ve testler için).</summary>
         public int ShadowedLampCount => lampLights != null ? lampLights.ShadowedCount : 0;
         public int UnshadowedLampCount => lampLights != null ? lampLights.UnshadowedCount : 0;
+
+        /// <summary>Koridor ve oda lambalarının bütün ışıkları (parlama ve uzak dilimler dahil).</summary>
+        public int LampLightCount => lampLights != null ? lampLights.LightCount : 0;
+
+        /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak dahil; sığan en çok 64 (testler).</summary>
+        public int ShadowAtlasUnits => lampLights != null ? lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
+
+        /// <summary>Lambalar titrer mi (testler: parlaklık ölçerken kapatılır)?</summary>
+        public bool IsFlickerOn
+        {
+            get => LampFlicker.IsOn;
+            set => LampFlicker.IsOn = value;
+        }
+
+        /// <summary>Hücrenin ışık katmanı (testler).</summary>
+        public uint LightLayerOf(ulong cellId) => layers.Of(cellId);
+
+        /// <summary>Görünen hücreler (testler; liste temizlenip doldurulur).</summary>
+        public void GetRenderedCells(List<StructureCell> output)
+        {
+            output.Clear();
+            output.AddRange(rendered);
+        }
+
         public float LastLampMs => lampLights != null ? lampLights.LastTickMs : 0f;
 
         /// <summary>Şu an ışık veren lambaların hücreleri (testler için).</summary>
@@ -442,9 +472,9 @@ namespace ProjectProceduralPlaytime.World
         {
             if (lampLights == null) return;
 
-            lampLights.ShadowLimit = LampLightSet.MaxShadowed - supportLights.ReservedShadows;
-            lampLights.Tick(target.position, TargetCell != null ? TargetCell.Id : 0UL, IsLampLit, deltaTime, Time.time);
-            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.ShadowedCount, deltaTime, Time.time);
+            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits;
+            lampLights.Tick(target.position, IsLampLit, deltaTime, Time.time);
+            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits, deltaTime, Time.time);
         }
 
         /// <summary>Ayağın gerçek ışıkları ve bunlardan gölgeli olanlar (HUD, testler).</summary>
@@ -916,6 +946,49 @@ namespace ProjectProceduralPlaytime.World
             Refresh();
         }
 
+        /// <summary>
+        /// Hedefin bulunduğu hücrenin içinde, uzaktaki varış yerinin duvarlarını önceden kurar (yalnızca çizim). Her kare
+        /// çağrılabilir; iş bütçeyle yayılır.
+        /// </summary>
+        public void PrepareJump(Vector3 destination)
+        {
+            if (ahead == null || TargetCell == null) return;
+
+            Chunk3Coord chunk = ChunkAt(destination);
+            if (isJumpPrepared && chunk == jumpChunk) return;
+
+            isJumpPrepared = true;
+            jumpChunk = chunk;
+            TargetCell.Interior?.Prefetch(Box(chunk, ahead.Range.LoadRadius, ahead.Range.VerticalRadius));
+            jumpCells.Clear();
+            jumpCells.Add(TargetCell);
+            ahead.Plan(chunk, jumpCells, Time.timeAsDouble);
+        }
+
+        private readonly List<StructureCell> jumpCells = new List<StructureCell>();
+
+        /// <summary>Varış yeri kuruldu mu (testler)?</summary>
+        public bool IsJumpReady => isJumpPrepared && ahead.QueuedPartCount == 0;
+
+        /// <summary>Hedef varış yerine taşındı: hazır duvarlar uzak halka olur, eskisi bırakılır. Hız ve dönüşe dokunmaz.</summary>
+        public void CommitJump()
+        {
+            if (!isJumpPrepared) return;
+
+            (far, ahead) = (ahead, far);
+            CancelJump();
+            Refresh();
+        }
+
+        /// <summary>Hazırlık gereksiz kaldı (oyuncu bir yere bastı).</summary>
+        public void CancelJump()
+        {
+            if (!isJumpPrepared) return;
+
+            isJumpPrepared = false;
+            ahead.Clear();
+        }
+
         /// <summary>Odanın ortasında ayakta duruş noktası.</summary>
         public static Vector3 StandingPosition(PrismRoom room) => new Vector3(
             (float)room.CenterXMeters,
@@ -1025,6 +1098,7 @@ namespace ProjectProceduralPlaytime.World
             doors?.Destroy();
             panels?.Destroy();
             far?.Destroy();
+            ahead?.Destroy();
             modules?.Destroy();
             kitViews?.Destroy();
             lampLights?.Destroy();
@@ -1089,9 +1163,9 @@ namespace ProjectProceduralPlaytime.World
             {
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
-                lampLights = new LampLightSet(transform, kitViews);
+                lampLights = new LampLightSet(transform, kitViews, layers);
                 mouths = new SupportMouths(growth.Ledger);
-                supportLights = new SupportLightSet(transform, kit, growth.Ledger);
+                supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
                 ApplyLampLit();
             }
@@ -1129,10 +1203,12 @@ namespace ProjectProceduralPlaytime.World
             farRoot.SetParent(transform, false);
             int farRadius = Mathf.CeilToInt((float)(farRangeMeters / settings.ChunkWorldSizeMeters));
             int farVertical = Mathf.CeilToInt((float)(farRangeMeters / settings.ChunkHeightMeters));
-            far = new FarRing(
+            FarRing CreateRing() => new FarRing(
                 settings, new ChunkStreamingPlanner3D(farRadius, farVertical, unloadMargin), visibilityGraceSeconds,
                 NearWillBuild, IsCoveredByNear, FindCell, OnFarReady, isInteriorReady,
-                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds);
+                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds, layers);
+            far = CreateRing();
+            ahead = CreateRing();
         }
 
         // Yakın halka bu parçayı kuracak mı: hücresi çiziliyor ve chunk'ı yakın yükleme kutusunda.
@@ -1226,7 +1302,15 @@ namespace ProjectProceduralPlaytime.World
             double chunk = settings.ChunkWorldSizeMeters;
             doors.Sync(rendered, eye, (loadRadius + 1) * chunk, (verticalRadius + 1) * settings.ChunkHeightMeters);
             modules?.Sync(rendered);
-            kitViews?.Sync(rendered, prepared);
+            if (kitViews != null)
+            {
+                layers.Sync(rendered, prepared);
+                foreach (ChunkView3D view in views.Values) view.SetLayer(layers.Of(view.Part.CellId));
+                far?.UpdateLayers();
+                ahead?.UpdateLayers();
+                kitViews.Sync(rendered, prepared);
+            }
+
             supportLights?.Sync(rendered, prepared);
 
             planner.Plan(TargetChunk, rendered, prepared, Time.timeAsDouble, loadedParts, loadQueue, unloadList);
@@ -1433,8 +1517,10 @@ namespace ProjectProceduralPlaytime.World
 
             if (releaseQueue.Count == 0 || !releaseQueue.Peek().IsBakeCompleted)
             {
-                if (far == null || !far.TryDoOneStep()) return false;
-                stepKind = far.LastStepKind;
+                if (far == null) return false;
+                if (far.TryDoOneStep()) stepKind = far.LastStepKind;
+                else if (ahead.TryDoOneStep()) stepKind = ahead.LastStepKind;
+                else return false;
                 return true;
             }
 
@@ -1459,7 +1545,7 @@ namespace ProjectProceduralPlaytime.World
             // Core double kullanır; float'a dönüşüm yalnızca burada, sahneye koyarken yapılır.
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
             buildingView = pool.Get();
-            buildingView.Begin(part, position, IsRendered(part));
+            buildingView.Begin(part, position, IsRendered(part), layers.Of(part.CellId));
             buildingView.SetRailsShown(!IsKitShown);
             views.Add(part, buildingView);
         }

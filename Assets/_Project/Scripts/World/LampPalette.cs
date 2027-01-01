@@ -26,6 +26,9 @@ namespace ProjectProceduralPlaytime.World
         private readonly Material source;
 
         public Color[] Colors { get; } = new Color[MaxTints];
+
+        /// <summary>Aynı renkler, LINEAR.</summary>
+        public Color[] Linear { get; } = new Color[MaxTints];
         public float[] Intensities { get; } = new float[MaxTints];
         public Material[] Tubes { get; } = new Material[BucketCount];
 
@@ -52,6 +55,7 @@ namespace ProjectProceduralPlaytime.World
             byArea.Add(areaId, tint);
             KitLighting lighting = history.RuleOf(areaId).Lighting;
             Color linear = LinearTint(lighting);
+            Linear[tint] = linear;
             Colors[tint] = linear.gamma;
             Intensities[tint] = lighting.Intensity;
             if (source == null) return tint;

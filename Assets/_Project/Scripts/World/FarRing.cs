@@ -60,13 +60,16 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Son TryDoOneStep'in yaptığı iş (ölçüm için).</summary>
         public string LastStepKind { get; private set; } = "";
 
+        private readonly CellLayers layers;
+
         public FarRing(
             WorldSettings settings, ChunkStreamingPlanner3D range, double graceSeconds,
             Func<CellPart, bool> nearWillBuild, Func<CellPart, bool> isCoveredByNear,
             Func<ulong, StructureCell> findCell, Action<CellPart> onReady, Func<CellPart, bool> isInteriorReady,
-            Transform parent, Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Bounds meshBounds)
+            Transform parent, Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Bounds meshBounds, CellLayers layers)
         {
             this.settings = settings;
+            this.layers = layers;
             planner = new CellStreamingPlanner(settings, range, graceSeconds);
             this.nearWillBuild = nearWillBuild;
             this.isCoveredByNear = isCoveredByNear;
@@ -134,6 +137,21 @@ namespace ProjectProceduralPlaytime.World
 
             for (int i = 0; i < covered.Count; i++) Unload(covered[i]);
             UpdateShown();
+        }
+
+        /// <summary>Bütün parçaları bırakır; görünümler kare kare havuza döner.</summary>
+        public void Clear()
+        {
+            queue.Clear();
+            nextIndex = 0;
+            covered.Clear();
+            covered.AddRange(loaded);
+            for (int i = 0; i < covered.Count; i++) Unload(covered[i]);
+        }
+
+        public void UpdateLayers()
+        {
+            foreach (ChunkView3D view in views.Values) view.SetLayer(layers.Of(view.Part.CellId));
         }
 
         /// <summary>Her görünümü kuralına göre açar ya da kapatır.</summary>
@@ -207,7 +225,7 @@ namespace ProjectProceduralPlaytime.World
 
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
             buildingView = pool.Get();
-            buildingView.Begin(part, position, false);
+            buildingView.Begin(part, position, false, layers.Of(part.CellId));
             views.Add(part, buildingView);
             buildingPart = part;
             hasBuildingPart = true;

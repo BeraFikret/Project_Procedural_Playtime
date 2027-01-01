@@ -40,25 +40,16 @@ namespace ProjectProceduralPlaytime.World
 
         private const float DustBox = 14f, DustRadius = 0.006f, DustShare = 0.3f, DustFade = 2f;
 
-        private struct Halo
-        {
-            public Vector3 Position;
-            public float Radius;
-            public Vector3 Color;
-            public float MinPixels;
-            public const int Stride = 32;
-        }
-
         private readonly SupportLightData look;
         private readonly WorldLedger ledger;
         private readonly GameObject root;
-        private readonly Mesh lampMesh, quad;
+        private readonly Mesh lampMesh;
+        private readonly CellLayers layers;
+        private readonly HaloBatch halos;
         private readonly Matrix4x4 modelTurn;
         private readonly RenderParams[] body;
         private readonly bool[] isTube;
         private readonly Material litTube, halfTube, darkTube;
-        private readonly Material haloMaterial;
-        private readonly MaterialPropertyBlock haloProperties = new MaterialPropertyBlock();
         private readonly List<SupportLight> doorLights = new List<SupportLight>();
         private readonly SupportLight[] smallLights = new SupportLight[SmallPool];
         private readonly SupportLight fill;
@@ -82,13 +73,11 @@ namespace ProjectProceduralPlaytime.World
         private bool mustSelect;
         private int wantedShadows;
 
-        private GraphicsBuffer buffer;
-        private Halo[] halos = Array.Empty<Halo>();
-        private int haloCount;
         private readonly Vector3[] dust;
 
-        public SupportLightSet(Transform parent, KitSet set, WorldLedger ledger)
+        public SupportLightSet(Transform parent, KitSet set, WorldLedger ledger, CellLayers layers)
         {
+            this.layers = layers;
             look = set.Support;
             this.ledger = ledger;
             root = new GameObject("SupportLights");
@@ -111,12 +100,7 @@ namespace ProjectProceduralPlaytime.World
                 }
             }
 
-            Shader shader = set.HaloShader != null ? set.HaloShader : Shader.Find("ProjectProceduralPlaytime/LampHalo");
-            if (shader != null) haloMaterial = new Material(shader) { hideFlags = HideFlags.DontSave };
-            quad = new Mesh { name = "Halo", hideFlags = HideFlags.DontSave };
-            quad.vertices = new[] { new Vector3(-1f, -1f), new Vector3(1f, -1f), new Vector3(1f, 1f), new Vector3(-1f, 1f) };
-            quad.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-
+            halos = new HaloBatch(set.HaloShader);
             dust = new Vector3[look.DustCount];
             for (int i = 0; i < dust.Length; i++)
             {
@@ -136,8 +120,8 @@ namespace ProjectProceduralPlaytime.World
         public float LastTickMs { get; private set; }
         public int LightCount { get; private set; }
 
-        /// <summary>Bu kümenin istediği ya da hâlâ tuttuğu gölge haritası sayısı; kalanı koridor lambalarınındır.</summary>
-        public int ReservedShadows => Mathf.Max(wantedShadows, ShadowedCount);
+        /// <summary>Atlasta istenen ya da hâlâ tutulan birim (haritalar 1024); kalanı koridor lambalarınındır.</summary>
+        public int ReservedUnits => LampLightSet.SharpUnits * Mathf.Max(wantedShadows, ShadowedCount);
 
         /// <summary>Kapı arkasında bekleyen ayağın planı da önceden yapılır; yalnızca çizilen ayak ışık verir.</summary>
         public void Sync(List<StructureCell> rendered, List<StructureCell> prepared)
@@ -161,6 +145,12 @@ namespace ProjectProceduralPlaytime.World
                         shape.InteriorOf(piece.CellIds[0], e.Frame, e.QuarterTurns, e.OffsetX, e.OffsetY, e.OffsetZ)));
                 }
 
+                if (layer != layers.Of(cell.Id))
+                {
+                    TurnOff();
+                    layer = layers.Of(cell.Id);
+                }
+
                 return true;
             }
 
@@ -171,7 +161,7 @@ namespace ProjectProceduralPlaytime.World
         {
             TurnOff();
             legCell = cell;
-            layer = ChunkView3D.LayerOf(cell);
+            layer = layers.Of(cell);
             lamps = plan;
             doors.Clear();
             all = new Matrix4x4[plan.Length];
@@ -201,15 +191,6 @@ namespace ProjectProceduralPlaytime.World
 
             bounds.Expand(2f * DustBox);
             while (doorLights.Count < doors.Count) doorLights.Add(new SupportLight(root.transform, LightType.Spot));
-            int capacity = plan.Length + dust.Length;
-            if (halos.Length < capacity)
-            {
-                halos = new Halo[capacity];
-                buffer?.Dispose();
-                buffer = new GraphicsBuffer(GraphicsBuffer.Target.Structured, Math.Max(1, capacity), Halo.Stride);
-                haloProperties.SetBuffer("_Halos", buffer);
-            }
-
             mustSelect = true;
         }
 
@@ -221,8 +202,8 @@ namespace ProjectProceduralPlaytime.World
         }
 
         /// <param name="isInside">Oyuncu ayağın içinde mi (dolgu ışığı ve toz)?</param>
-        /// <param name="otherShadows">Koridor lambalarının şu an tuttuğu gölge haritası sayısı.</param>
-        public void Tick(Vector3 target, bool isOn, bool isInside, int otherShadows, float deltaTime, float time)
+        /// <param name="otherUnits">Koridor lambalarının gölge atlasında şu an tuttuğu birim (LampLightSet.AtlasUnits).</param>
+        public void Tick(Vector3 target, bool isOn, bool isInside, int otherUnits, float deltaTime, float time)
         {
             if (!isOn || !isShown)
             {
@@ -232,7 +213,7 @@ namespace ProjectProceduralPlaytime.World
 
             long start = Stopwatch.GetTimestamp();
             if (mustSelect || (target - selectedAt).sqrMagnitude > ReselectStep * ReselectStep) Select(target);
-            Fade(deltaTime / FadeSeconds, otherShadows, time);
+            Fade(deltaTime / FadeSeconds, otherUnits, time);
             TickFill(target, isInside, deltaTime / FadeSeconds);
             DrawTubes(time);
             DrawHalos(target, isInside, time);
@@ -327,12 +308,12 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
-        private void Fade(float step, int otherShadows, float time)
+        private void Fade(float step, int otherUnits, float time)
         {
             int shadowed = 0;
             foreach (SupportLight light in doorLights) if (light.HasShadow) shadowed++;
             foreach (SupportLight light in smallLights) if (light.HasShadow) shadowed++;
-            int lit = 0, free = LampLightSet.MaxShadowed - otherShadows - shadowed;
+            int lit = 0, free = (LampLightSet.AtlasUnits - otherUnits) / LampLightSet.SharpUnits - shadowed;
             foreach (SupportLight light in doorLights) FadeOne(light, step, 1f, ref shadowed, ref free, ref lit);
             foreach (SupportLight light in smallLights)
             {
@@ -434,9 +415,7 @@ namespace ProjectProceduralPlaytime.World
 
         private void DrawHalos(Vector3 target, bool isInside, float time)
         {
-            haloCount = 0;
-            if (haloMaterial == null || buffer == null) return;
-
+            halos.Clear();
             var tint = new Vector3(linearTint.r, linearTint.g, linearTint.b);
             if (look.Halo > 0f)
             {
@@ -445,16 +424,12 @@ namespace ProjectProceduralPlaytime.World
                     if (!lamps[i].IsGlowing) continue;
                     float level = lamps[i].State == KitLampState.Flickering ? LampFlicker.Level(LampFlicker.LevelIndex(phases[i], time)) : 1f;
                     int kind = (int)lamps[i].Kind;
-                    halos[haloCount++] = new Halo { Position = tubePositions[i], Radius = HaloRadius[kind], Color = tint * (HaloStrength[kind] * look.Halo * level), MinPixels = HaloMinPixels };
+                    halos.Add(tubePositions[i], HaloRadius[kind], tint * (HaloStrength[kind] * look.Halo * level), HaloMinPixels);
                 }
             }
 
             if (isInside && look.DustBrightness > 0f) AddDust(target, tint, time);
-            if (haloCount == 0) return;
-
-            buffer.SetData(halos, 0, 0, haloCount);
-            var p = new RenderParams(haloMaterial) { worldBounds = bounds, matProps = haloProperties, shadowCastingMode = ShadowCastingMode.Off, renderingLayerMask = uint.MaxValue };
-            Graphics.RenderMeshPrimitives(p, quad, 0, haloCount);
+            halos.Draw(bounds);
         }
 
         // Parçacıklar dünyada durur, kutu oyuncuyla kayar; parlaklık çevredeki ışıklardan gelir (karanlıkta görünmez).
@@ -472,7 +447,7 @@ namespace ProjectProceduralPlaytime.World
                 Vector3 at = center + local;
                 float light = edge * (LightAt(at, doorLights) + LightAt(at, smallLights)) * DustShare * look.DustBrightness;
                 if (light < 0.004f) continue;
-                halos[haloCount++] = new Halo { Position = at, Radius = DustRadius * (1f + (i % 3) * 0.5f), Color = tint * light, MinPixels = -1.2f };
+                halos.Add(at, DustRadius * (1f + (i % 3) * 0.5f), tint * light, -1.2f);
             }
         }
 
@@ -496,7 +471,7 @@ namespace ProjectProceduralPlaytime.World
         public void CollectGlow(List<(Vector3 Position, float Reach)> output)
         {
             if (!isShown) return;
-            for (int i = 0; i < haloCount; i++) if (halos[i].MinPixels > 0f) output.Add((halos[i].Position, 0f));
+            for (int i = 0; i < halos.Count; i++) if (halos.IsLamp(i)) output.Add((halos.PositionOf(i), 0f));
             foreach (SupportLight light in doorLights) if (light.Shown > 0f) output.Add((light.Position, light.Range));
             foreach (SupportLight light in smallLights) if (light.Shown > 0f) output.Add((light.Position, light.Range));
         }
@@ -515,7 +490,7 @@ namespace ProjectProceduralPlaytime.World
 
         private void TurnOff()
         {
-            haloCount = 0;
+            halos.Clear();
             mustSelect = true;
             if (LightCount == 0 && !fill.IsUsed) return;
 
@@ -527,10 +502,8 @@ namespace ProjectProceduralPlaytime.World
 
         public void Destroy()
         {
-            buffer?.Dispose();
+            halos.Destroy();
             if (root != null) Object.Destroy(root);
-            Object.Destroy(quad);
-            if (haloMaterial != null) Object.Destroy(haloMaterial);
             if (litTube != null) Object.Destroy(litTube);
             if (halfTube != null) Object.Destroy(halfTube);
             if (darkTube != null) Object.Destroy(darkTube);

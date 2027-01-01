@@ -11,14 +11,17 @@ namespace ProjectProceduralPlaytime.World
     /// küçük bir bileşendir. Veriler tesis kataloğundan (LoreAsset → Support Rule → Open).
     /// <para>
     /// Ayağın sütununda en alt kapının (D) WrapDepth altına inen oyuncu fark edilmeden WrapStep yukarı taşınır: hız, dönüş
-    /// ve kamera aynı kalır (yalnızca konum kayar). Bu WrapRepeats kez olur; sonra yeniden o derinliğe inen oyuncu son
-    /// bastığı güvenli yere döner (GEÇİCİ, ileride ölüm). Sayaç güvenli bir yere basınca ya da noclip açılınca sıfırlanır.
+    /// ve kamera aynı kalır (yalnızca konum kayar). Bu WrapRepeats kez olur; sonra yeniden o derinliğe inen oyuncu aynı hız,
+    /// bakış ve yatay konumla en üst kapının TopStart üstüne taşınır, kapıların yanından geçerek yeniden düşer (GEÇİCİ,
+    /// ileride ölüm; returnToLanding ile eski davranış: son basılan sahanlığa dönüş). Sayaçlar bir yere basınca ya da noclip açılınca sıfırlanır.
     /// Düşme hızı en çok MaxFallSpeed. Noclip açıkken ne taşıma ne geri dönüş çalışır.
     /// </para>
     /// <para>
     /// Sis: ayağın içinde D-FogFrom'un altında sis yumuşakça yaklaşır, D-FogFull'da bitişi FogNearEnd (başlangıcı yarısı),
     /// daha aşağıda sabit. Taşınmanın iki ucu da sabit bölgededir: sis taşınmada değişmez, yaklaşmış sisin içinde kapı,
-    /// rampa, catwalk ya da küp yoktur (yukarı bakarken de). Ayağın dışında ya da yukarıda normal sis. Noclip'te de çalışır.
+    /// rampa, catwalk ya da küp yoktur (yukarı bakarken de). Son geçişte TopFogEnd'e iner; tepede
+    /// o değerden başlar, aşağı indikçe açılır (borunun üst ucu hep sisin ötesindedir). Ayağın dışında normal sis. Noclip'te de
+    /// çalışır.
     /// </para>
     /// </summary>
     [DefaultExecutionOrder(100)]
@@ -31,8 +34,13 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private NoclipController noclip;
         [Tooltip("Basılan yüzeyler (CharacterMovement'ınkiyle aynı: Default + Ground).")]
         [SerializeField] private LayerMask groundMask = ~0;
-        [Tooltip("GEÇİCİ geri dönüş açık mı (taşınma sayısı tesis verisinde); kapalıysa taşınma hiç bitmez.")]
+        [Tooltip("GEÇİCİ: taşınmalar bitince tur da biter mi (taşınma sayısı tesis verisinde); kapalıysa hep altta taşınır.")]
         [SerializeField] private bool returnEnabled = true;
+        [Tooltip("GEÇİCİ (ileride ölüm): açıkken tur bitince son basılan sahanlığa dönülür (eski davranış); kapalıyken düşüş ayağın tepesinden sürer.")]
+        [SerializeField] private bool returnToLanding;
+
+        // Bu hızdan sonra çarpışma sürekli denetlenir: ince köprünün içinden geçilmesin.
+        private const float FastFall = 15f;
 
         private readonly List<Leg> legs = new List<Leg>();
         private readonly RaycastHit[] hits = new RaycastHit[8];
@@ -45,7 +53,7 @@ namespace ProjectProceduralPlaytime.World
 
         private struct Leg
         {
-            public float X, Z, RadiusSquared, LowestY;
+            public float X, Z, RadiusSquared, LowestY, TopY, TopExtension, BottomExtension;
         }
 
         /// <summary>Toplam taşıma sayısı ve son taşımanın karesi (testler, HUD).</summary>
@@ -54,6 +62,20 @@ namespace ProjectProceduralPlaytime.World
 
         /// <summary>Son güvenli yerden beri taşınma (WrapRepeats'e varınca geri dönüş).</summary>
         public int WrapsSinceSafe { get; private set; }
+
+        /// <summary>Son basılan yerden beri tepeden süren tur sayısı ve toplamı; son tepeye taşınmanın karesi.</summary>
+        public int LoopsSinceSafe { get; private set; }
+        public int LoopCount { get; private set; }
+        public int LastLoopFrame { get; private set; } = -1;
+
+        /// <summary>Havada ve ucu açık bir ayağın içinde mi (HUD)?</summary>
+        public bool IsFalling { get; private set; }
+
+        /// <summary>En üst kapının altındaki derinlik (m; üstündeyken eksi).</summary>
+        public float DepthMeters { get; private set; }
+
+        /// <summary>Bir turdaki taşınma sayısı.</summary>
+        public int WrapRepeats => Opening().WrapRepeats;
 
         /// <summary>Geri dönüş sayısı.</summary>
         public int ReturnCount { get; private set; }
@@ -76,6 +98,13 @@ namespace ProjectProceduralPlaytime.World
             set => returnEnabled = value;
         }
 
+        /// <summary>Eski davranış: tur bitince son basılan sahanlığa dön.</summary>
+        public bool ReturnToLanding
+        {
+            get => returnToLanding;
+            set => returnToLanding = value;
+        }
+
         /// <summary>Referansları koddan verir (sahne kurulum script'i ve testler için).</summary>
         public void Configure(ChunkStreamer3D streamer, NoclipController noclip, LayerMask groundMask)
         {
@@ -95,8 +124,7 @@ namespace ProjectProceduralPlaytime.World
         {
             if (body == null || body.isKinematic || (noclip != null && noclip.IsActive))
             {
-                AirSeconds = 0f;
-                WrapsSinceSafe = 0;
+                Settle();
                 return;
             }
 
@@ -105,8 +133,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 lastSafe = body.position;
                 hasSafe = true;
-                AirSeconds = 0f;
-                WrapsSinceSafe = 0;
+                Settle();
             }
             else
             {
@@ -123,21 +150,62 @@ namespace ProjectProceduralPlaytime.World
                 if (body.useGravity) body.AddForce(-Physics.gravity, ForceMode.Acceleration);
             }
 
-            if (!open.IsOpen || !FindLeg(body.position, out Leg leg) || body.position.y >= leg.LowestY - open.WrapDepthMeters) return;
+            if (isFast != next < -FastFall)
+            {
+                isFast = next < -FastFall;
+                body.collisionDetectionMode = isFast ? CollisionDetectionMode.ContinuousDynamic : CollisionDetectionMode.Discrete;
+            }
+
+            if (!open.IsOpen || !FindLeg(body.position, out Leg leg)) return;
+
+            IsFalling = AirSeconds > 0f;
+            DepthMeters = leg.TopY - body.position.y;
+            float jump = leg.TopY - leg.LowestY + open.TopStartMeters + open.WrapDepthMeters;
+            bool loops = returnEnabled && !returnToLanding;
+
+            // Tepenin duvarları düşüş sürerken hazırlanır: varış karesinde eksik duvar olmasın.
+            if (loops && body.position.y < leg.LowestY - open.FogFromMeters)
+            {
+                streamer.PrepareJump(new Vector3(body.position.x, leg.TopY + open.TopStartMeters, body.position.z));
+            }
+
+            if (body.position.y >= leg.LowestY - open.WrapDepthMeters) return;
+
+            if (loops && WrapsSinceSafe >= open.WrapRepeats)
+            {
+                // Tur bitti (GEÇİCİ): tepeden devam; hız, dönüş ve yatay konum aynı.
+                Teleport(body.position + Vector3.up * jump);
+                streamer.CommitJump();
+                WrapsSinceSafe = 0;
+                LoopsSinceSafe++;
+                LoopCount++;
+                LastLoopFrame = Time.frameCount;
+                return;
+            }
 
             if (returnEnabled && hasSafe && WrapsSinceSafe >= open.WrapRepeats)
             {
                 // Bitiş (GEÇİCİ): son güvenli sahanlık.
                 Teleport(lastSafe + Vector3.up * 0.05f);
                 body.linearVelocity = Vector3.zero;
-                AirSeconds = 0f;
-                WrapsSinceSafe = 0;
+                Settle();
                 ReturnCount++;
                 return;
             }
 
             Shift(Vector3.up * open.WrapStepMeters);
             WrapsSinceSafe++;
+        }
+
+        private bool isFast;
+
+        private void Settle()
+        {
+            if (AirSeconds > 0f && streamer != null) streamer.CancelJump();
+            AirSeconds = 0f;
+            WrapsSinceSafe = 0;
+            LoopsSinceSafe = 0;
+            IsFalling = false;
         }
 
         // Sis kameranın son konumuna göre (fizikten sonra); noclip'te de.
@@ -149,7 +217,8 @@ namespace ProjectProceduralPlaytime.World
             float start = normalStart, end = normalEnd;
             FacilitySupportOpening open = Opening();
             Vector3 p = transform.position;
-            float depth = open.IsOpen && FindLeg(p, out Leg leg) ? leg.LowestY - p.y : 0f;
+            bool inside = open.IsOpen & FindLeg(p, out Leg leg);
+            float depth = inside ? Mathf.Max(0f, leg.LowestY - p.y) : 0f;
             FogDepthMeters = depth;
             bool near = depth > open.FogFromMeters;
             if (near)
@@ -157,6 +226,25 @@ namespace ProjectProceduralPlaytime.World
                 float t = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(open.FogFromMeters, open.FogFullMeters, depth));
                 end = Mathf.Lerp(normalEnd, open.FogNearEndMeters, t);
                 start = Mathf.Lerp(normalStart, open.FogNearEndMeters * 0.5f, t);
+
+                // Son geçiş: tepeye taşınmadan önce sis oradaki değerine iner.
+                if (returnEnabled && !returnToLanding && WrapsSinceSafe >= open.WrapRepeats)
+                {
+                    t = Mathf.InverseLerp(open.WrapTargetMeters + TopMargin, open.WrapDepthMeters - LastPassMargin, depth);
+                    end = Mathf.Lerp(end, open.TopFogEndMeters, t);
+                    start = Mathf.Lerp(start, open.TopFogEndMeters * 0.5f, t);
+                }
+            }
+            else if (inside)
+            {
+                // Tepede: sis borunun üst ucundan önce biter, aşağı indikçe açılır.
+                float wanted = open.TopFogEndMeters + open.TopStartMeters - TopMargin - (p.y - leg.TopY);
+                if (wanted < normalEnd)
+                {
+                    near = true;
+                    end = Mathf.Max(open.TopFogEndMeters, wanted);
+                    start = Mathf.Lerp(open.TopFogEndMeters * 0.5f, normalStart, Mathf.InverseLerp(open.TopFogEndMeters, normalEnd, end));
+                }
             }
 
             FogStartMeters = start;
@@ -168,6 +256,12 @@ namespace ProjectProceduralPlaytime.World
             RenderSettings.fogEndDistance = end;
             fogOverridden = near;
         }
+
+        // Son geçişte sis taşınma derinliğinden bu kadar önce yerine oturur (en hızlı fizik adımı 1.2 m).
+        private const float LastPassMargin = 16f;
+
+        // Sis taşınmadan ancak bu kadar sonra değişmeye başlar (varış karesinde iki yanda tam aynı sis; adım payı 1.2 m).
+        private const float TopMargin = 2f;
 
         private void OnDisable()
         {
@@ -200,7 +294,7 @@ namespace ProjectProceduralPlaytime.World
             return false;
         }
 
-        // Konum ucu açık bir ayağın sütununda mı, en alt kapının altında mı?
+        // Konum ucu açık bir ayağın sütununda mı (üst uzantısı dahil)?
         private bool FindLeg(Vector3 p, out Leg found)
         {
             RefreshLegs();
@@ -208,7 +302,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 Leg leg = legs[i];
                 float dx = p.x - leg.X, dz = p.z - leg.Z;
-                if (dx * dx + dz * dz < leg.RadiusSquared && p.y < leg.LowestY)
+                if (dx * dx + dz * dz < leg.RadiusSquared && p.y < leg.TopY + leg.TopExtension && p.y > leg.LowestY - leg.BottomExtension)
                 {
                     found = leg;
                     return true;
@@ -239,8 +333,12 @@ namespace ProjectProceduralPlaytime.World
 
                 GrowthPiece piece = growth.Ledger.Pieces[support.PieceIndex];
                 GrowthSocket door = piece.Sockets[0];
-                float lowest = float.MaxValue;
-                foreach (GrowthSocket s in piece.Sockets) lowest = Mathf.Min(lowest, s.Y / 16f);
+                float lowest = float.MaxValue, highest = float.MinValue;
+                foreach (GrowthSocket s in piece.Sockets)
+                {
+                    lowest = Mathf.Min(lowest, s.Y / 16f);
+                    highest = Mathf.Max(highest, s.Y / 16f);
+                }
 
                 FacilitySupportLayout layout = support.Layout;
                 float apothem = layout.Apothem / 16f;
@@ -252,6 +350,9 @@ namespace ProjectProceduralPlaytime.World
                     Z = (float)door.Z + inward.z * apothem,
                     RadiusSquared = inner * inner,
                     LowestY = lowest,
+                    TopY = highest,
+                    TopExtension = layout.TopExtensionMeters,
+                    BottomExtension = layout.BottomExtensionMeters,
                 });
             }
         }
