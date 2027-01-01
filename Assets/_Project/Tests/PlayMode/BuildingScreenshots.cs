@@ -147,35 +147,6 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return LoadScene("Bina");
         }
 
-        // Yansıma önceki kareyi kullanır: kamera önce birkaç kez çizer.
-        private IEnumerator Warm(int frames)
-        {
-            var target = new RenderTexture(Width, Height, 24);
-            for (int i = 0; i < frames; i++)
-            {
-                yield return null;
-                shot.targetTexture = target;
-                shot.Render();
-            }
-
-            shot.targetTexture = null;
-            target.Release();
-            Object.Destroy(target);
-        }
-
-        private IEnumerator Shoot(string name, Vector3 eye, Vector3 look)
-        {
-            yield return LookFrom(eye, look);
-            yield return Warm(20);
-            Save(name);
-        }
-
-        private static bool Has(KitPlan plan, KitPart part)
-        {
-            foreach (KitPlacement p in plan.Placements) if (p.Part == part) return true;
-            return false;
-        }
-
         // İki alanın birleştiği ilk kapı.
         private StructureCell Threshold(out Vector3 at, out Vector3 way)
         {

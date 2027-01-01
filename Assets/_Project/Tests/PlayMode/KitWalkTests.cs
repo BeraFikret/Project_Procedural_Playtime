@@ -328,7 +328,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         private static bool HasClutter(KitPlan plan)
         {
-            foreach (KitPlacement p in plan.Placements) if (p.Part >= KitPart.Moloz_Yigin && p.Part <= KitPart.Yatak) return true;
+            foreach (KitPlacement p in plan.Placements) if (p.Part >= KitPart.Moloz_Yigin && p.Part <= KitPart.Yatak || KitPlan.IsMovable(p.Part) || p.Part >= KitPart.Cokme_3x3 && p.Part <= KitPart.Cokme_5x4) return true;
             return false;
         }
 

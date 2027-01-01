@@ -168,6 +168,44 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             along = -along;
         }
 
+        // Yansıma önceki kareyi kullanır: kamera önce birkaç kez çizer.
+        protected IEnumerator Warm(int frames)
+        {
+            var target = new RenderTexture(Width, Height, 24);
+            for (int i = 0; i < frames; i++)
+            {
+                yield return null;
+                shot.targetTexture = target;
+                shot.Render();
+            }
+
+            shot.targetTexture = null;
+            target.Release();
+            UnityEngine.Object.Destroy(target);
+        }
+
+        protected IEnumerator Shoot(string name, Vector3 eye, Vector3 look)
+        {
+            yield return LookFrom(eye, look);
+            yield return Warm(20);
+            Save(name);
+        }
+
+        protected static bool Has(KitPlan plan, KitPart part) => TryFind(plan, part, out _);
+
+        protected static bool TryFind(KitPlan plan, KitPart part, out KitPlacement found)
+        {
+            foreach (KitPlacement p in plan.Placements)
+            {
+                if (p.Part != part) continue;
+                found = p;
+                return true;
+            }
+
+            found = default;
+            return false;
+        }
+
         private KitPlanner servicePlanner;
 
         protected int Services(StructureCell cell)

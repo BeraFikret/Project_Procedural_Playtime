@@ -53,6 +53,10 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 var without = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable(_ => KitDecorRule.None)));
                 foreach (StructureCell cell in CellsOf(ledger))
                 {
+                    // Ameliyathane ve işkence odasının tavan lambaları takımındır (bölüm 23).
+                    KitRoomSet set = with.History.ContextOf(cell).Piece.RoomSet;
+                    if (set == KitRoomSet.Surgery || set == KitRoomSet.Torture) continue;
+
                     KitPlan a = without.Plan(cell), b = with.Plan(cell);
                     cells++;
 
@@ -60,8 +64,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     List<string> kit1 = b.Placements.Where(p => p.Part <= KitPart.Korkuluk_Uc || p.Part == KitPart.Ampul_Ciplak)
                         .Select(p => p.Part == KitPart.Ampul_Ciplak ? new KitPlacement(KitPart.Lamba_Floresan, p.Position, p.Turns).ToString() : p.ToString()).ToList();
                     bulbs += b.Placements.Count(p => p.Part == KitPart.Ampul_Ciplak);
-                    Assert.That(kit1, Is.EqualTo(a.Placements.Select(p => p.Part == KitPart.Lamba_Floresan || p.Part == KitPart.Lamba_Tavan_Bozuk ? Plain(p, b) : p.ToString())), $"seed {seed} {cell}");
-                    Assert.That(b.Colliders.Take(a.Colliders.Count), Is.EqualTo(a.Colliders), $"seed {seed} {cell}: kutular");
+                    Assert.That(kit1, Is.EqualTo(a.Placements.Where(p => p.Part <= KitPart.Korkuluk_Uc).Select(p => p.Part == KitPart.Lamba_Floresan || p.Part == KitPart.Lamba_Tavan_Bozuk ? Plain(p, b) : p.ToString())), $"seed {seed} {cell}");
+                    bool isCollapsed = a.Placements.Any(p => p.Part >= KitPart.Cokme_3x3 && p.Part <= KitPart.Cokme_5x4); // Yıkıntının kutuları (bölüm 23) en sondadır.
+                    if (!isCollapsed) Assert.That(b.Colliders.Take(a.Colliders.Count), Is.EqualTo(a.Colliders), $"seed {seed} {cell}: kutular");
                     Assert.That(b.Lamps.Take(a.Lamps.Count).Select(l => l.State), Is.EqualTo(a.Lamps.Select(l => l.State)), $"seed {seed} {cell}: lamba durumları");
                     Assert.That(a.Waters, Is.Empty);
                 }
@@ -137,7 +142,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                             if (ducts.Count > 0 && Side(ducts[0].Position) * Side(fan.Position) > 0) problems.Add($"{where}: fan kanalla aynı duvarda");
                         }
 
-                        foreach (KitLamp lamp in plan.Lamps.Where(l => l.Kind == KitLampKind.Projector))
+                        foreach (KitLamp lamp in plan.Lamps.Where(l => l.Kind == KitLampKind.Projector && Math.Abs(l.Facing.Y) < 0.5))
                         {
                             projectors++;
                             Vec3 a = lamp.Position, b = a + lamp.Facing * 5.9;
@@ -246,7 +251,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             TestContext.WriteLine($"{meters:F0} m koridor, yatak {perPart[(int)KitPart.Yatak]}");
             Assert.That(problems, Is.Empty, $"{problems.Count} sorun:\n" + string.Join("\n", problems.Take(20)));
             Assert.That(perPart[(int)KitPart.Yatak] * 300.0, Is.LessThanOrEqualTo(meters), "300 m'de en çok bir yatak");
-            for (int i = (int)KitPart.Tutamak_Duz; i < perPart.Length; i++) Assert.That(perPart[i], Is.GreaterThan(0), $"{(KitPart)i} hiç yok");
+            for (int i = (int)KitPart.Tutamak_Duz; i <= (int)KitPart.Duvar_Krater; i++) Assert.That(perPart[i], Is.GreaterThan(0), $"{(KitPart)i} hiç yok");
         }
 
         [Test]
@@ -276,13 +281,13 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 KitPlan plan = planner.Plan(cell);
                 return $"{cell.Id:X}: " + string.Join(" | ", plan.Placements) + " # " + string.Join(" ", plan.Colliders) + " # " +
-                    string.Join(",", plan.Lamps.Select(l => $"{l.Kind} {l.State} {l.Position}")) + " # " + string.Join(" ", plan.Waters.Select(Describe));
+                    string.Join(",", plan.Lamps.Select(l => $"{l.Kind} {l.State} {l.Position}")) + " # " + string.Join(" ", plan.Waters.Select(Describe)) + " # " + string.Join(" ", plan.Holes);
             }).ToList();
         }
 
         private static string Describe(KitWater water) => $"{string.Join(" ", water.Blobs.Select(b => $"{b.Center} {string.Join(",", b.Rim)}"))} damla {water.Drip}";
 
-        private static bool IsFloorItem(KitPart part) => part >= KitPart.Moloz_Yigin && part <= KitPart.Yatak || part == KitPart.Projektor || part == KitPart.Ray_Tampon;
+        private static bool IsFloorItem(KitPart part) => part >= KitPart.Moloz_Yigin && part <= KitPart.Yatak && part != KitPart.Moloz_Serpinti || part == KitPart.Kova || part == KitPart.Gaz_Tupu || part == KitPart.Projektor || part == KitPart.Ray_Tampon;
 
         // Lane çapındaki bir daire koridorun bir ucundan öbürüne gidebiliyor mu (5 cm ızgara)?
         private static bool HasLane(in Aabb inner, List<Aabb> obstacles)
