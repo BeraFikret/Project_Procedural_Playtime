@@ -8,7 +8,7 @@ using ProjectProceduralPlaytime.Core.Structures;
 namespace ProjectProceduralPlaytime.Core.Kit
 {
     /// <summary>
-    /// Koridorun ikinci katı (DESIGN.md bölüm 22): zemindeki su, ray, havalandırma, tutamak, projektör, fan, acil lamba ve
+    /// Koridorun ikinci katı (DESIGN.md bölüm 22): zemindeki su, ray, havalandırma, tutamak, projektör, fan, döner alarm ve
     /// eşya kümeleri (KitClutterPlanner). Birinci kitin kararlarını yalnızca okur, kendi hash
     /// kanallarını kullanır. Seçimler tamsayıdır; suyun kenar çizgisi yalnızca görünümdür. Thread-safe değildir.
     /// </summary>
@@ -19,7 +19,6 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private const int RimPoints = 28, BaysPerCluster = 3;
         private const double RimStep = 0.06, WallGap = 0.03, ColumnGap = 0.05, MinRim = 0.12;
-        private const int FilmMinLength = 8 * M;
 
         private readonly KitPlanner plan;
         private readonly List<KitWater> waters = new List<KitWater>(16);
@@ -34,11 +33,16 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         public KitWater[] Waters => waters.Count == 0 ? Array.Empty<KitWater>() : waters.ToArray();
 
-        /// <summary>Lamba durumlarından sonra eklenecek ışıklar (acil lamba, projektör, fan).</summary>
+        /// <summary>Lamba durumlarından sonra eklenecek ışıklar (alarm, projektör, fan).</summary>
         public List<KitLamp> Lamps { get; } = new List<KitLamp>(8);
+
+        /// <summary>Raylı koridorun lambaları sensörlü mü?</summary>
+        public bool HasSensor { get; private set; }
 
         public void Clear()
         {
+            HasSensor = false;
+            ductSide = -1;
             waters.Clear();
             Lamps.Clear();
         }
@@ -52,6 +56,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             // Parça boyunca süren kararlar parçanın, ötekiler hücrenin hash'inden.
             ulong piece = plan.History.HashOf(context.PieceId, HashChannel.KitFixtures), cell = plan.History.HashOf(cellId, HashChannel.KitFixtures);
             AddTrack(piece, context.IsTrackway, out int trackSide, out int trackLow, out int trackHigh);
+            HasSensor = trackSide >= 0 && SiteRandom.Pick(plan.History.HashOf(context.PieceId, HashChannel.KitSensor), 0, 100) < rule.SensorPercent;
             AddDuct(piece, cell, context.Piece.Wear);
             for (int side = 0; side < 2; side++)
             {
@@ -145,6 +150,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             if (!DuctFits(side)) side = 1 - side;
             if (!DuctFits(side)) return;
 
+            ductSide = side;
             double length = KitPlanner.Meters(plan.Length), from = 0.0, to = length;
             bool isBroken = wear >= DuctBreakWear, keepsStart = SiteRandom.Pick(cell, 22, 2) == 0;
             if (isBroken)
@@ -170,6 +176,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
             if (isBroken) plan.Add(new KitPlacement(KitPart.Kanal_Agiz, plan.AtWall(side, keepsStart ? to : from, DuctCenter, y), plan.TurnsAlong(keepsStart)));
         }
+
+        // Kanalın yanı (-1: yok); fan o duvara gelmez.
+        private int ductSide = -1;
 
         private bool DuctFits(int side)
         {
@@ -238,7 +247,10 @@ namespace ProjectProceduralPlaytime.Core.Kit
         }
 
         private const double ProjectorHeight = 0.3, ProjectorFront = -0.26;
-        private const int FanHeight = 26 * M / 10, FanHalf = 45 * M / 100, FanMinHeight = 35 * M / 10;
+        private const int FanHeight = 26 * M / 10, FanHalf = 45 * M / 100, FanMinHeight = 35 * M / 10, FanServiceGap = M / 4;
+
+        // Uç duvara yakın fanın ışığı karşı duvar yerine uçta patlardı.
+        private const int FanToEnd = 3 * M;
 
         private void AddFan(ulong hash, int middle)
         {
@@ -248,7 +260,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             for (int i = 0; i < 2; i++)
             {
                 int side = (first + i) & 1, half = FanHalf + M / 10;
-                if (middle - half < 0 || middle + half > plan.Length || !FanFits(side, middle, half)) continue;
+                if (side == ductSide || middle < FanToEnd || middle > plan.Length - FanToEnd || !FanFits(side, middle, half)) continue;
 
                 int turns = plan.WallTurns(side);
                 Vec3 at = plan.AtWall(side, KitPlanner.Meters(middle), 0, KitPlanner.Meters(FanHeight));
@@ -266,21 +278,31 @@ namespace ProjectProceduralPlaytime.Core.Kit
             foreach ((int at, int cableSide) in plan.Cables) if (cableSide == side && Math.Abs(at - t) < half + M) return false;
             foreach (KitPlacement p in plan.Placements)
             {
-                if (p.Part != KitPart.Izgara && p.Part != KitPart.Boru_Vana || p.Turns != (plan.WallTurns(side) & 3)) continue;
+                bool isService = p.Part == KitPart.Kablo_Tava || p.Part == KitPart.Boru_Duz;
+                if (p.Part != KitPart.Izgara && p.Part != KitPart.Boru_Vana && !isService || p.Turns != (plan.WallTurns(side) & 3)) continue;
                 plan.Local(p.Position, out double pt, out double _, out double y);
+
+                // Alçak tavanda tava ya da boru fanın önünden geçerdi.
+                if (isService && y > KitPlanner.Meters(FanHeight + FanHalf + FanServiceGap)) continue;
                 if (y > 1.5 && Math.Abs(pt - KitPlanner.Meters(t)) < KitPlanner.Meters(half) + 0.4) return false;
             }
 
             return true;
         }
 
-        private const double EmergencyHeight = 2.5, EmergencyHalf = 0.13, BigDoor = 4.0;
+        private const double BigDoor = 4.0, LowCeiling = 4.05, WallAlarmTop = 2.95, WallAlarmGap = 0.14;
+
+        /// <summary>Alarm kafasının (ışığın) gövdenin üstünden uzaklığı.</summary>
+        public const double AlarmHead = 0.1;
+
+        // Kapının önündeki yerler: kapıdan uzaklık, yana kayma (metre); ilk sığan seçilir.
+        private static readonly double[] AlarmAhead = { 0.9, 0.7, 1.15, 1.4, 1.7 }, AlarmAside = { 0.0, 0.5, -0.5, 0.9, -0.9 };
 
         /// <summary>
-        /// Acil lamba: merdiven hücresinin kapılarında, merdivenden ya da ayaktan girilen kapıda ve büyük (ayağa açılan)
-        /// kapılarda; kapının yanında, içeride.
+        /// Döner alarm: merdiven hücresinin kapılarında, merdivenden ya da ayaktan girilen kapıda ve büyük (ayağa açılan)
+        /// kapılarda. Kapının önünde tavana takılır; tavan yüksekse kapının yanında, duvara yakın. Ekseni hep dikeydir.
         /// </summary>
-        public void AddEmergency(StructureCell cell, in KitCellContext context)
+        public void AddAlarms(StructureCell cell, in KitCellContext context)
         {
             if (context.Coverage != KitCoverage.Stairs && context.Coverage != KitCoverage.Corridor) return;
 
@@ -294,52 +316,105 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 if (Math.Abs(forward.X) > 0.01 && Math.Abs(forward.Z) > 0.01) continue;
                 if (height < 2.0 || context.Coverage != KitCoverage.Stairs && portal.DoorId != context.StairDoor && width < BigDoor) continue;
 
-                // Kapıdan yüksekse köşesine sokulur; değilse açıklığın dışında durur.
-                double beyond = height <= EmergencyHeight - 0.09 ? 0.11 : EmergencyHalf + 0.25;
                 var side = new Vec3(forward.Z, 0, -forward.X);
-                Vec3 wall = origin - forward * room.WallMeters + new Vec3(0, EmergencyHeight, 0);
-                for (int i = 0; i < 2; i++)
-                {
-                    Vec3 at = wall + side * ((i == 0 ? 1.0 : -1.0) * (width * 0.5 + beyond));
-                    var placement = new KitPlacement(KitPart.Acil_Lamba, at, KitPlacement.TurnsFacing(forward.X, forward.Z));
-                    if (!EmergencyFits(cell, room, placement)) continue;
-
-                    plan.Add(placement);
-                    Lamps.Add(new KitLamp(at - forward * 0.14, side, forward * -1.0, KitLampState.Lit, -1, KitLampKind.Emergency));
-                    break;
-                }
+                Vec3 wall = origin - forward * room.WallMeters;
+                double ceiling = room.FloorYMeters + room.HeightMeters - origin.Y;
+                if (TryPlaceAlarm(cell, room, wall, forward, side, width, height, ceiling, out Vec3 at)) AddAlarm(at, KitPlacement.TurnsFacing(forward.X, forward.Z), side);
             }
         }
 
-        private bool EmergencyFits(StructureCell cell, in PrismRoom room, in KitPlacement p)
+        private bool TryPlaceAlarm(StructureCell cell, in PrismRoom room, Vec3 wall, Vec3 forward, Vec3 side, double width, double height, double ceiling, out Vec3 at)
         {
-            Aabb box = p.BoundsOf(new Aabb(new Vec3(-0.13, -0.08, -0.12), new Vec3(0.13, 0.08, 0)));
-            if (box.Max.Y > room.FloorYMeters + room.HeightMeters - 0.05) return false;
-
-            double hx = StructureUnits.ToMeters(room.HalfWidth) + 0.01, hz = StructureUnits.ToMeters(room.HalfDepth) + 0.01;
-            if (box.Min.X < room.CenterXMeters - hx || box.Max.X > room.CenterXMeters + hx || box.Min.Z < room.CenterZMeters - hz || box.Max.Z > room.CenterZMeters + hz) return false;
-            foreach (Aabb column in plan.Boxes)
+            at = default;
+            if (ceiling <= LowCeiling && !plan.HasCeilingHole)
             {
-                if (box.Max.X > column.Min.X && box.Min.X < column.Max.X && box.Max.Y > column.Min.Y && box.Min.Y < column.Max.Y && box.Max.Z > column.Min.Z && box.Min.Z < column.Max.Z) return false;
+                foreach (double ahead in AlarmAhead)
+                {
+                    foreach (double aside in AlarmAside)
+                    {
+                        at = wall - forward * ahead + side * aside + new Vec3(0, ceiling, 0);
+                        if (AlarmFits(cell, room, at)) return true;
+                    }
+                }
             }
 
-            foreach (ConvexSolid solid in cell.Solids)
+            // Kapıdan yüksekse köşesine sokulur; değilse açıklığın dışında durur.
+            double top = Math.Min(WallAlarmTop, ceiling - 0.05), beyond = height <= top - 0.25 ? 0.15 : 0.35;
+            for (int i = 0; i < 2; i++)
             {
-                Aabb b = solid.Bounds;
-                if (box.Max.X > b.Min.X && box.Min.X < b.Max.X && box.Max.Y > b.Min.Y && box.Min.Y < b.Max.Y && box.Max.Z > b.Min.Z && box.Min.Z < b.Max.Z) return false;
+                at = wall - forward * WallAlarmGap + side * ((i == 0 ? 1.0 : -1.0) * (width * 0.5 + beyond)) + new Vec3(0, top, 0);
+                if (AlarmFits(cell, room, at)) return true;
+            }
+
+            return false;
+        }
+
+        private void AddAlarm(Vec3 at, int turns, Vec3 side)
+        {
+            plan.Add(new KitPlacement(KitPart.Alarm_Govde, at, turns));
+            plan.Add(new KitPlacement(KitPart.Alarm_Kafa, at, turns));
+            Lamps.Add(new KitLamp(at - new Vec3(0, AlarmHead, 0), side, KitPlacement.AxisX(turns), KitLampState.Lit, -1, KitLampKind.Alarm));
+        }
+
+        private bool AlarmFits(StructureCell cell, in PrismRoom room, Vec3 at)
+        {
+            const double R = 0.1;
+            var box = new Aabb(at - new Vec3(R, 0.21, R), at + new Vec3(R, 0, R));
+            double hx = StructureUnits.ToMeters(room.HalfWidth), hz = StructureUnits.ToMeters(room.HalfDepth);
+            if (box.Min.X < room.CenterXMeters - hx || box.Max.X > room.CenterXMeters + hx || box.Min.Z < room.CenterZMeters - hz || box.Max.Z > room.CenterZMeters + hz) return false;
+            foreach (Aabb column in plan.Boxes) if (Overlaps(box, column)) return false;
+            foreach (ConvexSolid solid in cell.Solids) if (Overlaps(box, solid.Bounds)) return false;
+            foreach (KitPlacement p in plan.Placements)
+            {
+                if (TryGetOverhead(p.Part, out Aabb local) && Overlaps(box, p.BoundsOf(local))) return false;
             }
 
             return true;
         }
 
-        private void AddWater(ulong hash, int start, int wearShare)
+        private static bool Overlaps(in Aabb a, in Aabb b) =>
+            a.Max.X > b.Min.X && a.Min.X < b.Max.X && a.Max.Y > b.Min.Y && a.Min.Y < b.Max.Y && a.Max.Z > b.Min.Z && a.Min.Z < b.Max.Z;
+
+        // Tavandaki parçaların yaklaşık kutusu (modelin ekseninde, küçük payla).
+        private static bool TryGetOverhead(KitPart part, out Aabb box)
         {
-            if (plan.Length >= FilmMinLength && SiteRandom.Pick(hash, 0, 10000) < rule.FilmPercent * wearShare)
+            double x, z, below, above;
+            switch (part)
             {
-                if (plan.FloorHoles.Count == 0) AddFilm();
-                return;
+                case KitPart.Lamba_Floresan:
+                    (x, z, below, above) = (0.7, 0.2, 0.2, 0.2); // Tavana yatırılır: kutu iki eksende de payladır.
+                    break;
+                case KitPart.Lamba_Tavan_Bozuk:
+                    (x, z, below, above) = (0.7, 0.55, 0.2, 0.2);
+                    break;
+                case KitPart.Ampul_Ciplak:
+                    (x, z, below, above) = (0.15, 0.15, 0.7, 0);
+                    break;
+                case KitPart.Kanal_Duz:
+                case KitPart.Kanal_Flans:
+                case KitPart.Kanal_Agiz:
+                    (x, z, below, above) = (0.6, 0.4, 0.35, 0.35);
+                    break;
+                case KitPart.Kablo_Tava:
+                case KitPart.Boru_Duz:
+                    (x, z, below, above) = (0.5, 0.25, 0.2, 0.2);
+                    break;
+                case KitPart.Kablo_Sarkan_A:
+                case KitPart.Kablo_Sarkan_B:
+                case KitPart.Kablo_Sarkan_C:
+                    (x, z, below, above) = (1.05, 0.3, 1.3, 0);
+                    break;
+                default:
+                    box = default;
+                    return false;
             }
 
+            box = new Aabb(new Vec3(-x, -below, -z), new Vec3(x, above, z));
+            return true;
+        }
+
+        private void AddWater(ulong hash, int start, int wearShare)
+        {
             if (rule.PuddlePercent <= 0) return;
 
             // Kümeler: her üç bölmeden biri ıslak (iki kat), ikisi kuru (yarım); ortalama değişmez.
@@ -353,6 +428,47 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 int s = M / 2 + SiteRandom.Pick(hash, draw + 2, Math.Max(1, plan.Width - M));
                 AddPuddle(SiteRandom.Draw(hash, draw + 3), KitPlanner.Meters(at), KitPlanner.Meters(s));
             }
+
+            for (int i = 0; i < waters.Count; i++) if (TryFindDrip(waters[i], out Vec3 drip)) waters[i] = waters[i].WithDrip(drip);
+        }
+
+        // Değen birikintiler tek şekle birleşir; birleşen şekil başkasına da değebilir.
+        private void AddMerged(KitWater water)
+        {
+            for (int i = waters.Count - 1; i >= 0; i--)
+            {
+                if (!water.Touches(waters[i])) continue;
+
+                water = waters[i].Merge(water);
+                waters.RemoveAt(i);
+                i = waters.Count;
+            }
+
+            waters.Add(water);
+        }
+
+        // Suyun üstünden geçen boru ya da sarkan kablo: altındaki en içerideki nokta.
+        private bool TryFindDrip(KitWater water, out Vec3 drip)
+        {
+            const double Inside = 0.75, Step = 0.25;
+            drip = default;
+            double best = Inside, y = water.Center.Y;
+            foreach (KitPlacement p in plan.Placements)
+            {
+                bool isPipe = p.Part == KitPart.Boru_Duz, isCable = p.Part >= KitPart.Kablo_Sarkan_A && p.Part <= KitPart.Kablo_Sarkan_C;
+                if (!isPipe && !isCable) continue;
+
+                for (double x = isPipe ? -0.5 : 0.0; x <= 0.5; x += isPipe ? Step : 1.0)
+                {
+                    Vec3 at = p.ToWorld(x, 0, isCable ? -0.12 : 0);
+                    double ratio = water.Ratio(at.X, at.Z);
+                    if (ratio >= best) continue;
+                    best = ratio;
+                    drip = new Vec3(at.X, y, at.Z);
+                }
+            }
+
+            return best < Inside;
         }
 
         private void AddPuddle(ulong hash, double t, double s)
@@ -377,7 +493,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 rim[i] = plan.At(t + dt * reach, s + ds * reach, 0);
             }
 
-            waters.Add(KitWater.Puddle(plan.At(t, s, 0), rim));
+            AddMerged(new KitWater(new[] { new KitWater.Blob(plan.At(t, s, 0), rim) }));
         }
 
         private bool IsBlocked(double t, double s)
@@ -395,24 +511,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return false;
         }
 
-        private void AddFilm()
-        {
-            double length = KitPlanner.Meters(plan.Length), width = KitPlanner.Meters(plan.Width);
-            var sills = new List<Aabb>();
-            foreach (KitPlanner.Opening o in plan.Openings)
-            {
-                if (o.Wall >= 2) continue;
-                sills.Add(Box(plan.AtWall(o.Wall, KitPlanner.Meters(o.Low), 0, 0), plan.AtWall(o.Wall, KitPlanner.Meters(o.High), 0, 0)));
-            }
-
-            sills.Add(Box(plan.At(0, 0, 0), plan.At(0, width, 0)));
-            sills.Add(Box(plan.At(length, 0, 0), plan.At(length, width, 0)));
-            waters.Add(KitWater.Film(Box(plan.At(0, 0, 0), plan.At(length, width, 0)), sills.ToArray()));
-        }
-
         private const double Tau = Math.PI * 2.0;
-
-        private static Aabb Box(Vec3 a, Vec3 b) => Aabb.Union(new Aabb(a, a), new Aabb(b, b));
 
         private static double Unit(ulong hash, int draw) => WorldHash.ToUnitDouble(SiteRandom.Draw(hash, draw));
     }

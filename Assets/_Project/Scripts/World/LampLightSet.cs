@@ -45,9 +45,8 @@ namespace ProjectProceduralPlaytime.World
         private readonly List<LampSlice> slices = new List<LampSlice>(256);
 
         // Bu karenin lambaları: uzaklık ve dilime göre art arda.
-        // spots: spot ışığı olmayan acil lamba sonsuzda sayılır (gölgeli kademede yer tutmaz).
-        private float[] spots = new float[512];
         private ulong nearestFan;
+        private bool[] first = new bool[256];
         private float[] distances = new float[512], sliceDistances = new float[256], sorted = new float[512];
         private int seenVersion = -1;
         private int started;
@@ -106,22 +105,26 @@ namespace ProjectProceduralPlaytime.World
         {
             int lamps = Measure(target);
             SplitUnits(out int sharp, out int shadowed);
-            float shadowEnd = Cut(spots, lamps, shadowed, ShadowRange);
-            float sharpEnd = Cut(spots, lamps, sharp, ShadowRange);
-            float glowEnd = Cut(distances, lamps, MaxGlow, FarRange);
-            float shadowStart = Start(shadowEnd, Blend), glowStart = Start(glowEnd, Blend);
-            float plainEnd = PlainCut(shadowStart), plainStart = Start(plainEnd, FarBlend);
+            float shadowEnd = Cut(lamps, shadowed, ShadowRange);
+            float sharpEnd = Cut(lamps, sharp, ShadowRange);
+            float shadowStart = Start(shadowEnd, Blend);
+
+            // Oyuncunun koridoru (ve onunla aynı doğrultudaki uzun koridorlar) önce yer alır; kalanı ötekilerindir.
+            float firstGlow = GlowCut(true, MaxGlow, out int used), otherGlow = GlowCut(false, MaxGlow - used, out _);
+            float firstPlain = PlainCut(true, MaxPlain, shadowStart, out used), otherPlain = PlainCut(false, MaxPlain - used, shadowStart, out _);
+            Ends = new Vector4(shadowEnd, firstPlain, otherPlain, firstGlow);
 
             int index = 0;
             for (int s = 0; s < slices.Count; s++)
             {
                 LampSlice slice = slices[s];
                 bool isSingle = slice.Members.Length == 1;
-                float merged = 0f;
+                float merged = 0f, glowEnd = first[s] ? firstGlow : otherGlow, plainEnd = first[s] ? firstPlain : otherPlain;
+                float glowStart = Start(glowEnd, Blend), plainStart = Start(plainEnd, FarBlend);
                 for (int m = 0; m < slice.Members.Length; m++)
                 {
                     LampSource lamp = slice.Members[m];
-                    float near = distances[index], d = spots[index++];
+                    float d = distances[index++];
                     float power = lamp.PowerAt(kit.Outage, kit.Palette.Areas[lamp.Tint], time);
 
                     // Tek lambalı dilimin uzak ışığı lambanın kendisidir; geçiş gerekmez.
@@ -133,7 +136,7 @@ namespace ProjectProceduralPlaytime.World
                     merged += far * power;
                     Want(LampLightKind.Shadowed, lamp.Id, lamp, shadow, power, d < sharpEnd);
                     Want(LampLightKind.Plain, lamp.Id + 1UL, lamp, (1f - shadow) * (1f - far) * Share(d, plainStart, plainEnd), power, false);
-                    if (lamp.Kind < KitLampKind.Projector) Want(LampLightKind.Glow, lamp.Id + 2UL, lamp, Share(near, glowStart, glowEnd), power, false);
+                    if (lamp.Kind < KitLampKind.Projector) Want(LampLightKind.Glow, lamp.Id + 2UL, lamp, Share(d, glowStart, glowEnd), power, false);
                 }
 
                 // Hepsi o an kesik olan titreyen dilim de yerini korur (ışık söner, havuza dönmez).
@@ -153,22 +156,26 @@ namespace ProjectProceduralPlaytime.World
             int lamps = 0;
             float fan = float.PositiveInfinity;
             nearestFan = 0UL;
-            if (sliceDistances.Length < slices.Count) sliceDistances = new float[slices.Count * 2];
+            if (sliceDistances.Length < slices.Count)
+            {
+                sliceDistances = new float[slices.Count * 2];
+                first = new bool[slices.Count * 2];
+            }
+
             for (int s = 0; s < slices.Count; s++)
             {
+                first[s] = IsCorridorFirst && IsInLine(slices[s].Cell, target);
                 LampSource[] members = slices[s].Members;
                 if (distances.Length < lamps + members.Length)
                 {
                     Array.Resize(ref distances, (lamps + members.Length) * 2);
-                    Array.Resize(ref spots, distances.Length);
                 }
 
                 for (int m = 0; m < members.Length; m++)
                 {
                     float d = Distance(members[m].Position, target);
                     KitLampKind kind = members[m].Kind;
-                    distances[lamps] = d;
-                    spots[lamps++] = kind == KitLampKind.Emergency ? float.PositiveInfinity : d;
+                    distances[lamps++] = d;
                     if (kind != KitLampKind.Fan || d >= fan) continue;
 
                     fan = d;
@@ -197,28 +204,71 @@ namespace ProjectProceduralPlaytime.World
         }
 
         // Kademenin sonu: range; oraya limit'ten çok lamba düşüyorsa sığmayan ilk lambanın uzaklığı.
-        private float Cut(float[] values, int count, int limit, float range)
+        private float Cut(int count, int limit, float range)
         {
             int inside = 0;
             if (sorted.Length < count) sorted = new float[count * 2];
-            for (int i = 0; i < count; i++) if (values[i] < range) sorted[inside++] = values[i];
-            if (inside <= limit) return range;
+            for (int i = 0; i < count; i++) if (distances[i] < range) sorted[inside++] = distances[i];
+            return End(inside, limit, range, out _);
+        }
 
-            return Nth(sorted, inside, limit);
+        private float End(int count, int limit, float range, out int used)
+        {
+            used = Mathf.Min(count, limit);
+            return count <= limit ? range : limit <= 0 ? 0f : Mathf.Min(range, Nth(sorted, count, limit));
+        }
+
+        /// <summary>Koridor önceliği (testler kapatıp eski davranışı ölçer) ve son karenin sınırları: gölge, koridorun ve ötekilerin gölgesizi, koridorun parlaması.</summary>
+        internal static bool IsCorridorFirst { get; set; } = true;
+        internal Vector4 Ends { get; private set; }
+
+        // Hedef hücrenin içinde ya da uzun hücrenin ekseni doğrultusunda mı?
+        private const float LongMeters = 12f, LineMargin = 0.5f;
+
+        private static bool IsInLine(Bounds cell, Vector3 target)
+        {
+            Vector3 min = cell.min, max = cell.max;
+            bool x = target.x > min.x - LineMargin && target.x < max.x + LineMargin, z = target.z > min.z - LineMargin && target.z < max.z + LineMargin;
+            if (target.y < min.y - LineMargin || target.y > max.y + LineMargin) return false;
+            return x && z || z && cell.size.x >= LongMeters && cell.size.x > cell.size.z || x && cell.size.z >= LongMeters && cell.size.z > cell.size.x;
+        }
+
+        // Tavandaki parlama isteyen lambaların sınırı.
+        private float GlowCut(bool isFirst, int limit, out int used)
+        {
+            int count = 0, index = 0;
+            if (sorted.Length < distances.Length) sorted = new float[distances.Length];
+            for (int s = 0; s < slices.Count; s++)
+            {
+                LampSource[] members = slices[s].Members;
+                for (int m = 0; m < members.Length; m++)
+                {
+                    float d = distances[index++];
+                    if (first[s] == isFirst && d < FarRange && members[m].Kind < KitLampKind.Projector) sorted[count++] = d;
+                }
+            }
+
+            return End(count, limit, FarRange, out used);
         }
 
         // Gölgesiz spot isteyen her şey (lamba ya da dilim) için sınır.
-        private float PlainCut(float shadowStart)
+        private float PlainCut(bool isFirst, int limit, float shadowStart, out int used)
         {
             int count = 0, index = 0;
             if (sorted.Length < distances.Length + slices.Count) sorted = new float[distances.Length + slices.Count];
             for (int s = 0; s < slices.Count; s++)
             {
                 int members = slices[s].Members.Length;
+                if (first[s] != isFirst)
+                {
+                    index += members;
+                    continue;
+                }
+
                 bool isFar = false;
                 for (int m = 0; m < members; m++)
                 {
-                    float d = spots[index++];
+                    float d = distances[index++];
                     isFar |= d > PlainRange - Blend;
                     if (d > shadowStart && d < FarRange && (members == 1 || d < PlainRange)) sorted[count++] = d;
                 }
@@ -226,8 +276,7 @@ namespace ProjectProceduralPlaytime.World
                 if (members > 1 && isFar) sorted[count++] = sliceDistances[s];
             }
 
-            if (count <= MaxPlain) return FarRange;
-            return Mathf.Min(FarRange, Nth(sorted, count, MaxPlain));
+            return End(count, limit, FarRange, out used);
         }
 
         // Dizinin n'inci küçüğü (diziyi karıştırır; Array.Sort gibi bellek ayırmaz).

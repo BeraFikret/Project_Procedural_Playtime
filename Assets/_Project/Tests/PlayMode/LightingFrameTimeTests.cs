@@ -33,7 +33,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var bodycam = player.GetComponent<BodycamView>();
             bodycam.View = shot;
             Assert.IsTrue(bodycam.IsOn);
-            WaterView(WetCell(FacilityCatalog.Gizli, false), out Vector3 wetEye, out Vector3 wetAlong);
+            WaterView(WetCell(FacilityCatalog.Gizli), out Vector3 wetEye, out Vector3 wetAlong);
             yield return Measure("sulu koridor", wetEye, wetEye + wetAlong * 5f + Vector3.down * 1.3f);
 
             FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.Personel, 1.6f, 3, out Vector3 eye, out Vector3 look, out _);

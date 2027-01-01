@@ -15,6 +15,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private const int M = KitPlanner.M, Cm = M / 100;
         private const int Lane = M * 14 / 10, OpeningClear = M * 15 / 10;
         private const int WallGap = 14 * Cm, Spacing = 3 * Cm, MaxDepth = 22 * M / 10;
+        private const int LightGap = 29 * Cm, LightClear = 6 * M;
         private const int ColliderFrom = 30, Tries = 8, MattressMeters = 300;
 
         // Modelin sınırları (santimetre, dışa yuvarlanmış): x, z ve yükseklik.
@@ -54,6 +55,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private readonly KitPlanner plan;
         private readonly List<(int T0, int T1, int S0, int S1)> taken = new List<(int, int, int, int)>(64);
+        private readonly List<(int T0, int T1, int S0, int S1)> items = new List<(int, int, int, int)>(32);
         private readonly int[] weights = new int[10];
 
         // Yan duvardan eşyaya ayrılan derinlik (0: o yanda eşya yok).
@@ -71,6 +73,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         {
             this.hash = hash;
             taken.Clear();
+            items.Clear();
             int width = plan.Width, column = (int)(KitPlanner.ColumnDepth * M), laneLow;
             if (trackSide >= 0) laneLow = trackSide == 0 ? trackHigh + Spacing : trackLow - Spacing - Lane;
             else if (width >= 4 * M) laneLow = (width - Lane) / 2;
@@ -141,18 +144,19 @@ namespace ProjectProceduralPlaytime.Core.Kit
             }
         }
 
-        /// <summary>Duvar dibinde, koridor boyunca bakan projektör. forward: artan t yönüne mi bakar?</summary>
+        /// <summary>Koridor boyunca bakan projektör; önünde en az 6 m boşluk kalır. forward: artan t yönüne mi bakar?</summary>
         public bool TryAddProjector(ulong h, int middle, out KitPlacement placed, out bool forward)
         {
-            forward = SiteRandom.Pick(h, 0, 2) == 0;
             placed = default;
-            for (int i = 0; i < 2; i++)
+            forward = false;
+            for (int i = 0; i < 4; i++)
             {
                 int side = (SiteRandom.Pick(h, 1, 2) + i) & 1;
+                forward = (SiteRandom.Pick(h, 0, 2) == 0) == (i < 2);
                 if (depth[side] < M / 2) continue;
 
                 // Modelin önü -Z'dir: +Z bakılan yönün tersine döner.
-                if (TryPlace(SiteRandom.Draw(h, 2 + i), Projector, middle, side, out placed, plan.TurnsAlong(!forward) + 1)) return true;
+                if (TryPlace(SiteRandom.Draw(h, 2 + i), Projector, middle, side, out placed, plan.TurnsAlong(!forward) + 1, forward ? 1 : -1)) return true;
             }
 
             return false;
@@ -203,7 +207,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return -1;
         }
 
-        private bool TryPlace(ulong h, in Item item, int around, int side, out KitPlacement placed, int turns = -1)
+        private bool TryPlace(ulong h, in Item item, int around, int side, out KitPlacement placed, int turns = -1, int ahead = 0)
         {
             placed = default;
             bool isFixed = turns >= 0;
@@ -215,14 +219,23 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 // Uzun parçalar duvara paralel; kısalar her yöne dönebilir.
                 int turn = isFixed ? turns : plan.WallTurns(side) + (item.X1 - item.X0 > 100 ? 2 * SiteRandom.Pick(h, draw + 1, 2) : SiteRandom.Pick(h, draw + 1, 4));
                 Extent(item, turn, yaw.Degrees, yaw.Cos, yaw.Sin, out int t0, out int t1, out int s0, out int s1);
-                int room = depth[side] - WallGap - (s1 - s0);
+                // Işığın önü (ahead) kolonlara da değmesin.
+                int gap = ahead != 0 ? LightGap : WallGap, room = depth[side] - gap - (s1 - s0);
                 if (room < 0) continue;
 
-                int offset = WallGap + SiteRandom.Pick(h, draw + 2, Math.Min(room, M / 2) + 1);
+                int offset = gap + SiteRandom.Pick(h, draw + 2, Math.Min(room, M / 2) + 1);
                 int s = side == 0 ? offset - s0 : plan.Width - offset - s1;
                 int t = around + SiteRandom.Pick(h, draw + 3, 28 * M / 10) - 14 * M / 10;
                 if (t + t0 < WallGap || t + t1 > plan.Length - WallGap || IsTaken(t + t0, t + t1, s + s0, s + s1)) continue;
 
+                if (ahead != 0)
+                {
+                    int from = ahead > 0 ? t + t1 : t + t0 - LightClear, to = from + LightClear;
+                    if (from < 0 || to > plan.Length || IsLightBlocked(from, to, s + s0, s + s1)) continue;
+                    taken.Add((from, to, s + s0, s + s1));
+                }
+
+                items.Add((t + t0, t + t1, s + s0, s + s1));
                 taken.Add((t + t0 - Spacing, t + t1 + Spacing, s + s0 - Spacing, s + s1 + Spacing));
                 placed = new KitPlacement(item.Part, plan.At(KitPlanner.Meters(t), KitPlanner.Meters(s), 0), turn, yaw: yaw.Degrees);
                 plan.Add(placed);
@@ -265,6 +278,12 @@ namespace ProjectProceduralPlaytime.Core.Kit
             }
 
             (t0, t1, s0, s1) = plan.AlongX ? (wx0 - 1, wx1 + 1, wz0 - 1, wz1 + 1) : (wz0 - 1, wz1 + 1, wx0 - 1, wx1 + 1);
+        }
+
+        private bool IsLightBlocked(int t0, int t1, int s0, int s1)
+        {
+            foreach ((int a0, int a1, int b0, int b1) in items) if (t1 > a0 && t0 < a1 && s1 > b0 && s0 < b1) return true;
+            return false;
         }
 
         private bool IsTaken(int t0, int t1, int s0, int s1)

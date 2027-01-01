@@ -61,13 +61,15 @@ namespace ProjectProceduralPlaytime.World
         public string LastStepKind { get; private set; } = "";
 
         private readonly CellLayers layers;
+        private readonly FloorPalette floors;
 
         public FarRing(
             WorldSettings settings, ChunkStreamingPlanner3D range, double graceSeconds,
             Func<CellPart, bool> nearWillBuild, Func<CellPart, bool> isCoveredByNear,
             Func<ulong, StructureCell> findCell, Action<CellPart> onReady, Func<CellPart, bool> isInteriorReady,
-            Transform parent, Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Bounds meshBounds, CellLayers layers)
+            Transform parent, Material wallMaterial, Material floorMaterial, Material ceilingMaterial, Bounds meshBounds, CellLayers layers, FloorPalette floors)
         {
+            this.floors = floors;
             this.settings = settings;
             this.layers = layers;
             planner = new CellStreamingPlanner(settings, range, graceSeconds);
@@ -226,6 +228,7 @@ namespace ProjectProceduralPlaytime.World
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
             buildingView = pool.Get();
             buildingView.Begin(part, position, false, layers.Of(part.CellId));
+            if (floors != null) buildingView.SetFloor(floors.Of(part.CellId));
             views.Add(part, buildingView);
             buildingPart = part;
             hasBuildingPart = true;

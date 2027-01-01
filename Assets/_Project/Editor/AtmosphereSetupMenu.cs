@@ -115,8 +115,8 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             settings.mode.Override(ScreenSpaceReflectionVolumeSettings.ReflectionMode.OpaquesOnly);
-            settings.minimumSmoothness.Override(0.6f);
-            settings.smoothnessFadeStart.Override(0.7f);
+            settings.minimumSmoothness.Override(0.3f);
+            settings.smoothnessFadeStart.Override(0.55f);
             settings.maxRayLength.Override(30f);
             EditorUtility.SetDirty(settings);
             EditorUtility.SetDirty(profile);

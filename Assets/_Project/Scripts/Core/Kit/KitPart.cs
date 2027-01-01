@@ -54,9 +54,12 @@ namespace ProjectProceduralPlaytime.Core.Kit
         Sandalye,
         Yatak,
         Ampul_Ciplak,
-        Acil_Lamba,
         Projektor,
         Fan_Govde,
         Fan_Pervane,
+
+        // Kit 3 (Koridor_Kiti_3.fbx; DESIGN.md bölüm 22-23).
+        Alarm_Govde,
+        Alarm_Kafa,
     }
 }

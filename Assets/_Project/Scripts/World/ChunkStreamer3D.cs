@@ -106,6 +106,9 @@ namespace ProjectProceduralPlaytime.World
         private KitViewSet kitViews;
         private readonly CellLayers layers = new CellLayers();
         private LampLightSet lampLights;
+        private AlarmLightSet alarmLights;
+        private FloorPalette floors;
+        private AreaStripes stripes;
         private SupportMouths mouths;
         private SupportLightSet supportLights;
         private Material litCeiling;
@@ -404,6 +407,9 @@ namespace ProjectProceduralPlaytime.World
         public int KitDrawCallCount => kitViews != null ? kitViews.DrawCallCount : 0;
         public int KitColliderCount => kitViews != null ? kitViews.ColliderCount : 0;
 
+        /// <summary>Oyuncunun zemini yansıtacak kadar parlak mı ya da görünen su var mı (ekran uzayı yansıması ancak o zaman hesaplanır)?</summary>
+        public bool HasReflection => VisibleWaterCount > 0 || floors != null && TargetCell != null && floors.IsReflecting(TargetCell.Id);
+
         /// <summary>Son karede suyu çizilen hücre sayısı.</summary>
         public int VisibleWaterCount => kitViews != null ? kitViews.VisibleWater : 0;
 
@@ -434,6 +440,7 @@ namespace ProjectProceduralPlaytime.World
             if (kitViews == null) return;
 
             kitViews.IsLampLit = IsLampLit;
+            floors.IsLit = IsLampLit;
             // Nötr görünümde tavan hafifçe ışır; lambalar yanarken ışımaz.
             if (litCeiling != null) litCeiling.SetColor("_EmissionColor", IsLampLit ? Color.black : ceilingMaterial.GetColor("_EmissionColor"));
         }
@@ -449,7 +456,7 @@ namespace ProjectProceduralPlaytime.World
         public int ReservedShadowUnits { get; set; }
 
         /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak ve fener dahil; sığan en çok LampLightSet.AtlasUnits (testler).</summary>
-        public int ShadowAtlasUnits => lampLights != null ? ReservedShadowUnits + lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
+        public int ShadowAtlasUnits => lampLights != null ? ReservedShadowUnits + lampLights.UsedUnits + alarmLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
 
         /// <summary>Elektrik olayının lambalara etkisi (PowerEvent yönetir; kitsizken null).</summary>
         internal LampOutage Outage => kitViews?.Outage;
@@ -488,6 +495,13 @@ namespace ProjectProceduralPlaytime.World
             output.AddRange(rendered);
         }
 
+        /// <summary>Işığı yanan döner alarmlar (testler).</summary>
+        public int ActiveAlarmCount => alarmLights != null ? alarmLights.ActiveCount : 0;
+
+        /// <summary>Son karede gölge, koridorun gölgesizi, ötekilerin gölgesizi ve koridorun parlaması nerede bitti (testler).</summary>
+        internal Vector4 LampEnds => lampLights.Ends;
+        internal KitViewSet KitViews => kitViews;
+
         public float LastLampMs => lampLights != null ? lampLights.LastTickMs : 0f;
 
         /// <summary>Şu an ışık veren lambaların hücreleri (testler için).</summary>
@@ -498,9 +512,10 @@ namespace ProjectProceduralPlaytime.World
         {
             if (lampLights == null) return;
 
-            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits - ReservedShadowUnits;
+            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits - ReservedShadowUnits - alarmLights.UsedUnits;
+            alarmLights.Tick(target.position, IsLampLit, Time.time);
             lampLights.Tick(target.position, IsLampLit, deltaTime, Time.time);
-            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits + ReservedShadowUnits, deltaTime, Time.time);
+            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits + alarmLights.UsedUnits + ReservedShadowUnits, deltaTime, Time.time);
         }
 
         /// <summary>Ayağın gerçek ışıkları ve bunlardan gölgeli olanlar (HUD, testler).</summary>
@@ -1128,6 +1143,9 @@ namespace ProjectProceduralPlaytime.World
             modules?.Destroy();
             kitViews?.Destroy();
             lampLights?.Destroy();
+            alarmLights?.Destroy();
+            stripes?.Destroy();
+            floors?.Destroy();
             supportLights?.Destroy();
             if (litCeiling != null) Destroy(litCeiling);
         }
@@ -1156,7 +1174,13 @@ namespace ProjectProceduralPlaytime.World
         }
 
         /// <summary>Kitin kare işi; Update çağırır (testler bellek ayırmadığını bununla ölçer).</summary>
-        public void TickKit() => kitViews?.Tick(target.position);
+        public void TickKit()
+        {
+            if (kitViews == null) return;
+
+            kitViews.Tick(target.position);
+            if (IsLampLit) stripes.Draw(target.position);
+        }
 
         // Kapı istekleri karenin sonunda: bu karede gelen bütün istekler (hangi script önce çalışırsa çalışsın)
         // aynı sırayla (kare, kapı kimliği) karara bağlanır.
@@ -1190,6 +1214,9 @@ namespace ProjectProceduralPlaytime.World
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
                 lampLights = new LampLightSet(transform, kitViews, layers);
+                alarmLights = new AlarmLightSet(transform, kitViews, layers);
+                floors = new FloorPalette(growth.Ledger, kitViews.History, floorMaterial);
+                stripes = new AreaStripes(floors, floorMaterial);
                 mouths = new SupportMouths(growth.Ledger);
                 supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers, kitViews.Outage);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
@@ -1232,7 +1259,7 @@ namespace ProjectProceduralPlaytime.World
             FarRing CreateRing() => new FarRing(
                 settings, new ChunkStreamingPlanner3D(farRadius, farVertical, unloadMargin), visibilityGraceSeconds,
                 NearWillBuild, IsCoveredByNear, FindCell, OnFarReady, isInteriorReady,
-                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds, layers);
+                farRoot, wallMaterial, floorMaterial, litCeiling != null ? litCeiling : ceilingMaterial, bounds, layers, floors);
             far = CreateRing();
             ahead = CreateRing();
         }
@@ -1335,6 +1362,7 @@ namespace ProjectProceduralPlaytime.World
                 far?.UpdateLayers();
                 ahead?.UpdateLayers();
                 kitViews.Sync(rendered, prepared);
+                stripes.Sync(rendered);
             }
 
             supportLights?.Sync(rendered, prepared);
@@ -1572,6 +1600,7 @@ namespace ProjectProceduralPlaytime.World
             var position = new Vector3((float)bounds.Min.X, (float)bounds.Min.Y, (float)bounds.Min.Z);
             buildingView = pool.Get();
             buildingView.Begin(part, position, IsRendered(part), layers.Of(part.CellId));
+            if (floors != null) buildingView.SetFloor(floors.Of(part.CellId));
             buildingView.SetRailsShown(!IsKitShown);
             views.Add(part, buildingView);
         }

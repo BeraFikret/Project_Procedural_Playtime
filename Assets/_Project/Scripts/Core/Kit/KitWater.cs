@@ -5,44 +5,96 @@ using ProjectProceduralPlaytime.Core.Geometry;
 namespace ProjectProceduralPlaytime.Core.Kit
 {
     /// <summary>
-    /// Zemindeki su: düzensiz kenarlı bir birikinti (merkez ve kenar noktaları) ya da koridorun bütün zeminini kaplayan
-    /// ince su (film). Film, kuru kenarlara (kapı eşikleri, koridorun iki ucu) doğru yumuşakça biter. Değişmez.
+    /// Zemindeki su: birbirine değen birikintilerin TEK şekli. Her birikinti (blob) bir merkez ve çevresindeki kenar
+    /// noktalarıdır; şekil bunların birleşimidir, bu yüzden aynı yerde iki su yüzeyi olmaz. Değişmez.
     /// </summary>
     public sealed class KitWater
     {
-        private readonly Vec3[] rim;
-        private readonly Aabb[] sills;
+        // Kenarları bu orana kadar yaklaşan iki birikinti birleşir (1: tam değme).
+        private const double TouchRatio = 1.08, TouchStep = 0.08;
 
-        private KitWater(bool isFilm, Vec3 center, Vec3[] rim, Aabb area, Aabb[] sills)
+        public readonly struct Blob
         {
-            IsFilm = isFilm;
-            Center = center;
-            this.rim = rim;
+            public Blob(Vec3 center, Vec3[] rim)
+            {
+                Center = center;
+                Rim = rim;
+            }
+
+            public Vec3 Center { get; }
+            public Vec3[] Rim { get; }
+
+            /// <summary>Noktanın merkezden kenara oranı: 0 merkezde, 1 kenarda.</summary>
+            public double Ratio(double x, double z)
+            {
+                double px = x - Center.X, pz = z - Center.Z;
+                for (int i = 0; i < Rim.Length; i++)
+                {
+                    Vec3 a = Rim[i], b = Rim[(i + 1) % Rim.Length];
+                    double ax = a.X - Center.X, az = a.Z - Center.Z, bx = b.X - Center.X, bz = b.Z - Center.Z, area = ax * bz - az * bx;
+                    if (Math.Abs(area) < 1e-12) continue;
+
+                    // p = u a + v b; dilimin içindeyse oran u + v'dir.
+                    double u = (px * bz - pz * bx) / area, v = (ax * pz - az * px) / area;
+                    if (u >= -1e-9 && v >= -1e-9) return u + v;
+                }
+
+                return double.MaxValue;
+            }
+        }
+
+        private readonly Blob[] blobs;
+
+        public KitWater(Blob[] blobs, Vec3? drip = null)
+        {
+            this.blobs = blobs;
+            Drip = drip;
+            var area = new Aabb(blobs[0].Center, blobs[0].Center);
+            foreach (Blob b in blobs) foreach (Vec3 p in b.Rim) area = Aabb.Union(area, new Aabb(p, p));
             Area = area;
-            this.sills = sills;
         }
 
-        public static KitWater Puddle(Vec3 center, Vec3[] rim)
-        {
-            var area = new Aabb(center, center);
-            foreach (Vec3 p in rim) area = Aabb.Union(area, new Aabb(p, p));
-            return new KitWater(false, center, rim, area, Array.Empty<Aabb>());
-        }
+        public IReadOnlyList<Blob> Blobs => blobs;
+        public Vec3 Center => blobs[0].Center;
 
-        public static KitWater Film(Aabb area, Aabb[] sills) => new KitWater(true, (area.Min + area.Max) * 0.5, Array.Empty<Vec3>(), area, sills);
-
-        public bool IsFilm { get; }
-        public Vec3 Center { get; }
-
-        /// <summary>Birikintinin kenarı; su bu çokgenin dışına hiç taşmaz.</summary>
-        public IReadOnlyList<Vec3> Rim => rim;
+        /// <summary>Üstünden damlayan borunun ya da kablonun altındaki nokta (yoksa null).</summary>
+        public Vec3? Drip { get; }
 
         /// <summary>Suyun sınır kutusu (düz).</summary>
         public Aabb Area { get; }
 
-        /// <summary>Filmin bittiği eşikler (düz dikdörtgenler).</summary>
-        public IReadOnlyList<Aabb> Sills => sills;
+        /// <summary>Noktanın en yakın birikintideki oranı: 1'den küçükse su son boyunda oradadır.</summary>
+        public double Ratio(double x, double z)
+        {
+            double least = double.MaxValue;
+            foreach (Blob b in blobs) least = Math.Min(least, b.Ratio(x, z));
+            return least;
+        }
 
-        public override string ToString() => IsFilm ? $"film {Area}" : $"su {Center.X:F3},{Center.Z:F3} {Area}";
+        public bool Touches(KitWater other)
+        {
+            double x0 = Math.Max(Area.Min.X, other.Area.Min.X) - TouchStep, x1 = Math.Min(Area.Max.X, other.Area.Max.X) + TouchStep;
+            double z0 = Math.Max(Area.Min.Z, other.Area.Min.Z) - TouchStep, z1 = Math.Min(Area.Max.Z, other.Area.Max.Z) + TouchStep;
+            for (double x = x0; x <= x1; x += TouchStep)
+            {
+                for (double z = z0; z <= z1; z += TouchStep)
+                {
+                    if (Ratio(x, z) < TouchRatio && other.Ratio(x, z) < TouchRatio) return true;
+                }
+            }
+
+            return false;
+        }
+
+        public KitWater Merge(KitWater other)
+        {
+            var all = new List<Blob>(blobs);
+            all.AddRange(other.blobs);
+            return new KitWater(all.ToArray());
+        }
+
+        public KitWater WithDrip(Vec3 at) => new KitWater(blobs, at);
+
+        public override string ToString() => $"su {Center.X:F3},{Center.Z:F3} x{blobs.Length} {Area}";
     }
 }

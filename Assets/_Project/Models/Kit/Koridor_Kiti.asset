@@ -387,11 +387,16 @@ MonoBehaviour:
   m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.KitSet
   turn180: 0
   parts:
-  - name: Acil_Lamba
-    mesh: {fileID: 2701339680102601983, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
+  - name: Alarm_Govde
+    mesh: {fileID: 5923548074808518923, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
     materials:
     - {fileID: 2100000, guid: 2af9a548f5033fa409e1b9ba3d76e72c, type: 2}
     - {fileID: 2100000, guid: 24c8b69d1e922034f8ea7aab97b9452a, type: 2}
+  - name: Alarm_Kafa
+    mesh: {fileID: 3777654184526358167, guid: 0b72bcaceb4f242478b2e134538a3287, type: 3}
+    materials:
+    - {fileID: 2100000, guid: aed22f7ffd2d62e42be249758dcc9e12, type: 2}
+    - {fileID: 2100000, guid: 8be40741047fb3d4ea51dd35775f4757, type: 2}
   - name: Ampul_Ciplak
     mesh: {fileID: 9174388224003246679, guid: 46e640eafe863fc469e7ab2a83512ebe, type: 3}
     materials:
@@ -682,7 +687,8 @@ MonoBehaviour:
   decor:
   - areaId: halka_acik
     puddlePercent: 0
-    filmPercent: 0
+    floorGloss: 80
+    sensorPercent: 50
     handrailPercent: 70
     ductPercent: 0
     trackPercent: 50
@@ -694,7 +700,8 @@ MonoBehaviour:
     fanMeters: 0
   - areaId: personel
     puddlePercent: 0
-    filmPercent: 0
+    floorGloss: 65
+    sensorPercent: 50
     handrailPercent: 40
     ductPercent: 30
     trackPercent: 50
@@ -706,7 +713,8 @@ MonoBehaviour:
     fanMeters: 0
   - areaId: lojistik
     puddlePercent: 6
-    filmPercent: 0
+    floorGloss: 50
+    sensorPercent: 50
     handrailPercent: 15
     ductPercent: 60
     trackPercent: 50
@@ -718,7 +726,8 @@ MonoBehaviour:
     fanMeters: 200
   - areaId: ust_duzey
     puddlePercent: 0
-    filmPercent: 0
+    floorGloss: 80
+    sensorPercent: 50
     handrailPercent: 70
     ductPercent: 0
     trackPercent: 50
@@ -730,28 +739,31 @@ MonoBehaviour:
     fanMeters: 0
   - areaId: gizli
     puddlePercent: 15
-    filmPercent: 0
+    floorGloss: 35
+    sensorPercent: 50
     handrailPercent: 15
     ductPercent: 40
     trackPercent: 50
     clusterPercent: 15
     weights: 02000000020000000200000004000000020000000300000003000000010000000400000001000000i
-    bulbPercent: 10
+    bulbPercent: 15
     hasEmergency: 1
     projectorMeters: 150
     fanMeters: 200
   - areaId: eski_tesis
     puddlePercent: 40
-    filmPercent: 12
+    floorGloss: 10
+    sensorPercent: 50
     handrailPercent: 15
     ductPercent: 50
     trackPercent: 50
     clusterPercent: 35
     weights: 08000000030000000400000003000000010000000200000002000000050000000300000005000000i
-    bulbPercent: 30
+    bulbPercent: 35
     hasEmergency: 1
     projectorMeters: 0
     fanMeters: 0
+  decorVersion: 1
   mirroredHandrailEnd: {fileID: -3705098735127864612}
   support:
     ambient: 0.004

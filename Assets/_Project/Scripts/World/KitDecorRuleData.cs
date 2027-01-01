@@ -12,8 +12,10 @@ namespace ProjectProceduralPlaytime.World
         [SerializeField] private string areaId;
         [Tooltip("4 m'lik bölme başına su birikintisi (yüzde).")]
         [Range(0, 100)] [SerializeField] private int puddlePercent;
-        [Tooltip("Zemini baştan başa ince suyla kaplı koridor (yüzde).")]
-        [Range(0, 100)] [SerializeField] private int filmPercent;
+        [Tooltip("Boyalı zeminin pürüzsüzlüğü (yüzde); yıpranma azaltır.")]
+        [Range(0, 100)] [SerializeField] private int floorGloss;
+        [Tooltip("Raylı koridorun sensörlü olma payı (yüzde).")]
+        [Range(0, 100)] [SerializeField] private int sensorPercent;
         [Range(0, 100)] [SerializeField] private int handrailPercent;
         [Range(0, 100)] [SerializeField] private int ductPercent;
         [Tooltip("Lojistik kanalında ve galeride ray (yüzde).")]
@@ -22,7 +24,7 @@ namespace ProjectProceduralPlaytime.World
         [Range(0, 100)] [SerializeField] private int clusterPercent;
         [Tooltip("Ağırlıklar: moloz, kablo yığını, beton, koli, palet, varil, masa, masa yığını, sandalye, yatak.")]
         [SerializeField] private int[] weights = Array.Empty<int>();
-        [Tooltip("Tavan lambasının çıplak ampul olma payı (yüzde).")]
+        [Tooltip("Tavan lambalarının hepsi çıplak ampul olan koridor ve odaların payı (yüzde).")]
         [Range(0, 100)] [SerializeField] private int bulbPercent;
         [SerializeField] private bool hasEmergency;
         [Tooltip("Ortalama aralık (metre); 0: yok.")]
@@ -33,7 +35,8 @@ namespace ProjectProceduralPlaytime.World
         {
             this.areaId = areaId;
             puddlePercent = rule.PuddlePercent;
-            filmPercent = rule.FilmPercent;
+            floorGloss = rule.FloorGloss;
+            sensorPercent = rule.SensorPercent;
             handrailPercent = rule.HandrailPercent;
             ductPercent = rule.DuctPercent;
             trackPercent = rule.TrackPercent;
@@ -47,9 +50,18 @@ namespace ProjectProceduralPlaytime.World
 
         public string AreaId => areaId;
 
+        /// <summary>Eski biçimdeki satıra yeni alanları başlangıç verisinden doldurur (Kit Kur).</summary>
+        public void UpgradeFloorAndLamps()
+        {
+            KitDecorRule rule = KitDecorRule.DefaultOf(areaId);
+            floorGloss = rule.FloorGloss;
+            sensorPercent = rule.SensorPercent;
+            bulbPercent = rule.BulbPercent;
+        }
+
         public KitDecorRule ToRule() => new KitDecorRule
         {
-            PuddlePercent = puddlePercent, FilmPercent = filmPercent, HandrailPercent = handrailPercent, DuctPercent = ductPercent,
+            PuddlePercent = puddlePercent, FloorGloss = floorGloss, SensorPercent = sensorPercent, HandrailPercent = handrailPercent, DuctPercent = ductPercent,
             TrackPercent = trackPercent, ClusterPercent = clusterPercent, Weights = (int[])weights.Clone(), BulbPercent = bulbPercent,
             HasEmergency = hasEmergency, ProjectorMeters = projectorMeters, FanMeters = fanMeters,
         };

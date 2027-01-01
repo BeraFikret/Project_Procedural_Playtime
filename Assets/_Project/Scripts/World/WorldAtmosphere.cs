@@ -194,6 +194,7 @@ namespace ProjectProceduralPlaytime.World
             RenderSettings.fogStartDistance = streamer.FogStartMeters;
 
             RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.reflectionIntensity = 0f; // Yeraltı: parlak zemin gökyüzünü yansıtmaz, yalnızca ekrandakini.
             RenderSettings.ambientSkyColor = AmbientSky;
             RenderSettings.ambientEquatorColor = AmbientEquator;
             RenderSettings.ambientGroundColor = AmbientGround;

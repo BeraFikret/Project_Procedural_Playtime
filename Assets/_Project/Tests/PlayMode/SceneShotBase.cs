@@ -22,7 +22,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         protected const int Width = 1600;
         protected const int Height = 900;
         protected const int Batch = 250;
-        protected const int MaxOpenings = 4000;
+        protected const int MaxOpenings = 12000;
 
         protected const float SettleSeconds = 3f;
 
@@ -44,6 +44,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return UnityEditor.SceneManagement.EditorSceneManager.LoadSceneAsyncInPlayMode(ScenePath, new LoadSceneParameters(LoadSceneMode.Single));
 #endif
             yield return null;
+            servicePlanner = null;
             streamer = UnityEngine.Object.FindAnyObjectByType<ChunkStreamer3D>();
             Assert.IsNotNull(streamer, "Structures akışı yok (WorldMode?)");
             Assert.IsTrue(streamer.HasKit, "sahnede kit bağlı değil");
@@ -81,9 +82,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             // Tavası da borusu da olan ilk uzun koridor; yoksa en uzunu.
             StructureCell best = null;
-            int bestScore = -1;
+            int bestScore = -1, scanned = 0;
             Find(piece =>
             {
+                if (bestScore >= 2160 || piece.Index < scanned) return bestScore >= 2160;
+                scanned = piece.Index + 1;
                 if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || info.Kind != kind) return false;
                 if (area != null && (!Facility.TryGetSector(info.Sector, out FacilitySector sector) || sector.Area.Id != area)) return false;
 
@@ -127,8 +130,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             StructureCell best = null;
             int most = 0;
             KitPlanner planner = Planner();
+            int scanned = 0;
             Find(piece =>
             {
+                if (piece.Index < scanned) return false;
+                scanned = piece.Index + 1;
                 if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || !Facility.TryGetSector(info.Sector, out FacilitySector sector) || !match(info, sector.Area.Id)) return false;
                 if (piece.Shape is FacilitySupportShape) return false;
                 foreach (StructureCell cell in piece.Cells)
@@ -144,10 +150,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             return best;
         }
 
-        // En çok birikintisi (ya da ince suyu) olan koridor.
-        protected StructureCell WetCell(string area, bool film) => BestCell(
+        // En çok birikintisi olan koridor.
+        protected StructureCell WetCell(string area) => BestCell(
             (info, id) => id == area && (info.Kind == FacilityPieceKind.SideCorridor || info.Kind == FacilityPieceKind.MainCorridor),
-            plan => plan.Waters.Count > 0 && plan.Waters[0].IsFilm == film ? plan.Waters.Count : 0);
+            plan => plan.Waters.Count);
 
         // Suya birkaç metreden, koridor boyunca bakış.
         protected void WaterView(StructureCell cell, out Vector3 eye, out Vector3 along)
@@ -155,14 +161,18 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             PrismRoom r = cell.Rooms[0];
             KitWater water = Planner().Plan(cell).Waters[0];
             along = AlongOf(r);
-            Vector3 middle = MiddleOf(r), at = water.IsFilm ? middle : ToVector(water.Center);
+            Vector3 middle = MiddleOf(r), at = ToVector(water.Center);
             if (Vector3.Dot(middle - at, along) < 0f) along = -along;
-            eye = middle + along * (Vector3.Dot(at - middle, along) - (water.IsFilm ? 3f : 2.5f)) + Vector3.up * 1.6f;
+            // Suyun koridorun ortasına bakan yanında durulur (öbür yan duvarın dışı olabilir).
+            eye = middle + along * (Vector3.Dot(at - middle, along) + 2.5f) + Vector3.up * 1.6f;
+            along = -along;
         }
+
+        private KitPlanner servicePlanner;
 
         protected int Services(StructureCell cell)
         {
-            var planner = new KitPlanner(new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
+            KitPlanner planner = servicePlanner ?? (servicePlanner = Planner()); // Kayıt yalnızca uzar: geçmiş kaldığı yerden sürer.
             int tray = 0, pipe = 0;
             foreach (KitPlacement p in planner.Plan(cell).Placements)
             {

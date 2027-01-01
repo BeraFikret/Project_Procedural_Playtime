@@ -25,7 +25,7 @@ namespace ProjectProceduralPlaytime.World
         // Işıklı parçalar (bölüm 22). Fanın ışığı duvarın arkasındadır; yakın düzlem duvarı atlar, kanatları atlamaz.
         private const float ProjectorOuter = 70f, ProjectorInner = 25f, ProjectorRange = 32f;
         private const float FanOuter = 105f, FanInner = 80f, FanRange = 12f, FanNear = 0.3f, Near = 0.1f;
-        private const float EmergencyRange = 4.5f, BulbGlowRange = 3.5f;
+        private const float BulbGlowRange = 3.5f;
 
         private LampSource source;
 
@@ -95,8 +95,7 @@ namespace ProjectProceduralPlaytime.World
                 var outward = new Vector3(source.Direction.x, 0f, source.Direction.z);
                 Vector3 away = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.down;
                 float drop = source.Kind == KitLampKind.Tube ? GlowDrop : 0f, range = GlowRange;
-                if (source.Kind == KitLampKind.Emergency) range = EmergencyRange;
-                else if (source.Kind == KitLampKind.Bulb) range = BulbGlowRange;
+                if (source.Kind == KitLampKind.Bulb) range = BulbGlowRange;
                 light.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : drop);
                 light.range = source.IsPair ? PairGlowRange : range;
             }

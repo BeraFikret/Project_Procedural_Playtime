@@ -18,7 +18,7 @@ namespace ProjectProceduralPlaytime.World
     internal sealed class KitViewSet
     {
         /// <summary>Aynalar (Korkuluk_Uc, Tutamak_Uc): parça türlerinden sonra.</summary>
-        private const int MirrorKey = (int)KitPart.Fan_Pervane + 1;
+        private const int MirrorKey = (int)KitPart.Alarm_Kafa + 1;
         private const int HandrailMirrorKey = MirrorKey + 1;
         private const int KeyCount = HandrailMirrorKey + 1;
 
@@ -39,13 +39,13 @@ namespace ProjectProceduralPlaytime.World
         // Yalnızca bu kadar yakındaki örnekler gölge düşürür (gölgeli ışıkların menzili; bölüm 21).
         private const float ShadowRange = 45f + RebuildStep;
         private const int LampKey = (int)KitPart.Lamba_Floresan;
-        internal const string TubeMaterial = "Lamba_Tup", BulbMaterial = "Ampul";
+        internal const string TubeMaterial = "Lamba_Tup", BulbMaterial = "Ampul", AlarmMaterial = "Acil";
 
         // Her kare hesaplanan türler (KitMover) ve parlaklığa göre kovaları.
-        private static readonly KitPart[] MoverParts = { KitPart.Ampul_Ciplak, KitPart.Projektor, KitPart.Fan_Pervane };
-        private const int Levels = 3;
-        private readonly Matrix4x4[][] moverBuffers = new Matrix4x4[3 * Levels][];
-        private readonly int[] moverCounts = new int[3 * Levels];
+        private static readonly KitPart[] MoverParts = { KitPart.Ampul_Ciplak, KitPart.Projektor, KitPart.Fan_Pervane, KitPart.Alarm_Kafa };
+        private const int Levels = 4;
+        private readonly Matrix4x4[][] moverBuffers = new Matrix4x4[4 * Levels][];
+        private readonly int[] moverCounts = new int[4 * Levels];
         private readonly List<KitMover> movers = new List<KitMover>();
 
         // Collider'lar hedefe bundan yakın hücrelerde; bırakma mesafesi daha uzun (sınırda gidip gelmesin).
@@ -70,8 +70,8 @@ namespace ProjectProceduralPlaytime.World
         private readonly int[] casterCounts = new int[KeyCount];
         private readonly Matrix4x4[][] tubes = new Matrix4x4[LampPalette.BucketCount][];
         private readonly int[] tubeCounts = new int[LampPalette.BucketCount];
-        private readonly List<(Matrix4x4 Matrix, int Tint, float Phase, bool Steady)> flickering = new List<(Matrix4x4, int, float, bool)>();
-        private readonly List<(Vector3 Position, int Tint, float Phase, bool Steady)> farTubes = new List<(Vector3, int, float, bool)>();
+        private readonly List<(Matrix4x4 Matrix, int Tint, float Phase, bool Steady, LampSensor Sensor)> flickering = new List<(Matrix4x4, int, float, bool, LampSensor)>();
+        private readonly List<(Vector3 Position, int Tint, float Phase, bool Steady, LampSensor Sensor)> farTubes = new List<(Vector3, int, float, bool, LampSensor)>();
         private readonly HaloBatch halos;
         private readonly float tubeOut;
         // Menzilinin sonundaki örnekler: her kare uzaklığa göre ölçeklenip buffers'ın sonuna yazılır.
@@ -127,9 +127,24 @@ namespace ProjectProceduralPlaytime.World
             water = set.Water;
             Material tube = set.TryGet(KitPart.Lamba_Floresan, out KitPartData lamp) ? Array.Find(lamp.Materials, m => m != null && m.name == TubeMaterial) : null;
             Material bulb = set.TryGet(KitPart.Ampul_Ciplak, out KitPartData hanging) ? Array.Find(hanging.Materials, m => m != null && m.name == BulbMaterial) : null;
-            Palette = new LampPalette(planner.History, tube, bulb);
+            Material alarm = set.TryGet(KitPart.Alarm_Govde, out KitPartData siren) ? Array.Find(siren.Materials, m => m != null && m.name == AlarmMaterial) : null;
+            Palette = new LampPalette(planner.History, tube, bulb, alarm);
+            UseAlarmMaterial(KitPart.Alarm_Govde, AlarmMaterial);
+            UseAlarmMaterial(KitPart.Alarm_Kafa, BulbMaterial);
             for (int i = 0; i < moverBuffers.Length; i++) moverBuffers[i] = new Matrix4x4[16];
             for (int i = 0; i < tubes.Length; i++) tubes[i] = new Matrix4x4[16];
+        }
+
+        // Alarmın camı ve kafası kendi malzemesiyle çizilir: yalnızca olayda ışır.
+        private void UseAlarmMaterial(KitPart part, string name)
+        {
+            RenderParams[] list = materials[(int)part];
+            for (int i = 0; list != null && Palette.Alarm != null && i < list.Length; i++)
+            {
+                if (list[i].material == null || list[i].material.name != name) continue;
+                list[i].material = Palette.Alarm;
+                isBulb[(int)part][i] = false;
+            }
         }
 
         /// <summary>Kapalıyken çizilmez ve çarpışmaz; planlar durur.</summary>
@@ -182,6 +197,19 @@ namespace ProjectProceduralPlaytime.World
                 {
                     if ((slice.Merged.Position - from).sqrMagnitude <= range * range) output.Add(slice);
                 }
+            }
+        }
+
+        /// <summary>Görünen hücrelerin menzildeki alarmları.</summary>
+        public void CollectAlarms(List<KitAlarm> output, Vector3 from, float range)
+        {
+            if (!isEnabled) return;
+
+            range += RebuildStep;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || !Outage.Affects(Palette.Areas[view.Tint])) continue;
+                foreach (KitAlarm alarm in view.Alarms) if ((alarm.Position - from).sqrMagnitude <= range * range) output.Add(alarm);
             }
         }
 
@@ -272,7 +300,7 @@ namespace ProjectProceduralPlaytime.World
 
             foreach (ulong id in scratch)
             {
-                if (cache[id].Water != null) Object.Destroy(cache[id].Water);
+                foreach (WaterView w in cache[id].Waters) Object.Destroy(w.Mesh);
                 cache.Remove(id);
             }
         }
@@ -283,6 +311,7 @@ namespace ProjectProceduralPlaytime.World
             long start = Stopwatch.GetTimestamp();
             target = targetPosition;
             bool worked = PlanWithinBudget(start);
+            TickSensors();
             if (wasLive != Outage.IsLive) isDirty = true; // Yanan tüpler olay boyunca her kare kovalanır.
             if ((targetPosition - builtAt).sqrMagnitude > RebuildStep * RebuildStep) isDirty = true;
 
@@ -295,6 +324,12 @@ namespace ProjectProceduralPlaytime.World
                 Draw();
             }
             LastTickMs = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
+        }
+
+        // Oyuncunun içinde olduğu sensörlü koridorun dilimleri.
+        private void TickSensors()
+        {
+            for (int i = 0; i < shown.Count; i++) if (cache.TryGetValue(shown[i], out KitCellView view) && view.Sensor != null) view.Sensor.Tick(target, Time.time);
         }
 
         private bool PlanWithinBudget(long start)
@@ -337,22 +372,30 @@ namespace ProjectProceduralPlaytime.World
             var phases = new float[tubeStates.Length];
             int lamp = 0, tube = 0, special = 0;
             var moving = new List<KitMover>();
+            var alarms = new List<KitAlarm>();
+            LampSensor sensor = plan.HasSensor ? new LampSensor(bounds) : null;
             IReadOnlyList<KitLamp> lamps = plan.Lamps;
             for (int i = 0; i < placements.Count; i++)
             {
                 KitPart part = placements[i].Part;
 
-                // Kendi ışığı olan parçalar (acil lamba, projektör, fan) tavan lambalarından sonra, aynı sıradadır.
-                if (part == KitPart.Acil_Lamba || part == KitPart.Projektor || part == KitPart.Fan_Pervane)
+                // Kendi ışığı olan parçalar (alarm, projektör, fan) tavan lambalarından sonra, aynı sıradadır.
+                if (part == KitPart.Alarm_Kafa || part == KitPart.Projektor || part == KitPart.Fan_Pervane)
                 {
                     while (lamps[special].Kind <= KitLampKind.Bulb) special++;
                     KitLamp own = lamps[special++];
-                    moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, Palette.TintOf(area, own.Kind), own.State, PhaseOf(own)));
+                    bool isAlarm = part == KitPart.Alarm_Kafa;
+                    moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, isAlarm ? tint : Palette.TintOf(area, own.Kind), own.State, PhaseOf(own)));
+                    if (isAlarm)
+                    {
+                        Vector3 axis = KitCellView.ToVector(own.Facing);
+                        alarms.Add(new KitAlarm(cell.Id, KitCellView.ToVector(own.Position), Mathf.Atan2(-axis.z, axis.x) * Mathf.Rad2Deg + PhaseOf(own) * 360f));
+                    }
                 }
 
                 if (part == KitPart.Ampul_Ciplak)
                 {
-                    moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, Palette.TintOf(area, KitLampKind.Bulb), lamps[lamp].State, PhaseOf(lamps[lamp])));
+                    moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, Palette.TintOf(area, KitLampKind.Bulb), lamps[lamp].State, PhaseOf(lamps[lamp]), sensor));
                     lamp++;
                 }
 
@@ -367,7 +410,29 @@ namespace ProjectProceduralPlaytime.World
 
             float height = cell.Kind == CellKind.Stairwell ? StairLampHeight : (float)cell.Rooms[0].HeightMeters;
             return new KitCellView(cell.Id, plan, bounds, matrices, starts, tint, tubeStates, phases,
-                LampSlice.Split(SourcesOf(cell.Id, plan, height, area), bounds, LampLightSet.SliceMeters), water != null ? WaterMesh.Build(plan.Waters) : null, moving.ToArray());
+                LampSlice.Split(SourcesOf(cell.Id, plan, height, area, sensor), bounds, LampLightSet.SliceMeters), BuildWaters(cell.Id, plan), moving.ToArray(), alarms.ToArray(), sensor);
+        }
+
+        private WaterView[] BuildWaters(ulong cellId, KitPlan plan)
+        {
+            if (water == null || plan.Waters.Count == 0) return Array.Empty<WaterView>();
+
+            var result = new WaterView[plan.Waters.Count];
+            for (int i = 0; i < result.Length; i++)
+            {
+                KitWater source = plan.Waters[i];
+                ulong key = Core.Hashing.WorldHash.Mix64(cellId + 977UL * (ulong)(i + 1));
+                Vector4 drip = Vector4.zero;
+                if (source.Drip.HasValue)
+                {
+                    drip = KitCellView.ToVector(source.Drip.Value);
+                    drip.w = Mathf.Lerp(2f, 5f, ((key >> 16) & 0xFFFF) / 65535f);
+                }
+
+                result[i] = new WaterView(key, WaterMesh.Build(source), drip);
+            }
+
+            return result;
         }
 
         // Merdivende lambanın altındaki yürüme yüzeyi en çok bir kat aşağıdadır.
@@ -386,7 +451,7 @@ namespace ProjectProceduralPlaytime.World
             return (float)(h - Math.Floor(h));
         }
 
-        private LampSource[] SourcesOf(ulong cellId, KitPlan plan, float height, string area)
+        private LampSource[] SourcesOf(ulong cellId, KitPlan plan, float height, string area, LampSensor sensor)
         {
             var result = new List<LampSource>();
             IReadOnlyList<KitLamp> lamps = plan.Lamps;
@@ -395,7 +460,7 @@ namespace ProjectProceduralPlaytime.World
                 KitLamp a = lamps[i];
                 bool isPair = a.Pair >= 0 && i + 1 < lamps.Count && lamps[i + 1].Pair == a.Pair;
                 KitLamp b = isPair ? lamps[++i] : a;
-                if (!a.IsGlowing && !b.IsGlowing) continue;
+                if (a.Kind == KitLampKind.Alarm || !a.IsGlowing && !b.IsGlowing) continue; // Alarmın ışığı AlarmLightSet'tedir.
 
                 float share = isPair ? PairShare : 1f, steady = 0f, flicker = 0f;
                 Add(a);
@@ -407,7 +472,7 @@ namespace ProjectProceduralPlaytime.World
                 Vector3 facing = KitCellView.ToVector(a.Facing);
                 if (kind != KitLampKind.Tube && !isPair || kind == KitLampKind.Bulb)
                 {
-                    result.Add(SpecialSource(Core.Hashing.WorldHash.Mix64(cellId + (ulong)i), cellId, a, b, kind, facing, height, steady, flicker, tint, isPair, steady - steadyA, flicker - flickerA));
+                    result.Add(SpecialSource(Core.Hashing.WorldHash.Mix64(cellId + (ulong)i), cellId, a, b, kind, facing, height, steady, flicker, tint, isPair, steady - steadyA, flicker - flickerA, sensor));
                     continue;
                 }
 
@@ -415,7 +480,7 @@ namespace ProjectProceduralPlaytime.World
                 Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5) + facing * (onWall ? OffWall : BelowTube);
                 ulong id = Core.Hashing.WorldHash.Mix64(cellId + (ulong)i);
                 result.Add(new LampSource(id, cellId, position, onWall ? (facing + Vector3.down * WallDown).normalized : Vector3.down, height, steady, flicker,
-                    PhaseOf(a), tint, isPair, PhaseOf(b), steady - steadyA, flicker - flickerA));
+                    PhaseOf(a), tint, isPair, PhaseOf(b), steady - steadyA, flicker - flickerA, kind, sensor));
 
                 void Add(in KitLamp lamp)
                 {
@@ -431,7 +496,7 @@ namespace ProjectProceduralPlaytime.World
         private const float FanBehind = 0.25f, ProjectorUp = 0.1f, FanDown = 0.2f;
 
         private static LampSource SpecialSource(ulong id, ulong cellId, in KitLamp a, in KitLamp b, KitLampKind kind, Vector3 facing, float height, float steady, float flicker, int tint,
-            bool isPair, float steadyB, float flickerB)
+            bool isPair, float steadyB, float flickerB, LampSensor sensor)
         {
             Vector3 position = KitCellView.ToVector((a.Position + b.Position) * 0.5), direction = facing;
             if (kind == KitLampKind.Projector) direction = (facing + Vector3.up * ProjectorUp).normalized;
@@ -441,7 +506,7 @@ namespace ProjectProceduralPlaytime.World
                 direction = (facing + Vector3.down * FanDown).normalized;
             }
 
-            return new LampSource(id, cellId, position, direction, kind == KitLampKind.Bulb ? height : 3f, steady, flicker, PhaseOf(a), tint, isPair, PhaseOf(b), steadyB, flickerB, kind);
+            return new LampSource(id, cellId, position, direction, kind == KitLampKind.Bulb ? height : 3f, steady, flicker, PhaseOf(a), tint, isPair, PhaseOf(b), steadyB, flickerB, kind, kind == KitLampKind.Bulb ? sensor : null);
         }
 
         // Motorun duvarları gibi iri parçalar gölge düşürür; lamba gövdesi, kelepçe, ayak, vana, ızgara düşürmez.
@@ -459,7 +524,8 @@ namespace ProjectProceduralPlaytime.World
                 case KitPart.Tutamak_Ayak:
                 case KitPart.Moloz_Serpinti:
                 case KitPart.Ampul_Ciplak:
-                case KitPart.Acil_Lamba:
+                case KitPart.Alarm_Govde:
+                case KitPart.Alarm_Kafa:
                     return false;
                 default:
                     return true;
@@ -516,7 +582,6 @@ namespace ProjectProceduralPlaytime.World
                 case KitPart.Kanal_Duz:
                 case KitPart.Ray_Duz:
                 case KitPart.Ampul_Ciplak:
-                case KitPart.Acil_Lamba:
                     return LampRange;
                 case KitPart.Kablo_Demet:
                 case KitPart.Korkuluk_Dikme:
@@ -646,7 +711,7 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
-        private static bool IsMover(int key) => key == (int)KitPart.Ampul_Ciplak || key == (int)KitPart.Projektor || key == (int)KitPart.Fan_Pervane;
+        private static bool IsMover(int key) => key == (int)KitPart.Ampul_Ciplak || key == (int)KitPart.Projektor || key == (int)KitPart.Fan_Pervane || key == (int)KitPart.Alarm_Kafa;
 
         private void CollectMovers(KitCellView view)
         {
@@ -656,15 +721,14 @@ namespace ProjectProceduralPlaytime.World
                 float squared = (at - target).sqrMagnitude, range = LampRange + RebuildStep;
                 if (squared > range * range) continue;
 
-                if (isLampLit && mover.Part != KitPart.Fan_Pervane && mover.State <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
+                if (isLampLit && mover.Part != KitPart.Fan_Pervane && mover.Part != KitPart.Alarm_Kafa && mover.State <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
                 {
                     Vector3 light = mover.Part == KitPart.Ampul_Ciplak ? Vector3.down * (float)KitPlanner.BulbDrop : (Vector3)mover.Matrix.GetColumn(2) * tubeOut;
-                    farTubes.Add((at + light, mover.Tint, mover.Phase, mover.State == KitLampState.Lit));
+                    farTubes.Add((at + light, mover.Tint, mover.Phase, mover.State == KitLampState.Lit, mover.Sensor));
                 }
 
-                // Acil lambanın modeli durağandır; yalnızca halesi buradan gelir.
                 float drawn = ranges[(int)mover.Part] + RebuildStep;
-                if (mover.Part != KitPart.Acil_Lamba && squared <= drawn * drawn) movers.Add(mover);
+                if (squared <= drawn * drawn) movers.Add(mover);
             }
         }
 
@@ -674,7 +738,7 @@ namespace ProjectProceduralPlaytime.World
             if (movers.Count == 0) return 0;
 
             Array.Clear(moverCounts, 0, moverCounts.Length);
-            float time = Time.time;
+            float time = Time.time, alarmDegrees = Outage.AlarmDegrees(time);
             for (int i = 0; i < movers.Count; i++)
             {
                 KitMover mover = movers[i];
@@ -682,8 +746,9 @@ namespace ProjectProceduralPlaytime.World
                 if (scale <= 0.01f) continue;
 
                 int level = !isLampLit ? 2 : mover.State > KitLampState.Flickering ? 0 : Outage.Index(Palette.Areas[mover.Tint], mover.State == KitLampState.Lit, mover.Phase, time);
+                if (isLampLit && mover.Sensor != null) level = mover.Sensor.Limit(level, mover.Sensor.SliceOf(mover.Matrix.GetColumn(3)), mover.Phase, time);
                 int bucket = Array.IndexOf(MoverParts, mover.Part) * Levels + level;
-                Matrix4x4 m = mover.At(time);
+                Matrix4x4 m = mover.At(time, alarmDegrees);
                 if (scale < 1f) m *= Matrix4x4.Scale(Vector3.one * scale);
                 if (moverBuffers[bucket].Length == moverCounts[bucket]) Array.Resize(ref moverBuffers[bucket], moverBuffers[bucket].Length * 2);
                 moverBuffers[bucket][moverCounts[bucket]++] = m;
@@ -720,10 +785,11 @@ namespace ProjectProceduralPlaytime.World
                 var state = (KitLampState)view.Tubes[i];
                 if (state <= KitLampState.Flickering && squared > (HaloFrom - RebuildStep) * (HaloFrom - RebuildStep))
                 {
-                    farTubes.Add(((Vector3)m.GetColumn(3) + (Vector3)m.GetColumn(2) * tubeOut, view.Tint, view.Phases[i], state == KitLampState.Lit));
+                    farTubes.Add(((Vector3)m.GetColumn(3) + (Vector3)m.GetColumn(2) * tubeOut, view.Tint, view.Phases[i], state == KitLampState.Lit, view.Sensor));
                 }
 
-                if (state == KitLampState.Flickering || (wasLive && state == KitLampState.Lit)) flickering.Add((m, view.Tint, view.Phases[i], state == KitLampState.Lit));
+                bool isLive = wasLive || view.Sensor != null;
+                if (state == KitLampState.Flickering || (isLive && state == KitLampState.Lit)) flickering.Add((m, view.Tint, view.Phases[i], state == KitLampState.Lit, view.Sensor));
                 else AddTube(LampPalette.BucketOf(view.Tint, state == KitLampState.Lit ? 2 : 0), tubeCounts, m);
             }
         }
@@ -740,8 +806,8 @@ namespace ProjectProceduralPlaytime.World
             Array.Copy(tubeCounts, frameTubes, tubeCounts.Length);
             for (int i = 0; i < flickering.Count; i++)
             {
-                (Matrix4x4 matrix, int tint, float phase, bool steady) = flickering[i];
-                AddTube(LampPalette.BucketOf(tint, Outage.Index(Palette.Areas[tint], steady, phase, Time.time)), frameTubes, matrix);
+                (Matrix4x4 matrix, int tint, float phase, bool steady, LampSensor sensor) = flickering[i];
+                AddTube(LampPalette.BucketOf(tint, LevelOf(tint, steady, phase, sensor, matrix.GetColumn(3))), frameTubes, matrix);
             }
 
             int calls = 0;
@@ -762,14 +828,20 @@ namespace ProjectProceduralPlaytime.World
             return calls;
         }
 
+        private int LevelOf(int tint, bool steady, float phase, LampSensor sensor, Vector3 at)
+        {
+            int level = Outage.Index(Palette.Areas[tint], steady, phase, Time.time);
+            return sensor != null ? sensor.Limit(level, sensor.SliceOf(at), phase, Time.time) : level;
+        }
+
         private void DrawHalos()
         {
             halos.Clear();
             for (int i = 0; i < farTubes.Count; i++)
             {
-                (Vector3 position, int tint, float phase, bool steady) = farTubes[i];
+                (Vector3 position, int tint, float phase, bool steady, LampSensor sensor) = farTubes[i];
                 float share = Mathf.InverseLerp(HaloFrom, HaloFull, Vector3.Distance(position, target));
-                share *= Outage.Level(Palette.Areas[tint], steady, phase, Time.time);
+                share *= LampFlicker.Level(LevelOf(tint, steady, phase, sensor, position));
                 if (share <= 0f) continue;
 
                 Color c = Palette.Linear[tint];
@@ -783,6 +855,7 @@ namespace ProjectProceduralPlaytime.World
 
         private void Draw()
         {
+            if (wasLive || Outage.IsLive) Palette.ShowAlarm(Outage.AlarmLevel(Time.time));
             int calls = 0;
             for (int key = 0; key < KeyCount; key++)
             {
@@ -834,20 +907,46 @@ namespace ProjectProceduralPlaytime.World
         private int DrawWater()
         {
             VisibleWater = 0;
+            int calls = 0;
             if (water == null || !isLampLit) return 0;
 
             var p = new RenderParams(water) { shadowCastingMode = ShadowCastingMode.Off, receiveShadows = true, renderingLayerMask = uint.MaxValue };
             for (int i = 0; i < shown.Count; i++)
             {
-                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Water == null || view.Bounds.SqrDistance(target) > WaterRange * WaterRange) continue;
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Waters.Length == 0 || view.Bounds.SqrDistance(target) > WaterRange * WaterRange) continue;
 
-                p.worldBounds = view.Water.bounds;
-                Graphics.RenderMesh(p, view.Water, 0, Matrix4x4.identity);
+                bool isSeen = view.Bounds.SqrDistance(target) <= WaterSeenRange * WaterSeenRange;
                 VisibleWater++;
+                foreach (WaterView w in view.Waters)
+                {
+                    float since = 0f;
+                    if (waterSeen.TryGetValue(w.Key, out float first)) since = Time.time - first;
+                    else if (isSeen) waterSeen.Add(w.Key, Time.time);
+
+                    waterProperties.SetFloat(GrowthId, w.Growth(since));
+                    waterProperties.SetVector(DripId, w.Drip);
+                    p.matProps = waterProperties;
+                    p.worldBounds = w.Mesh.bounds;
+                    Graphics.RenderMesh(p, w.Mesh, 0, Matrix4x4.identity);
+                    calls++;
+                }
             }
 
-            return VisibleWater;
+            return calls;
         }
+
+        /// <summary>Su şeklinin şu anki boyu (0.35-1); hiç görülmediyse ilk boyu (testler).</summary>
+        internal float WaterGrowthOf(ulong cellId, int index)
+        {
+            WaterView w = cache[cellId].Waters[index];
+            return w.Growth(waterSeen.TryGetValue(w.Key, out float first) ? Time.time - first : 0f);
+        }
+
+        // Suyun ilk görüldüğü an; oturum boyunca durur: dönünce su küçülmez.
+        private const float WaterSeenRange = 30f;
+        private static readonly int GrowthId = Shader.PropertyToID("_Growth"), DripId = Shader.PropertyToID("_Drip");
+        private readonly Dictionary<ulong, float> waterSeen = new Dictionary<ulong, float>();
+        private readonly MaterialPropertyBlock waterProperties = new MaterialPropertyBlock();
 
         private const float WaterRange = 90f;
         private readonly Material water;
@@ -930,7 +1029,7 @@ namespace ProjectProceduralPlaytime.World
         public void Destroy()
         {
             halos.Destroy();
-            foreach (KitCellView view in cache.Values) if (view.Water != null) Object.Destroy(view.Water);
+            foreach (KitCellView view in cache.Values) foreach (WaterView w in view.Waters) Object.Destroy(w.Mesh);
             if (colliderRoot != null) Object.Destroy(colliderRoot);
             Palette.Destroy();
         }

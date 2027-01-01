@@ -26,6 +26,8 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Alan başına ikinci kit satırı: su, tutamak, havalandırma, ray, eşya, ışıklı parçalar.")]
         [SerializeField] private KitDecorRuleData[] decor = Array.Empty<KitDecorRuleData>();
 
+        [SerializeField, HideInInspector] private int decorVersion;
+
         [Tooltip("Tutamak_Uc'un X'te aynası; menü üretir.")]
         [SerializeField] private Mesh mirroredHandrailEnd;
 
@@ -79,6 +81,16 @@ namespace ProjectProceduralPlaytime.World
         public void FillDefaultDecor()
         {
             decor = Array.ConvertAll(DefaultIds, id => new KitDecorRuleData(id, KitDecorRule.DefaultOf(id)));
+            decorVersion = DecorVersion;
+        }
+
+        private const int DecorVersion = 1;
+
+        /// <summary>Eski satırlara sonradan gelen sayıları ekler (menü çağırır); öbür değişiklikler kalır.</summary>
+        public void UpgradeDecor()
+        {
+            if (decorVersion < 1) foreach (KitDecorRuleData row in decor) row.UpgradeFloorAndLamps();
+            decorVersion = DecorVersion;
         }
 
         /// <summary>Işık sayıları boş olan alan satırlarını doldurur (menü çağırır).</summary>

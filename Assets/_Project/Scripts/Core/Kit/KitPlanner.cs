@@ -136,7 +136,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private readonly List<(int T, int Side)> cables = new List<(int, int)>(16);
         private readonly List<(int Low, int High)> floorHoles = new List<(int, int)>(2);
         private KitDecorRule rule = KitDecorRule.None;
-        private ulong bulbHash;
+
+        // Parçanın bütün hücrelerinde tavan lambası aynı türdür: ya hepsi floresan ya hepsi ampul.
+        private bool hasBulbs;
 
         public KitPlan Plan(StructureCell cell)
         {
@@ -151,7 +153,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             cables.Clear();
             wear = context.Piece.Wear;
             rule = history.DecorOf(context.Piece.AreaId);
-            bulbHash = history.HashOf(cell.Id, HashChannel.KitDecorLamps);
+            hasBulbs = context.Coverage != KitCoverage.Stairs && SiteRandom.Pick(history.HashOf(context.PieceId, HashChannel.KitLampType), 0, 100) < rule.BulbPercent;
             double path = -1.0;
             if (context.Coverage == KitCoverage.Stairs)
             {
@@ -172,9 +174,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 lampStates.Apply(lamps, history.HashOf(cell.Id, HashChannel.KitLampState), history.RuleOf(context.Piece.AreaId).Lighting, path);
             }
 
-            if (rule.HasEmergency) decor.AddEmergency(cell, context);
+            if (rule.HasEmergency) decor.AddAlarms(cell, context);
             lamps.AddRange(decor.Lamps);
-            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray(), decor.Waters);
+            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray(), decor.Waters, decor.HasSensor);
         }
 
         /// <summary>Bozuk lamba olasılığı, on binde.</summary>
@@ -289,11 +291,12 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
             Vec3 at = At(Meters(t), Meters(s), Meters(height));
 
-            // Floresanın yerine çıplak ampul: karşılıklı çift birlikte değişir; lambanın durumu aynı kalır.
-            if (!isBroken && SiteRandom.Pick(bulbHash, pair >= 0 ? 5000 + pair : lamps.Count, 100) < rule.BulbPercent)
+            // Floresanın yerine çıplak ampul; lambanın durumu (kırık dahil) aynı kalır.
+            if (hasBulbs)
             {
                 placements.Add(new KitPlacement(KitPart.Ampul_Ciplak, at, alongX ? 0 : 3));
-                lamps.Add(new KitLamp(at - new Vec3(0, BulbDrop, 0), new Vec3(0, -1, 0), new Vec3(0, -1, 0), KitLampState.Lit, pair, KitLampKind.Bulb));
+                lamps.Add(new KitLamp(at - new Vec3(0, BulbDrop, 0), new Vec3(0, -1, 0), new Vec3(0, -1, 0),
+                    isBroken ? KitLampState.Broken : KitLampState.Lit, pair, KitLampKind.Bulb));
                 lampStates.Add(row, Meters(t));
                 return;
             }
