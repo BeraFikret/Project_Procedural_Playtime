@@ -17,7 +17,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
     /// Ucu açık taşıyıcı ayakta sonsuz düşüş (DESIGN.md bölüm 19): en alt kapının sahanlığının ucundan (korkuluğun ötesi)
     /// atlanır. Tam 4 taşınma, sonra son basılan sahanlık (~18 s); hiçbir şeye çarpmaz, hız (en çok 60 m/sn) ve bakış
     /// sürekli; taşınma karesinden önce ve sonra yaklaşmış sisin içinde kapı, rampa, catwalk ya da küp yoktur ve görünen
-    /// parça kümesi (kameraya göre) aynıdır. Noclip açıkken taşınma ve dönüş yok. Uzak halka açık (sahnedeki gibi).
+    /// parça kümesi (kameraya göre) aynıdır; o karelerde sisin içinde ışık ve hale de yoktur. Noclip açıkken taşınma ve dönüş yok. Uzak halka açık (sahnedeki gibi).
     /// </summary>
     public sealed class OpenShaftFallTests : StructureTestBase
     {
@@ -39,7 +39,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             float startX = body.position.x, startZ = body.position.z;
             float previousVy = 0f, previousDepth = fall.FogDepthMeters, previousFog = fall.FogEndMeters, top = 0f, worstMs = 0f;
             float worstFogStep = 0f, fogAtWrap = 0f;
-            int frames = 0, wraps = 0, mismatched = 0, contentInFog = 0;
+            int frames = 0, wraps = 0, mismatched = 0, contentInFog = 0, glowInFog = 0;
+            int glowBefore = GlowWithin(fall.FogEndMeters);
+            Assert.That(glowBefore, Is.GreaterThan(0), "atlarken hiç ışık görünmüyor (deney boş)");
             HashSet<(ulong, int, int, int)> before = Snapshot(fall.FogEndMeters, open.WrapStepMeters, out bool contentBefore);
             float start = Time.time;
             int seenWraps = fall.WrapCount;
@@ -62,6 +64,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 float fog = fall.FogEndMeters;
                 Assert.That(RenderSettings.fogEndDistance, Is.EqualTo(fog).Within(0.01f), "sis uygulanmadı");
                 Assert.That(RenderSettings.fogStartDistance, Is.EqualTo(fall.FogStartMeters).Within(0.01f), "sis başlangıcı uygulanmadı");
+                int glow = GlowWithin(fog);
                 HashSet<(ulong, int, int, int)> now = Snapshot(fog, open.WrapStepMeters, out bool content);
                 if (fall.WrapCount != seenWraps)
                 {
@@ -69,6 +72,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     wraps++;
                     fogAtWrap = Mathf.Max(fogAtWrap, Mathf.Max(fog, previousFog));
                     if (contentBefore || content) contentInFog++;
+                    glowInFog += glowBefore + glow;
                     Assert.That(fog, Is.EqualTo(previousFog).Within(0.01f), "sis taşınma karesinde değişti");
 
                     // Kameraya göre aynı küme (sisin bitişi içinde): akış taşınma karesinde aynı parçaları gösterir, yeni yerden
@@ -95,6 +99,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
                 before = now;
                 contentBefore = content;
+                glowBefore = glow;
                 previousFog = fog;
                 previousDepth = fall.FogDepthMeters;
             }
@@ -103,12 +108,13 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             int wrapsAtReturn = fall.WrapCount;
             yield return new WaitForSeconds(0.5f);
             TestContext.WriteLine($"{frames} kare, {wrapsAtReturn} taşınma, {total:F2} s sonra son sahanlıkta (uzaklık {(body.position - safe).magnitude:F2} m); " +
-                                  $"en yüksek düşme hızı {top:F1} m/sn, taşınmada sis bitişi {fogAtWrap:F0} m, sisin içinde içerik {contentInFog}, " +
+                                  $"en yüksek düşme hızı {top:F1} m/sn, taşınmada sis bitişi {fogAtWrap:F0} m, sisin içinde içerik {contentInFog}, ışık ve hale {glowInFog}, " +
                                   $"küme farkı {mismatched}, sisin derinliğe göre en büyük fazla adımı {worstFogStep:F3} m, akışın en uzun karesi {worstMs:F2} ms; dönünce sis {RenderSettings.fogStartDistance:F0}-{RenderSettings.fogEndDistance:F0} m");
             Assert.That(wrapsAtReturn, Is.EqualTo(open.WrapRepeats), "taşınma sayısı");
             Assert.That(top, Is.LessThanOrEqualTo(60.01f), "düşme hızı");
             Assert.That(top, Is.GreaterThan(59f), "düşme hızı sınıra varmadı");
             Assert.That(contentInFog, Is.Zero, "taşınma karesinden önce ya da sonra sisin içinde kapı, rampa, catwalk ya da küp");
+            Assert.That(glowInFog, Is.Zero, "taşınma karesinden önce ya da sonra sisin içinde ışık ya da hale");
             Assert.That(mismatched, Is.Zero, "taşınma karesinde görünen parça kümesi değişti");
             Assert.That(fogAtWrap, Is.EqualTo(open.FogNearEndMeters).Within(0.01f), "taşınmada sis yaklaşmamış");
             Assert.That(worstFogStep, Is.LessThan(0.05f), "sis sıçradı");
@@ -193,6 +199,19 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.That((targetObject.transform.position - top).magnitude, Is.LessThan(1f), "N en yakın ayağa ışınlamadı");
         }
 
+        // Sisin bitişi içinde ışık veren lamba, hale ve ışığın aydınlattığı yer (menzili) sayısı.
+        private readonly List<(Vector3 Position, float Reach)> glows = new List<(Vector3, float)>();
+
+        private int GlowWithin(float fogEnd)
+        {
+            glows.Clear();
+            streamer.CollectSupportGlow(glows);
+            Vector3 eye = body.position + Vector3.up * 0.6f;
+            int count = 0;
+            foreach ((Vector3 position, float reach) in glows) if (Vector3.Distance(eye, position) - reach < fogEnd) count++;
+            return count;
+        }
+
         private bool AnyBuilt()
         {
             foreach (FacilitySupport s in streamer.Growth.Ledger.Facility.Supports) if (s.IsBuilt) return true;
@@ -205,7 +224,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             var library = LoadSceneLibrary();
             Assert.IsNotNull(library, "sahnenin modül kütüphanesi yok");
-            CreateStreamer(withBody: true, farRange: 512f, definition: Core.Sites.WorldDefinition.Facility, modules: library, seed: LegSeed);
+            CreateStreamer(withBody: true, farRange: 512f, definition: Core.Sites.WorldDefinition.Facility, modules: library, seed: LegSeed, kit: KitTestAssets.LoadKit());
             body.isKinematic = true;
             yield return WaitUntilIdle();
 

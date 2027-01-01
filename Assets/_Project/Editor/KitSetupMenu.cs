@@ -17,6 +17,7 @@ namespace ProjectProceduralPlaytime.EditorTools
     {
         private const string ModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti.fbx";
         private const string KitPath = "Assets/_Project/Models/Kit/Koridor_Kiti.asset";
+        private const string HaloShaderPath = "Assets/_Project/Shaders/LampHalo.shader";
         private const string MaterialsRoot = "Assets/_Project/Materials";
         private const string MaterialsFolder = MaterialsRoot + "/Kit";
         private const string ScenePath = "Assets/_Project/Scenes/SampleScene.unity";
@@ -74,6 +75,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             if (set.AreaCount == 0) set.FillDefaultAreas();
             set.FillMissingLighting();
+            set.UseHaloShader(AssetDatabase.LoadAssetAtPath<Shader>(HaloShaderPath));
             EditorUtility.SetDirty(set);
             AssetDatabase.SaveAssets();
             AssignToScene();

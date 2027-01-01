@@ -7,7 +7,8 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>
     /// Sis, ortam ışığı ve kamera arka planı. Sis mesafesi yükleme yarıçapından hesaplanır;
     /// böylece chunk'ların belirmesi sisin arkasında kalır. Lambalar yanarken (tesis) güneş kapalıdır; ortam ışığı ve sis
-    /// rengi oyuncunun alanından gelir ve yumuşak geçer (DESIGN.md bölüm 21).
+    /// rengi oyuncunun alanından gelir ve yumuşak geçer; taşıyıcı ayakta zifiri karanlıktır, oraya geçiş süreye değil
+    /// konuma bağlıdır (DESIGN.md bölüm 21).
     /// </summary>
     public class WorldAtmosphere : MonoBehaviour
     {
@@ -28,9 +29,13 @@ namespace ProjectProceduralPlaytime.World
         // Alanın ortam ışığı (LINEAR, tablodan) yönlere bu paylarla bölünür; sis, uzaktaki yüzeyin tonundadır.
         private const float SkyShare = 1f, EquatorShare = 0.8f, GroundShare = 0.6f, FogShare = 0.45f;
 
-        // Taşıyıcı ayak ve büyük kapı ağzı: lamba yok, nötr görünümün biraz koyusu (LINEAR çarpan).
-        private const float SupportShare = 0.7f;
         private const float BlendSeconds = 2f;
+
+        // Ayağın sisi ve arka planı hafif soğuk (LINEAR, parlaklıkla çarpılır).
+        private static readonly Color SupportTint = new Color(0.8f, 1f, 1.05f);
+
+        // Bir karede bundan uzağa giden hedef ışınlanmıştır: karanlık hemen yerine oturur.
+        private const float TeleportMeters = 30f;
 
         [SerializeField] private WorldStreamerBase streamer;
         [Tooltip("Gökyüzü ışığı (Directional Light). Yeraltına girmesini tavan plakalarının gölgesi engeller.")]
@@ -58,7 +63,11 @@ namespace ProjectProceduralPlaytime.World
         private Look from, to, shown;
         private float blend = 1f;
         private bool isLit;
-        private (int Kelvin, float Ambient, bool IsSupport) known;
+        private (int Kelvin, float Ambient) known;
+
+        // Ayağın karanlığı (0-1): konumdan gelir; yalnızca galeriden yan odaya geçince ve uçarken hızı sınırlanır.
+        private float darkness;
+        private Vector3 lastTarget;
 
         /// <summary>Referansları koddan verir (testler ve sahne kurulum script'i için).</summary>
         public void Configure(WorldStreamerBase streamer, Light sun, Camera targetCamera)
@@ -97,6 +106,8 @@ namespace ProjectProceduralPlaytime.World
                 ReadTarget();
                 from = shown = to;
                 blend = 1f;
+                darkness = facility.SupportDarkness;
+                lastTarget = facility.TargetPosition;
                 Show();
                 return;
             }
@@ -109,34 +120,34 @@ namespace ProjectProceduralPlaytime.World
                 blend = 0f;
             }
 
-            if (blend >= 1f) return;
+            bool changed = UpdateDarkness();
+            if (blend >= 1f && !changed) return;
 
-            blend = Mathf.Min(1f, blend + Time.deltaTime / BlendSeconds);
+            // Zifiri karanlıkta alanın ışığı görünmez: geçiş beklemeden biter.
+            blend = darkness >= 1f ? 1f : Mathf.Min(1f, blend + Time.deltaTime / BlendSeconds);
             shown = Look.Lerp(from, to, Mathf.SmoothStep(0f, 1f, blend));
             Show();
         }
 
-        // Oyuncunun alanı değiştiyse yeni hedefi kurar. Alanı olmayan yerde (hücreler arası an) eskisi sürer.
+        private bool UpdateDarkness()
+        {
+            float target = facility.SupportDarkness, before = darkness;
+            Vector3 position = facility.TargetPosition;
+            bool teleported = (position - lastTarget).sqrMagnitude > TeleportMeters * TeleportMeters;
+            lastTarget = position;
+            darkness = teleported ? target : Mathf.MoveTowards(darkness, target, Time.deltaTime / BlendSeconds);
+            return darkness != before;
+        }
+
+        // Oyuncunun alanı değiştiyse yeni hedefi kurar. Alanı olmayan yerde (ayak, hücreler arası an) eskisi sürer.
         private bool ReadTarget()
         {
-            if (!facility.TryGetLighting(out Core.Kit.KitLighting lighting, out bool isSupport)) return false;
+            if (!facility.TryGetLighting(out Core.Kit.KitLighting lighting, out bool isSupport) || isSupport) return false;
 
-            (int, float, bool) key = isSupport ? (0, 0f, true) : (lighting.Kelvin, (float)lighting.Ambient, false);
+            (int, float) key = (lighting.Kelvin, (float)lighting.Ambient);
             if (key.Equals(known) && to.Sky.a > 0f) return false;
 
             known = key;
-            if (isSupport)
-            {
-                to = new Look
-                {
-                    Sky = AmbientSky.linear * SupportShare,
-                    Equator = AmbientEquator.linear * SupportShare,
-                    Ground = AmbientGround.linear * SupportShare,
-                    Fog = FogColor.linear * SupportShare,
-                };
-                return true;
-            }
-
             Color ambient = LampPalette.LinearTint(lighting) * (float)lighting.Ambient;
             to = new Look { Sky = ambient * SkyShare, Equator = ambient * EquatorShare, Ground = ambient * GroundShare, Fog = ambient * FogShare };
             return true;
@@ -144,10 +155,12 @@ namespace ProjectProceduralPlaytime.World
 
         private void Show()
         {
-            RenderSettings.ambientSkyColor = Opaque(shown.Sky);
-            RenderSettings.ambientEquatorColor = Opaque(shown.Equator);
-            RenderSettings.ambientGroundColor = Opaque(shown.Ground);
-            Color fog = Opaque(shown.Fog);
+            SupportLightData leg = facility.SupportLight;
+            Color dark = leg != null ? SupportTint * leg.Ambient : Color.black;
+            RenderSettings.ambientSkyColor = Opaque(Color.Lerp(shown.Sky, dark * SkyShare, darkness));
+            RenderSettings.ambientEquatorColor = Opaque(Color.Lerp(shown.Equator, dark * EquatorShare, darkness));
+            RenderSettings.ambientGroundColor = Opaque(Color.Lerp(shown.Ground, dark * GroundShare, darkness));
+            Color fog = Opaque(Color.Lerp(shown.Fog, leg != null ? SupportTint * leg.Fog : Color.black, darkness));
             RenderSettings.fogColor = fog;
             if (view != null) view.backgroundColor = fog;
         }

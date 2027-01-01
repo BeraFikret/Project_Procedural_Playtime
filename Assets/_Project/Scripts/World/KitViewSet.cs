@@ -32,7 +32,7 @@ namespace ProjectProceduralPlaytime.World
         // Yalnızca bu kadar yakındaki örnekler gölge düşürür (gölgeli ışıkların menzili; bölüm 21).
         private const float ShadowRange = 25f + RebuildStep;
         private const int LampKey = (int)KitPart.Lamba_Floresan;
-        private const string TubeMaterial = "Lamba_Tup";
+        internal const string TubeMaterial = "Lamba_Tup";
 
         // Collider'lar hedefe bundan yakın hücrelerde; bırakma mesafesi daha uzun (sınırda gidip gelmesin).
         private const float ColliderRange = 48f, ColliderRelease = 60f;

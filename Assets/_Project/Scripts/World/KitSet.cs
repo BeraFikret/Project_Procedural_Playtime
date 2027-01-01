@@ -23,6 +23,14 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Alan başına temel yıpranma, kablo tavası ve boru şansı.")]
         [SerializeField] private KitAreaRuleData[] areas = Array.Empty<KitAreaRuleData>();
 
+        [Tooltip("Taşıyıcı ayağın ışık satırı: zifiri karanlık ve seyrek lambalar.")]
+        [SerializeField] private SupportLightData support = new SupportLightData();
+
+        [Tooltip("Lamba halelerinin shader'ı (Shaders/LampHalo); menü doldurur.")]
+        [SerializeField] private Shader haloShader;
+
+        public SupportLightData Support => support;
+        public Shader HaloShader => haloShader;
         public bool Turn180 => turn180;
         public Mesh MirroredRailEnd => mirroredRailEnd;
         public int PartCount => parts.Length;
@@ -35,6 +43,9 @@ namespace ProjectProceduralPlaytime.World
             this.mirroredRailEnd = mirroredRailEnd;
             this.turn180 = turn180;
         }
+
+        /// <summary>Menü için.</summary>
+        public void UseHaloShader(Shader shader) => haloShader = shader;
 
         /// <summary>Alan tablosunu başlangıç verisiyle doldurur (menü, tablo boşsa çağırır).</summary>
         public void FillDefaultAreas()

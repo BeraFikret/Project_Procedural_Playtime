@@ -376,3 +376,17 @@ MonoBehaviour:
     ambient: 0.015
     darkPercent: 70
     flickerPercent: 10
+  support:
+    ambient: 0.004
+    fog: 0.001
+    fadeMeters: 80
+    lampColor: {r: 0.86, g: 1, b: 0.97, a: 1}
+    doorPower: 34
+    doorRange: 28
+    smallPower: 9
+    halo: 1
+    fillPower: 0.14
+    fillRange: 4
+    dustCount: 150
+    dustBrightness: 1
+  haloShader: {fileID: 4800000, guid: d92142373a6b4f644812c65f6dec6b8e, type: 3}

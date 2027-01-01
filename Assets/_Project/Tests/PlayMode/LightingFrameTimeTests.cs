@@ -37,6 +37,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.IsTrue(player.GetComponent<NoclipController>().JumpToNearestSupport(true, out FacilitySupport support), "ayak yok");
             Vector3 at = player.transform.position;
             yield return Measure("ayak", at, at + new Vector3(3f, -2f, 1f));
+
+            // En ağır bakış: sahanlıktan ayağın ortasına ve aşağıya (bütün kapı ışıkları, haleler, toz).
+            Core.Structures.PrismRoom leg = streamer.Growth.Ledger.Pieces[support.PieceIndex].Cells[0].Rooms[0];
+            yield return Measure("ayak (ortaya)", at, new Vector3((float)leg.CenterXMeters, at.y - 30f, (float)leg.CenterZMeters));
+            TestContext.WriteLine($"ayakta {streamer.SupportLightCount} ışık, {streamer.SupportShadowedCount} gölgeli; yönetici {streamer.LastSupportLightMs:F3} ms");
         }
 
         private IEnumerator Measure(string name, Vector3 eye, Vector3 look)
