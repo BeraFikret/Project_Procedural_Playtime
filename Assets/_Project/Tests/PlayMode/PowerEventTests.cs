@@ -119,7 +119,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     float beam = outage.FlashlightLevel(time);
                     changed |= last[40] >= 0f && beam != last[40];
                     last[40] = beam;
-                    Assert.Greater(beam, 0f, "fener tamamen söndü");
+                    Assert.That(beam, Is.InRange(0f, 1f), "fener");
                     wasDark |= sum == 0f;
                     hadFlicker |= sum > 0f && sum < 30f;
                     if (changed) changes.Add(time);
@@ -128,6 +128,55 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Assert.IsTrue(wasDark && hadFlicker, "olay görünmedi");
                 for (int i = 3; i < changes.Count; i++) Assert.Greater(changes[i] - changes[i - 3], 1f, $"seed {seed}: saniyede 3'ten çok değişim");
             }
+        }
+
+        // Patlamalar: 0.4-3 sn ara, 2-7 kesinti (0.03-0.15 sn, 0-0.5), bazen 0.5-1.5 sn 0.05; en az %55 yanar; ritim yok.
+        [Test]
+        public void Fener_OlaydaDuzensizKesilir_EnAzYuzde55Yanar()
+        {
+            int longOnes = 0;
+            float least = 1f;
+            for (uint seed = 1; seed <= 200; seed++)
+            {
+                float seconds = 10f + seed % 26;
+                var outage = new LampOutage();
+                outage.SetAreas(new[] { "a" });
+                outage.Begin(seed * 7919u, 0f, 0f, seconds, 1f, 2f, 1f);
+                int lit = 0, all = 0, cuts = 0;
+                float last = 1f, since = 0f, gapFrom = 0f;
+                var gaps = new List<float>();
+                for (float time = 0f; time < seconds; time += 0.002f, all++)
+                {
+                    float level = outage.FlashlightLevel(time);
+                    if (level >= 1f) lit++;
+                    if (level == last) continue;
+
+                    if (last < 1f)
+                    {
+                        cuts++;
+                        float length = time - since;
+                        if (last == FlashlightBursts.Dim && length > 0.2f) longOnes++;
+                        else Assert.That(last, Is.InRange(0f, 0.5f), $"seed {seed}");
+                        Assert.Less(length, 1.66f, $"seed {seed}: kesinti");
+                        gapFrom = time;
+                    }
+                    else if (time - gapFrom > 0.35f) gaps.Add(time - gapFrom);
+
+                    last = level;
+                    since = time;
+                }
+
+                least = Mathf.Min(least, lit / (float)all);
+                Assert.Greater(cuts, 4, $"seed {seed}: kesinti yok");
+                Assert.That(lit / (float)all, Is.GreaterThanOrEqualTo(0.55f), $"seed {seed}: yanan pay");
+                float mean = 0f, spread = 0f;
+                foreach (float g in gaps) mean += g / gaps.Count;
+                foreach (float g in gaps) spread += Mathf.Abs(g - mean) / gaps.Count;
+                if (gaps.Count > 3) Assert.Greater(spread, 0.1f * mean, $"seed {seed}: aralıklar eşit (ritim)");
+            }
+
+            TestContext.WriteLine($"en az yanan pay {least:P0}, uzun sönüklük {longOnes}");
+            Assert.Greater(longOnes, 0);
         }
 
         private IEnumerator Begin()
