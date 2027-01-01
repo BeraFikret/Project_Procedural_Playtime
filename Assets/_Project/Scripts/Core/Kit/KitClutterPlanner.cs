@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Hashing;
+using ProjectProceduralPlaytime.Core.Sites;
+
+namespace ProjectProceduralPlaytime.Core.Kit
+{
+    /// <summary>
+    /// Koridor zeminindeki eşya kümeleri (DESIGN.md bölüm 22): duvar dibinde, kapı önlerinden 1.5 m uzakta. Koridorda baştan
+    /// sona boş bir şerit ayrılır (en az 1.4 m); hiçbir eşya ona girmez. Bütün yer seçimi tamsayıdır. Thread-safe değildir.
+    /// </summary>
+    internal sealed class KitClutterPlanner
+    {
+        private const int M = KitPlanner.M, Cm = M / 100;
+        private const int Lane = M * 14 / 10, OpeningClear = M * 15 / 10;
+        private const int WallGap = 14 * Cm, Spacing = 3 * Cm, MaxDepth = 22 * M / 10;
+        private const int ColliderFrom = 30, Tries = 8, MattressMeters = 300;
+
+        // Modelin sınırları (santimetre, dışa yuvarlanmış): x, z ve yükseklik.
+        private readonly struct Item
+        {
+            public Item(KitPart part, int x0, int x1, int z0, int z1, int height)
+            {
+                (Part, X0, X1, Z0, Z1, Height) = (part, x0, x1, z0, z1, height);
+            }
+
+            public readonly KitPart Part;
+            public readonly int X0, X1, Z0, Z1, Height;
+        }
+
+        private static readonly Item[][] Items =
+        {
+            new[] { new Item(KitPart.Moloz_Yigin, -70, 69, -42, 51, 51) },
+            new[] { new Item(KitPart.Kablo_Yigin_A, -54, 53, -39, 42, 9), new Item(KitPart.Kablo_Yigin_B, -79, 50, -50, 54, 9) },
+            new[] { new Item(KitPart.Beton_Parca, -28, 43, -23, 22, 23) },
+            new[] { new Item(KitPart.Koli, -25, 25, -19, 19, 36), new Item(KitPart.Koli_Acik, -37, 42, -32, 19, 50) },
+            new[] { new Item(KitPart.Palet, -60, 60, -44, 44, 15) },
+            new[] { new Item(KitPart.Varil, -30, 30, -29, 29, 90) },
+            new[] { new Item(KitPart.Masa, -65, 65, -33, 33, 75) },
+            new[] { new Item(KitPart.Masa_Yigin, -65, 75, -37, 43, 151) },
+            new[] { new Item(KitPart.Sandalye, -20, 20, -20, 24, 89) },
+            new[] { new Item(KitPart.Yatak, -94, 94, -45, 45, 25) },
+        };
+
+        private static readonly Item Scatter = new Item(KitPart.Moloz_Serpinti, -88, 68, -34, 57, 6);
+        private static readonly Item Projector = new Item(KitPart.Projektor, -22, 41, -24, 81, 44);
+
+        // Küçük açılar: derece ve binde kosinüs, sinüs (yer kararı kayan noktalı trigonometriye bağlı olmasın).
+        private static readonly (int Degrees, int Cos, int Sin)[] Yaws =
+        {
+            (0, 1000, 0), (6, 995, 105), (-6, 995, 105), (12, 979, 208), (-12, 979, 208), (19, 946, 326), (-19, 946, 326),
+        };
+
+        private readonly KitPlanner plan;
+        private readonly List<(int T0, int T1, int S0, int S1)> taken = new List<(int, int, int, int)>(64);
+        private readonly int[] weights = new int[10];
+
+        // Yan duvardan eşyaya ayrılan derinlik (0: o yanda eşya yok).
+        private readonly int[] depth = new int[2];
+        private ulong hash;
+        private bool hasMattress;
+
+        public KitClutterPlanner(KitPlanner plan)
+        {
+            this.plan = plan;
+        }
+
+        /// <summary>Koridoru hazırlar: boş şerit, kapı önleri, kolonlar. trackSide: rayın yanı (-1: yok), trackLow/High: s aralığı.</summary>
+        public void Begin(ulong hash, int trackSide, int trackLow, int trackHigh)
+        {
+            this.hash = hash;
+            taken.Clear();
+            int width = plan.Width, column = (int)(KitPlanner.ColumnDepth * M), laneLow;
+            if (trackSide >= 0) laneLow = trackSide == 0 ? trackHigh + Spacing : trackLow - Spacing - Lane;
+            else if (width >= 4 * M) laneLow = (width - Lane) / 2;
+            else laneLow = SiteRandom.Pick(hash, 1, 2) == 0 ? width - column - Lane : column;
+
+            depth[0] = Math.Min(MaxDepth, laneLow);
+            depth[1] = Math.Min(MaxDepth, width - laneLow - Lane);
+            if (trackSide >= 0) taken.Add((0, plan.Length, trackLow - Spacing, trackHigh + Spacing));
+            taken.Add((0, plan.Length, laneLow, laneLow + Lane));
+            foreach (KitPlanner.Opening o in plan.Openings)
+            {
+                if (o.Wall == 0) taken.Add((o.Low, o.High, 0, OpeningClear));
+                else if (o.Wall == 1) taken.Add((o.Low, o.High, width - OpeningClear, width));
+                else if (o.Wall == 2) taken.Add((0, OpeningClear, o.Low, o.High));
+                else taken.Add((plan.Length - OpeningClear, plan.Length, o.Low, o.High));
+            }
+
+            foreach (KitPlanner.Frame f in plan.Frames)
+            {
+                int half = M / 4 + Spacing;
+                if (f.Left) taken.Add((f.T - half, f.T + half, 0, column + Spacing));
+                if (f.Right) taken.Add((f.T - half, f.T + half, width - column - Spacing, width));
+            }
+
+            foreach ((int low, int high) in plan.FloorHoles) taken.Add((low - M / 2, high + M / 2, 0, width));
+            hasMattress = SiteRandom.Pick(hash, 2, MattressMeters * M) >= plan.Length;
+        }
+
+        /// <summary>Bir bölmeye küme: 2-4 parça, duvar dibinde.</summary>
+        public void AddCluster(int middle, int bay, KitDecorRule rule)
+        {
+            ulong h = SiteRandom.Draw(hash, 1000 + bay);
+            int side = depth[0] < M / 2 ? 1 : depth[1] < M / 2 ? 0 : SiteRandom.Pick(h, 0, 2);
+            if (depth[side] < M / 2) return;
+
+            // Moloz kırık kolon ya da kirişin, kablo yığını sarkan kablonun altına gelir; yoksa o türler seçilmez.
+            int broken = FindBroken(middle, side), cable = FindCable(middle, side);
+            if (broken < 0 && cable < 0 && depth[1 - side] >= M / 2 && HasSource(middle, 1 - side))
+            {
+                side = 1 - side;
+                broken = FindBroken(middle, side);
+                cable = FindCable(middle, side);
+            }
+
+            int count = 2 + SiteRandom.Pick(h, 1, 3);
+            int anchor = middle + SiteRandom.Pick(h, 2, 2 * M) - M;
+            for (int i = 0; i < count; i++)
+            {
+                int draw = 100 + 40 * i;
+                int kind = i == 0 && broken >= 0 && Weight(rule, KitClutter.Rubble) > 0 ? (int)KitClutter.Rubble
+                    : i == 0 && cable >= 0 && Weight(rule, KitClutter.Cables) > 0 ? (int)KitClutter.Cables
+                    : PickKind(SiteRandom.Draw(h, draw), rule, broken >= 0, cable >= 0);
+                if (kind < 0) return;
+
+                Item[] options = Items[kind];
+                Item item = options[SiteRandom.Pick(h, draw + 1, options.Length)];
+                int around = kind == (int)KitClutter.Rubble ? broken : kind == (int)KitClutter.Cables ? cable : anchor;
+                if (!TryPlace(SiteRandom.Draw(h, draw + 2), item, around, side, out KitPlacement placed)) continue;
+
+                if (kind == (int)KitClutter.Mattress) hasMattress = true;
+                if (kind == (int)KitClutter.Rubble) TryPlace(SiteRandom.Draw(h, draw + 3), Scatter, around, side, out _);
+                if (kind == (int)KitClutter.Pallet && SiteRandom.Pick(h, draw + 4, 2) == 0)
+                {
+                    // Paletin üstünde koli; paletin kutusunun içindedir.
+                    plan.Add(new KitPlacement(KitPart.Koli, placed.Position + new Vec3(0, 0.144, 0), placed.Turns, yaw: placed.Yaw));
+                    plan.AddBox(placed.ToWorld(-0.3, 0, -0.25), placed.ToWorld(0.3, 0.5, 0.25));
+                }
+            }
+        }
+
+        /// <summary>Duvar dibinde, koridor boyunca bakan projektör. forward: artan t yönüne mi bakar?</summary>
+        public bool TryAddProjector(ulong h, int middle, out KitPlacement placed, out bool forward)
+        {
+            forward = SiteRandom.Pick(h, 0, 2) == 0;
+            placed = default;
+            for (int i = 0; i < 2; i++)
+            {
+                int side = (SiteRandom.Pick(h, 1, 2) + i) & 1;
+                if (depth[side] < M / 2) continue;
+
+                // Modelin önü -Z'dir: +Z bakılan yönün tersine döner.
+                if (TryPlace(SiteRandom.Draw(h, 2 + i), Projector, middle, side, out placed, plan.TurnsAlong(!forward) + 1)) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Bölmede kırık kolon, kırık kiriş ya da sarkan kablo var mı (küme oraya daha sık gelir)?</summary>
+        public bool HasSource(int middle) => HasSource(middle, 0) || HasSource(middle, 1);
+
+        private bool HasSource(int middle, int side) => FindBroken(middle, side) >= 0 || FindCable(middle, side) >= 0;
+
+        private int FindBroken(int middle, int side)
+        {
+            foreach (KitPlanner.Frame f in plan.Frames)
+            {
+                if (Math.Abs(f.T - middle) <= KitPlanner.FrameSpacing / 2 && (f.BrokenBeam || (side == 0 ? f.BrokenLeft : f.BrokenRight))) return f.T;
+            }
+
+            return -1;
+        }
+
+        private int FindCable(int middle, int side)
+        {
+            foreach ((int t, int cableSide) in plan.Cables) if (cableSide == side && Math.Abs(t - middle) <= KitPlanner.FrameSpacing / 2) return t;
+            return -1;
+        }
+
+        private static int Weight(KitDecorRule rule, KitClutter kind) => (int)kind < rule.Weights.Length ? rule.Weights[(int)kind] : 0;
+
+        private int PickKind(ulong h, KitDecorRule rule, bool hasBroken, bool hasCable)
+        {
+            int total = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                int w = i < rule.Weights.Length ? rule.Weights[i] : 0;
+                if (i == (int)KitClutter.Rubble && !hasBroken || i == (int)KitClutter.Cables && !hasCable || i == (int)KitClutter.Mattress && hasMattress) w = 0;
+                weights[i] = w;
+                total += w;
+            }
+
+            if (total == 0) return -1;
+            int pick = SiteRandom.Pick(h, 0, total);
+            for (int i = 0; i < weights.Length; i++)
+            {
+                pick -= weights[i];
+                if (pick < 0) return i;
+            }
+
+            return -1;
+        }
+
+        private bool TryPlace(ulong h, in Item item, int around, int side, out KitPlacement placed, int turns = -1)
+        {
+            placed = default;
+            bool isFixed = turns >= 0;
+            for (int i = 0; i < Tries; i++)
+            {
+                int draw = 8 * i;
+                var yaw = isFixed ? Yaws[0] : Yaws[SiteRandom.Pick(h, draw, Yaws.Length)];
+
+                // Uzun parçalar duvara paralel; kısalar her yöne dönebilir.
+                int turn = isFixed ? turns : plan.WallTurns(side) + (item.X1 - item.X0 > 100 ? 2 * SiteRandom.Pick(h, draw + 1, 2) : SiteRandom.Pick(h, draw + 1, 4));
+                Extent(item, turn, yaw.Degrees, yaw.Cos, yaw.Sin, out int t0, out int t1, out int s0, out int s1);
+                int room = depth[side] - WallGap - (s1 - s0);
+                if (room < 0) continue;
+
+                int offset = WallGap + SiteRandom.Pick(h, draw + 2, Math.Min(room, M / 2) + 1);
+                int s = side == 0 ? offset - s0 : plan.Width - offset - s1;
+                int t = around + SiteRandom.Pick(h, draw + 3, 28 * M / 10) - 14 * M / 10;
+                if (t + t0 < WallGap || t + t1 > plan.Length - WallGap || IsTaken(t + t0, t + t1, s + s0, s + s1)) continue;
+
+                taken.Add((t + t0 - Spacing, t + t1 + Spacing, s + s0 - Spacing, s + s1 + Spacing));
+                placed = new KitPlacement(item.Part, plan.At(KitPlanner.Meters(t), KitPlanner.Meters(s), 0), turn, yaw: yaw.Degrees);
+                plan.Add(placed);
+                if (item.Height > ColliderFrom)
+                {
+                    plan.AddBox(plan.At(KitPlanner.Meters(t + t0), KitPlanner.Meters(s + s0), 0), plan.At(KitPlanner.Meters(t + t1), KitPlanner.Meters(s + s1), item.Height / 100.0));
+                }
+
+                return true;
+            }
+
+            return false;
+        }
+
+        // Dönmüş parçanın (t, s) sınırları, karar biriminde; küçük açı payı dışa yuvarlanır.
+        private void Extent(in Item item, int turns, int degrees, int cos, int sin, out int t0, out int t1, out int s0, out int s1)
+        {
+            int signed = degrees < 0 ? -sin : sin;
+            int x0 = int.MaxValue, x1 = int.MinValue, z0 = int.MaxValue, z1 = int.MinValue;
+            for (int i = 0; i < 4; i++)
+            {
+                int x = ((i & 1) == 0 ? item.X0 : item.X1) * Cm, z = ((i & 2) == 0 ? item.Z0 : item.Z1) * Cm;
+
+                // Unity'nin +Y dönüşü: x' = x cos + z sin, z' = z cos - x sin.
+                int rx = (x * cos + z * signed) / 1000, rz = (z * cos - x * signed) / 1000;
+                x0 = Math.Min(x0, rx);
+                x1 = Math.Max(x1, rx);
+                z0 = Math.Min(z0, rz);
+                z1 = Math.Max(z1, rz);
+            }
+
+            // Çeyrek tur: dünyada (x, z); sonra koridorun (t, s) eksenleri.
+            int wx0, wx1, wz0, wz1;
+            switch (turns & 3)
+            {
+                case 0: (wx0, wx1, wz0, wz1) = (x0, x1, z0, z1); break;
+                case 1: (wx0, wx1, wz0, wz1) = (z0, z1, -x1, -x0); break;
+                case 2: (wx0, wx1, wz0, wz1) = (-x1, -x0, -z1, -z0); break;
+                default: (wx0, wx1, wz0, wz1) = (-z1, -z0, x0, x1); break;
+            }
+
+            (t0, t1, s0, s1) = plan.AlongX ? (wx0 - 1, wx1 + 1, wz0 - 1, wz1 + 1) : (wz0 - 1, wz1 + 1, wx0 - 1, wx1 + 1);
+        }
+
+        private bool IsTaken(int t0, int t1, int s0, int s1)
+        {
+            foreach ((int a0, int a1, int b0, int b1) in taken)
+            {
+                if (t1 > a0 && t0 < a1 && s1 > b0 && s0 < b1) return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Aralık kapı önü ve sabit engellerden uzak mı (ray tamponu)?</summary>
+        public bool IsFreeOfOpenings(int t0, int t1, int s0, int s1)
+        {
+            foreach (KitPlanner.Opening o in plan.Openings)
+            {
+                int low = Math.Max(0, o.Low), high = o.High;
+                bool hit = o.Wall == 0 ? t1 > low && t0 < high && s0 < OpeningClear
+                    : o.Wall == 1 ? t1 > low && t0 < high && s1 > plan.Width - OpeningClear
+                    : o.Wall == 2 ? t0 < OpeningClear && s1 > low && s0 < high
+                    : t1 > plan.Length - OpeningClear && s1 > low && s0 < high;
+                if (hit) return false;
+            }
+
+            return true;
+        }
+    }
+}

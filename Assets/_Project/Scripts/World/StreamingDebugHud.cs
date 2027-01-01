@@ -172,7 +172,22 @@ namespace ProjectProceduralPlaytime.World
             AppendLore(s);
             AppendKit(s);
             AppendFall();
+            AppendPower();
         }
+
+        // Elektrik olayı: durumu ve sonrakine kalan süre.
+        private void AppendPower()
+        {
+            if (power == null && !structureStreamer.TryGetComponent(out power)) return;
+
+            builder.Append("\nElektrik olayı: ");
+            if (power.IsRunning) builder.Append("SÜRÜYOR");
+            else if (power.SecondsToNext < 0f) builder.Append("bu alanda yok (sayaç durdu)");
+            else builder.Append("sonrakine ").Append(Mathf.CeilToInt(power.SecondsToNext)).Append(" sn");
+            if (power.ReduceFlicker) builder.Append("   (titreme azaltılmış)");
+        }
+
+        private PowerEvent power;
 
         // Ayakta düşüş (GEÇİCİ döngü; ileride ölüm). Derinlik en üst kapıdan sayılır.
         private void AppendFall()

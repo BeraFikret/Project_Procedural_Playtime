@@ -13,8 +13,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private readonly Aabb[] colliders;
         private readonly KitLamp[] lamps;
 
-        public KitPlan(KitPlacement[] placements, Aabb[] colliders, KitLamp[] lamps)
+        private readonly KitWater[] waters;
+
+        public KitPlan(KitPlacement[] placements, Aabb[] colliders, KitLamp[] lamps, KitWater[] waters = null)
         {
+            this.waters = waters ?? Array.Empty<KitWater>();
             this.placements = placements;
             this.colliders = colliders;
             this.lamps = lamps;
@@ -23,5 +26,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public IReadOnlyList<KitPlacement> Placements => placements;
         public IReadOnlyList<Aabb> Colliders => colliders;
         public IReadOnlyList<KitLamp> Lamps => lamps;
+
+        /// <summary>Zemindeki su (yalnızca görünüm).</summary>
+        public IReadOnlyList<KitWater> Waters => waters;
     }
 }

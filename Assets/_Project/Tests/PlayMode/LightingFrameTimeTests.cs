@@ -18,6 +18,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
     public sealed class LightingFrameTimeTests : SceneShotBase
     {
         private const int Frames = 200;
+        private Flashlight flashlight;
 
         [UnityTest]
         [Timeout(1800000)]
@@ -25,6 +26,15 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         {
             IgnoreUnless("PPP_MEASURE");
             yield return LoadScene("Olcum");
+
+            // Bölüm 22: fener, gövde kamerası ve (su görünürken) yansıma da ölçülür.
+            flashlight = player.GetComponent<Flashlight>();
+            flashlight.View = shot.transform;
+            var bodycam = player.GetComponent<BodycamView>();
+            bodycam.View = shot;
+            Assert.IsTrue(bodycam.IsOn);
+            WaterView(WetCell(FacilityCatalog.Gizli, false), out Vector3 wetEye, out Vector3 wetAlong);
+            yield return Measure("sulu koridor", wetEye, wetEye + wetAlong * 5f + Vector3.down * 1.3f);
 
             FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.Personel, 1.6f, 3, out Vector3 eye, out Vector3 look, out _);
             yield return Measure("3x3 koridor", eye, look);
@@ -47,6 +57,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         private IEnumerator Measure(string name, Vector3 eye, Vector3 look)
         {
             yield return LookFrom(eye, look);
+            flashlight.SetOn(true);
+            flashlight.Snap();
+            for (int i = 0; i < 20; i++) yield return null;
             var target = new RenderTexture(Width, Height, 24);
             shot.targetTexture = target;
             var cpu = new List<double>();
@@ -66,7 +79,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             shot.targetTexture = null;
             target.Release();
             Object.Destroy(target);
-            TestContext.WriteLine($"OLCUM {name}: CPU ortanca {cpu[Frames / 2]:F2} ms, kare (CPU+GPU bitişi) {frame:F2} ms, {streamer.KitInstanceCount} örnek, {streamer.KitDrawCallCount} çağrı");
+            TestContext.WriteLine($"OLCUM {name}: CPU ortanca {cpu[Frames / 2]:F2} ms, kare (CPU+GPU bitişi) {frame:F2} ms, {streamer.KitInstanceCount} örnek, {streamer.KitDrawCallCount} çağrı, {streamer.VisibleWaterCount} sulu hücre, atlas {streamer.ShadowAtlasUnits}");
         }
 
         // GPU'nun bütün işi bitirmesini bekler (bir piksel okur).

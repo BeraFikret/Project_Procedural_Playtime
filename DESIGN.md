@@ -1057,6 +1057,8 @@ küçülerek kaybolurlar (`KitViewSet.Shrink`, oyuncu oynadıkça her kare; yaln
 
 **Işık adımı için:** `ChunkStreamer3D.TryGetKitPlan(cellId, out plan)` → `plan.Lamps` (konum, yön, sağlam/bozuk).
 
+**Kit 2** (tutamak, havalandırma, ray, eşya, ışıklı parçalar) ve su bu planın sonuna eklenir; bölüm 22.
+
 **Kırık lamba:** eğimli duvar lambasında `Lamba_Floresan_Bozuk` (tüp duvar boyunca sarkar), tavanda (koridor, oda, sahanlık altı)
 `Lamba_Tavan_Bozuk` (tüp aşağı sarkar).
 
@@ -1104,7 +1106,7 @@ tüpün 0.1 m altında, güç 9 × şiddet × (yükseklik / 3)^1.4) ve tavanı a
 - **Sızma:** gölgeli ışığı duvarın gölgesi keser. Gölgesiz ışık yalnızca kendi hücresinin rendering layer'ını aydınlatır. 7 katman
   `CellLayers` ile dağıtılır: 12 m'den yakın görünen (ya da kapı arkasında hazır) iki hücre aynı katmanı almaz; hücre görünür
   kaldıkça katmanı değişmez. Kapı kanadı, modül ve kit parçaları bütün katmanlardadır.
-- **Gölge haritası:** atlas 4096 = 64 birim (512'lik kare); 1024'lük harita 4, 512'lik 1 birim. 8 × 4 + 24 = 56. Ayak görünürken
+- **Gölge haritası:** atlas 8192 = 256 birim (512'lik kare); 1024'lük harita 4, 512'lik 1, fenerin 2048'liği 16 birim. Lambalar 8 × 4 + 24 = 56. Ayak görünürken
   gereken birimleri önce o ayırır, koridor kalanı kullanır. Gölge uzaklığı (`Işık Kur`) 50 yerine 80 m.
 - **Gölge düşürenler:** motorun duvar, tavan ve basamakları, kapı kanatları; kitten 47 m içindeki kolon, kiriş, tava, demet, boru,
   sarkan kablo, korkuluk (ayrı çağrı grubu). Lamba gövdesi, kelepçe, tava ayağı, vana, ızgara düşürmez.
@@ -1117,7 +1119,8 @@ beyazdan gelir (göz alışması). Taşıyıcı ayak ayrıdır (aşağıda).
 Sis mesafesi ve EndlessFall'un yaklaştırması değişmedi.
 
 **Ayarlar** `Tools/ProjectProceduralPlaytime/Işık Kur` (`LightingSetupMenu`) ile yazılır: SSAO 0.55 / 0.5 m (1.0 köşelerde siyah ve
-lekeli çizgi veriyordu), Neutral tonemapping, bloom 0.12 (eşik 1.1), vignette ve motion blur kapalı.
+lekeli çizgi veriyordu), Neutral tonemapping, bloom 0.12 (eşik 1.1), vignette ve motion blur kapalı. Gövde kamerası (bölüm 22)
+bunların üstüne kendi Volume'unu koyar; J kapatınca bu değerler kalır.
 
 **Tuşlar:** L yeni ışık ile eski düz gri arasında geçer (Editor ve Development build). F3: gölgeli/gölgesiz ışık sayısı ve alanın
 değerleri.
@@ -1182,3 +1185,70 @@ yalnızca ayağın katmanını aydınlatır; uzak halkanın duvarları da o katm
 lambanın görünürlüğü derinlik dokusundan 5 örnekle bulunur. Toz (150) ışığını CPU'da yakındaki ışıklardan alır, karanlıkta çizilmez.
 
 Kare (aynı makine): ayak 4.67 ms, sahanlıktan ayağın ortasına 5.18 ms (CPU 3.11); yönetici 0.16 ms.
+
+## 22. Atmosfer
+
+Hedef: `docs/hedef/kit2_hedef.png`. Tek sert ışık, gerisi karanlık; yansıyan su; terk edilmiş tesis. Yerleşim, kayıt ve altın özetler
+değişmez. Fener, olay ve gövde kamerasının sayıları `Assets/_Project/Settings/Atmosfer.asset`'te, su ve Kit 2'ninkiler
+`Koridor_Kiti.asset`'in "decor" satırlarındadır. `Tools/ProjectProceduralPlaytime/Atmosfer Kur` (`AtmosphereSetupMenu`) sahneye
+bağlar; `CharacterMovement` ve `PlayerLook`'a dokunulmaz.
+
+**El feneri** (`Flashlight`, F): dış 46°, iç 18°, 35 m, 2048 gölge haritası (atlasta 16 birim). Işık kameranın ortasından değil sağ
+elden çıkar (0.25 m sağ, 0.2 m aşağı); gölgeler bu yüzden nesnenin yanında görünür. Deseni kodla üretilir (`FlashlightCookie`).
+El, bakışı 0.1 sn gecikmeyle izler, yürürken sallanır; duvar küre taramasıyla yoklanır, ışık içine girmez. Işının vurduğu yerde
+yüzeyin renginde gölgesiz zayıf bir nokta ışık sekmeyi taklit eder. 12 m'den yakında güç uzaklığın karesiyle azalır: fiziksel
+sönümle yakındaki beyaz duvar bembeyaz patlıyordu.
+
+**Elektrik olayı** (`PowerEvent`, H): kesinti → çılgın titreme → tam karanlık → tek tek dönüş. Lambanın parlaklığı yalnızca zamana,
+olayın tohumuna ve lambanın fazına bağlıdır (`LampOutage`); tüp, ışık ve hale aynı yerden sorar.
+- Giriş noktası: `Begin(süre, şiddet)`, `End()`, `IsRunning`, `Started` / `Ended`. Canavar ve ses buna bağlanacak.
+- Satırı olmayan alanda (Halka Açık, Personel, Lojistik) sayaç durur ve lambalar etkilenmez. Zamanlama oynanıştır, üretim değildir.
+- Acil lambaların alanı yoktur, bu yüzden olayda da yanar. Fener kısa kısa %18'e düşer, hiç sönmez.
+- "Titremeyi azalt": bütün değişimler 0.4 sn'lik ortak adımlara oturur (saniyede en çok 2.5).
+
+**Su** (`KitWater`, `WaterMesh`, `Shaders/Water`): birikinti ya da koridoru kaplayan ince su; şekli hash'ten, hücre başına tek mesh.
+Yansıma URP'nin ekran uzayı yansımasıdır (`URP_SCREEN_SPACE_REFLECTION` tanımı, yalnızca Standalone); `BodycamView` onu yalnızca
+görünürde su varken açar. Ekranda olmayan şey yansımaz; yerine ortam rengi gelir.
+
+**Gövde kamerası** (`BodycamView`, J): balıkgözü, vignette, kumlanma, renk kayması, bloom ve göz alışması çalışırken kurulan bir
+Volume'dur. Ortalama parlaklık 64×36'lık kopyadan beklemeden okunur (`LuminanceProbe`); pozlama -0.45 / +0.6 EV ile sınırlıdır,
+ayağın karanlığı griye açılmaz. Sallanma kameraya yalnızca çizim sırasında eklenip geri alınır: bakış ve kapı ışını etkilenmez.
+
+**Kit 2** (`Koridor_Kiti_2.fbx`, 26 parça; `KitDecorPlanner`, `KitClutterPlanner`): kendi hash kanalları (50-53). Kit 1'den sonra
+eklenir ve onu değiştirmez; tek istisna floresanın yerine gelen ampuldür (yeri ve durumu aynı kalır).
+
+| Alan | tutamak | kanal | küme | birikinti | ampul | projektör / fan |
+|---|---|---|---|---|---|---|
+| Halka Açık | %70 | - | - | - | - | - |
+| Üst Düzey | %70 | - | %2 | - | - | - |
+| Personel | %40 | %30 | %6 | - | - | - |
+| Lojistik | %15 | %60 | %18 | %6 | - | 150 / 200 m |
+| Gizli | %15 | %40 | %15 | %15 | %10 | 150 / 200 m |
+| Eski Tesis | %15 | %50 | %35 | %40 | %30 | - |
+
+- Küme ve birikinti 4 m'lik bölme başınadır ve yıpranmayla (0.5-1.5) çarpılır. Kırık kolon, kiriş ya da sarkan kablo olan bölmede
+  küme şansı iki katıdır ve ilk parça moloz ya da kablo yığınıdır. Eski Tesis koridorlarının %12'si ince suyla kaplıdır.
+- **Yürüme yolu:** her koridorda baştan sona 1.4 m'lik düz bir şerit ayrılır; eşya ona ve kapıların 1.5 m önüne giremez.
+  0.3 m'den yüksek parça havuzlu kutuyla çarpışır. Eşyanın küçük açıları tamsayı kosinüs tablosundandır.
+- **Ray** Lojistik kanalının ve galerilerin %50'sindedir; kararı parçanındır, hücreler arasında kesilmez. Kapalı uçta tampon durur.
+- **Her kare hesaplananlar** (`KitMover`): sallanan ampul, dönen pervane, olayda sönen projektör.
+- **Işıklar** (`KitLampKind`) bölüm 21'in havuzuna ve bütçesine girer. Ampulün ışığı modeliyle birlikte sallanır. Fanın ışığı
+  duvarın 0.25 m arkasındadır, gölgesinin yakın düzlemi (0.3 m) duvarı atlar ama kanatları atlamaz; yalnızca en yakın fan
+  gölgelidir. Acil lamba gölgesiz nokta ışıktır.
+
+**Kare süresi** (RTX 5070 Ti dizüstü, 1600×900, fener + gövde kamerası açık; hedef ≤ 12 ms):
+
+| Sahne | CPU (ms) | Kare (ms) | Atlas birimi |
+|---|---|---|---|
+| Sulu koridor (yansıma açık) | 3.36 | 5.87 | 44 |
+| 3×3 koridor | 1.13 | 2.22 | 28 |
+| 5×4 koridor | 2.21 | 3.21 | 36 |
+| Galeri | 4.80 | 6.66 | 54 |
+| Kare şaft | 5.36 | 7.50 | 54 |
+| Ayak / ayağın ortasına | 1.06 / 1.23 | 2.22 / 2.22 | 32 |
+
+Bütçe aşılmadı: atlas 8192, orta kademe 24 gölge, yansıma tam ayarında kaldı.
+
+**Testler:** `KitDecorTests` (10 seed), `KitWalkTests` (3 seed'de eşyalı koridor), `PowerEventTests`, `BodycamTests`. Görüntüler:
+`AtmosphereScreenshots` → `Masaüstü/PPP-Screenshots/Atmosfer`. Batchmode'da ekran yoktur: dokuya çizmeyen `Camera.Render()`
+Unity'yi çökertir (boş sahnede de); testler hep dokuya çizer.

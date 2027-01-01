@@ -19,21 +19,24 @@ namespace ProjectProceduralPlaytime.Core.Kit
     public sealed class KitPlanner
     {
         /// <summary>Karar birimi: metrede 1600.</summary>
-        private const int M = 1600;
+        internal const int M = 1600;
 
         private const int UnitScale = M / StructureUnits.PerMeter;
         private const int CentimeterHalf = M / 200;
 
-        private const int FrameSpacing = 4 * M;
+        internal const int FrameSpacing = 4 * M;
         private const int FrameStep = M / 4;
         private const int PreferredStart = 2 * M;
         private const int ColumnHalf = M / 4;
         private const int ColumnToOpening = M / 4;
         private const int ColumnToEnd = M / 2;
-        private const double ColumnWidth = 0.5, ColumnDepth = 0.25, BeamHeight = 0.3, BeamWidth = 0.4;
+        internal const double ColumnWidth = 0.5, ColumnDepth = 0.25, BeamHeight = 0.3, BeamWidth = 0.4;
 
         private const int LampHalf = M * 6 / 10;
         private const int LampToEnd = M / 10;
+
+        /// <summary>Çıplak ampulün camı, tavandaki askının bu kadar altında.</summary>
+        public const double BulbDrop = 0.57;
         private const int WideCorridor = 5 * M;
 
         private const double ServiceGap = 0.25, FootGap = 0.2, TrayBelow = 0.45, PipeBelow = 0.41;
@@ -61,7 +64,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private const int LampFrom = 20, LampPerWear = 50;
         private const int CableFrom = 20, CablePerWear = 60;
 
-        private struct Opening
+        internal struct Opening
         {
             /// <summary>0 ve 1 yan duvarlar, 2 baş (t = 0), 3 son.</summary>
             public int Wall;
@@ -69,7 +72,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             public int Top;
         }
 
-        private struct Frame
+        internal struct Frame
         {
             public int T;
             public bool Left, Right;
@@ -87,6 +90,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private readonly List<(int LowT, int HighT)> ceilingHoles = new List<(int, int)>(2);
         private readonly List<Frame> frames = new List<Frame>(32);
         private readonly List<int> candidates = new List<int>(32);
+        private readonly KitDecorPlanner decor;
         private readonly List<bool> damaged = new List<bool>(32);
 
         // Hücrenin çerçevesi.
@@ -99,9 +103,40 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public KitPlanner(KitHistory history)
         {
             this.history = history ?? throw new ArgumentNullException(nameof(history));
+            decor = new KitDecorPlanner(this);
         }
 
         public KitHistory History => history;
+
+        // KitDecorPlanner'ın okudukları: hücrenin çerçevesi ve birinci kitin kararları.
+        internal int Length => length;
+        internal int Width => width;
+        internal List<Opening> Openings => openings;
+        internal List<Frame> Frames => frames;
+        internal int Height => height;
+        internal bool AlongX => alongX;
+        internal List<(int T, int Side)> Cables => cables;
+        internal List<(int Low, int High)> FloorHoles => floorHoles;
+        internal IReadOnlyList<KitPlacement> Placements => placements;
+        internal IReadOnlyList<Aabb> Boxes => colliders;
+        internal bool HasCeilingHole => ceilingHoles.Count > 0;
+
+        // Dünyadaki nokta koridorun çerçevesinde.
+        internal void Local(Vec3 p, out double t, out double s, out double y)
+        {
+            (t, s) = alongX ? (p.X - minX, p.Z - minZ) : (p.Z - minZ, p.X - minX);
+            y = p.Y - floor;
+        }
+
+        internal void Add(in KitPlacement placement) => placements.Add(placement);
+
+        // Yerel +X'i artan (ya da azalan) t yönüne bakan parçanın çeyrek turu.
+        internal int TurnsAlong(bool forward) => alongX ? (forward ? 0 : 2) : (forward ? 3 : 1);
+
+        private readonly List<(int T, int Side)> cables = new List<(int, int)>(16);
+        private readonly List<(int Low, int High)> floorHoles = new List<(int, int)>(2);
+        private KitDecorRule rule = KitDecorRule.None;
+        private ulong bulbHash;
 
         public KitPlan Plan(StructureCell cell)
         {
@@ -112,7 +147,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
             colliders.Clear();
             lamps.Clear();
             lampStates.Clear();
+            decor.Clear();
+            cables.Clear();
             wear = context.Piece.Wear;
+            rule = history.DecorOf(context.Piece.AreaId);
+            bulbHash = history.HashOf(cell.Id, HashChannel.KitDecorLamps);
             double path = -1.0;
             if (context.Coverage == KitCoverage.Stairs)
             {
@@ -133,7 +172,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 lampStates.Apply(lamps, history.HashOf(cell.Id, HashChannel.KitLampState), history.RuleOf(context.Piece.AreaId).Lighting, path);
             }
 
-            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray());
+            if (rule.HasEmergency) decor.AddEmergency(cell, context);
+            lamps.AddRange(decor.Lamps);
+            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray(), decor.Waters);
         }
 
         /// <summary>Bozuk lamba olasılığı, on binde.</summary>
@@ -163,6 +204,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         {
             openings.Clear();
             ceilingHoles.Clear();
+            floorHoles.Clear();
             for (int edge = 0; edge < 4; edge++)
             {
                 EdgeState state = room.GetEdge(edge);
@@ -187,14 +229,12 @@ namespace ProjectProceduralPlaytime.Core.Kit
             for (int i = 0; i < extras.Count; i++)
             {
                 RoomOpening o = extras[i];
-                if (o.Surface == OpeningSurface.Floor) continue;
-
                 int half = o.Width * CentimeterHalf;
-                if (o.Surface == OpeningSurface.Ceiling)
+                if (o.Surface == OpeningSurface.Ceiling || o.Surface == OpeningSurface.Floor)
                 {
                     int middle = length / 2 + (alongX ? o.U : o.V) * UnitScale;
                     int reach = alongX ? half : o.Height * CentimeterHalf;
-                    ceilingHoles.Add((middle - reach, middle + reach));
+                    (o.Surface == OpeningSurface.Floor ? floorHoles : ceilingHoles).Add((middle - reach, middle + reach));
                     continue;
                 }
 
@@ -215,15 +255,15 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return edge == 3 ? 0 : edge == 1 ? 1 : edge == 0 ? 2 : 3;
         }
 
-        private static double Meters(int value) => value / (double)M;
+        internal static double Meters(int value) => value / (double)M;
 
-        private Vec3 At(double t, double s, double y) => alongX ? new Vec3(minX + t, floor + y, minZ + s) : new Vec3(minX + s, floor + y, minZ + t);
+        internal Vec3 At(double t, double s, double y) => alongX ? new Vec3(minX + t, floor + y, minZ + s) : new Vec3(minX + s, floor + y, minZ + t);
 
         // Yan duvardan d uzakta nokta.
-        private Vec3 AtWall(int side, double t, double d, double y) => At(t, side == 0 ? d : Meters(width) - d, y);
+        internal Vec3 AtWall(int side, double t, double d, double y) => At(t, side == 0 ? d : Meters(width) - d, y);
 
         // Duvara bakan (+Z'si duvara dönük) parçanın çeyrek turu.
-        private int WallTurns(int side) => alongX ? (side == 0 ? 2 : 0) : (side == 0 ? 3 : 1);
+        internal int WallTurns(int side) => alongX ? (side == 0 ? 2 : 0) : (side == 0 ? 3 : 1);
 
         private void AddRoomLamps(ulong cellId)
         {
@@ -248,6 +288,16 @@ namespace ProjectProceduralPlaytime.Core.Kit
             if (HitsHole(t, LampHalf)) return;
 
             Vec3 at = At(Meters(t), Meters(s), Meters(height));
+
+            // Floresanın yerine çıplak ampul: karşılıklı çift birlikte değişir; lambanın durumu aynı kalır.
+            if (!isBroken && SiteRandom.Pick(bulbHash, pair >= 0 ? 5000 + pair : lamps.Count, 100) < rule.BulbPercent)
+            {
+                placements.Add(new KitPlacement(KitPart.Ampul_Ciplak, at, alongX ? 0 : 3));
+                lamps.Add(new KitLamp(at - new Vec3(0, BulbDrop, 0), new Vec3(0, -1, 0), new Vec3(0, -1, 0), KitLampState.Lit, pair, KitLampKind.Bulb));
+                lampStates.Add(row, Meters(t));
+                return;
+            }
+
             placements.Add(new KitPlacement(isBroken ? KitPart.Lamba_Tavan_Bozuk : KitPart.Lamba_Floresan, at, alongX ? 0 : 3, mount: KitMount.Ceiling));
             lamps.Add(new KitLamp(at - new Vec3(0, KitStairPlanner.LampDepth, 0), alongX ? new Vec3(1, 0, 0) : new Vec3(0, 0, 1), new Vec3(0, -1, 0),
                 isBroken ? KitLampState.Broken : KitLampState.Lit, pair));
@@ -289,6 +339,10 @@ namespace ProjectProceduralPlaytime.Core.Kit
             {
                 AddBayDetails(t, bay, traySide, pipeSide);
             }
+
+            int areaWear = history.RuleOf(context.Piece.AreaId).Wear;
+            int share = areaWear <= 0 ? 100 : Math.Max(50, Math.Min(150, 100 * wear / areaWear));
+            decor.AddCorridor(cell.Id, context, rule, start, share);
         }
 
         private void AddCorridorLamps(int t, ulong hash, int bay)
@@ -425,7 +479,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             AddBox(AtWall(side, t - ColumnWidth * 0.5, 0, 0), AtWall(side, t + ColumnWidth * 0.5, ColumnDepth, h));
         }
 
-        private void AddBox(Vec3 a, Vec3 b) => colliders.Add(Aabb.Union(new Aabb(a, a), new Aabb(b, b)));
+        internal void AddBox(Vec3 a, Vec3 b) => colliders.Add(Aabb.Union(new Aabb(a, a), new Aabb(b, b)));
 
         // Kablo tavası ve boru: karşılıklı iki yan duvar boyunca, kolonlara oturur. Yan, girişten uzaklaşan yöne göredir;
         // yüksek açıklığı ya da hiç kolonu olmayan duvarda olmaz (öbür yan uygunsa yer değiştirirler).
@@ -557,6 +611,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
             int at = candidates[SiteRandom.Pick(detailHash, draw + 8, candidates.Count)];
             placements.Add(new KitPlacement(KitPart.Kablo_Sarkan_A + kind, AtWall(cableSide, Meters(at), Meters(distance), Meters(height)), WallTurns(cableSide)));
+            cables.Add((at, cableSide));
         }
 
         // Kablonun duvardan uzaklığı: 0 (duvar dibi) ya da tavanın/borunun ötesinde, lamba sıralarına değmeyen bir yer.

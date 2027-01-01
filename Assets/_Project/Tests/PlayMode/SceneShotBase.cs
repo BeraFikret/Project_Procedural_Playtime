@@ -115,6 +115,51 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
         protected FacilityState Facility => streamer.Growth.Ledger.Facility;
 
+        protected KitPlanner Planner() => new KitPlanner(new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
+
+        protected static Vector3 AlongOf(in PrismRoom r) => r.HalfWidth >= r.HalfDepth ? Vector3.right : Vector3.forward;
+
+        protected static Vector3 MiddleOf(in PrismRoom r) => new Vector3((float)r.CenterXMeters, (float)r.FloorYMeters, (float)r.CenterZMeters);
+
+        // Planı en yüksek puanı alan hücre (puan 0: uygun değil). match: parçanın türü ve alanı.
+        protected StructureCell BestCell(Func<FacilityPieceInfo, string, bool> match, Func<KitPlan, int> score)
+        {
+            StructureCell best = null;
+            int most = 0;
+            KitPlanner planner = Planner();
+            Find(piece =>
+            {
+                if (!Facility.TryGetPiece(piece.Index, out FacilityPieceInfo info) || !Facility.TryGetSector(info.Sector, out FacilitySector sector) || !match(info, sector.Area.Id)) return false;
+                if (piece.Shape is FacilitySupportShape) return false;
+                foreach (StructureCell cell in piece.Cells)
+                {
+                    int here = score(planner.Plan(cell));
+                    if (here <= most) continue;
+                    most = here;
+                    best = cell;
+                }
+
+                return false;
+            }, () => best != null, 3000);
+            return best;
+        }
+
+        // En çok birikintisi (ya da ince suyu) olan koridor.
+        protected StructureCell WetCell(string area, bool film) => BestCell(
+            (info, id) => id == area && (info.Kind == FacilityPieceKind.SideCorridor || info.Kind == FacilityPieceKind.MainCorridor),
+            plan => plan.Waters.Count > 0 && plan.Waters[0].IsFilm == film ? plan.Waters.Count : 0);
+
+        // Suya birkaç metreden, koridor boyunca bakış.
+        protected void WaterView(StructureCell cell, out Vector3 eye, out Vector3 along)
+        {
+            PrismRoom r = cell.Rooms[0];
+            KitWater water = Planner().Plan(cell).Waters[0];
+            along = AlongOf(r);
+            Vector3 middle = MiddleOf(r), at = water.IsFilm ? middle : ToVector(water.Center);
+            if (Vector3.Dot(middle - at, along) < 0f) along = -along;
+            eye = middle + along * (Vector3.Dot(at - middle, along) - (water.IsFilm ? 3f : 2.5f)) + Vector3.up * 1.6f;
+        }
+
         protected int Services(StructureCell cell)
         {
             var planner = new KitPlanner(new KitHistory(streamer.WorldSeed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
@@ -192,6 +237,12 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         protected IEnumerator Capture(Vector3 eye, Vector3 look, string name)
         {
             yield return LookFrom(eye, look);
+            Save(name);
+        }
+
+        // Çekim kamerasının şu anki görüntüsünü dosyaya yazar.
+        protected void Save(string name)
+        {
             var target = new RenderTexture(Width, Height, 24);
             shot.targetTexture = target;
             shot.Render();

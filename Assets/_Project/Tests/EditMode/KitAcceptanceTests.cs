@@ -77,6 +77,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                             problems.Add($"seed {seed} {cell}: kırık lambanın modeli duruşuna uymuyor {p}");
                         }
 
+                        // Ray istenerek zemine 8 cm gömülüdür.
+                        if (p.Part == KitPart.Ray_Duz) box = new Aabb(new Vec3(box.Min.X, box.Min.Y + 0.08, box.Min.Z), box.Max);
                         if (!Contains(inner, box)) problems.Add($"seed {seed} {cell}: hücre dışında {p} {box}");
                         if (Blocks(p.Part) && fronts.Any(f => WorldLedger.Intersect(f, box, 1e-3))) problems.Add($"seed {seed} {cell}: açıklık önünde {p}");
                     }
@@ -290,7 +292,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         }
 
         private static bool Blocks(KitPart part) =>
-            part <= KitPart.Kolon_Baslik || part == KitPart.Izgara || part >= KitPart.Kablo_Sarkan_A && part <= KitPart.Kablo_Sarkan_C;
+            part <= KitPart.Kolon_Baslik || part == KitPart.Izgara || part >= KitPart.Kablo_Sarkan_A && part <= KitPart.Kablo_Sarkan_C ||
+            part >= KitPart.Tutamak_Duz && part <= KitPart.Tutamak_Uc || part >= KitPart.Kanal_Duz && part <= KitPart.Kanal_Agiz || part >= KitPart.Ray_Tampon && part != KitPart.Ampul_Ciplak;
 
         // Duvar açıklıklarının önü: açıklığın kendisi × odanın içine 1 m.
         private static List<Aabb> OpeningFronts(StructureCell cell)

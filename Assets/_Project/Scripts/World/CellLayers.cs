@@ -8,7 +8,8 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>
     /// Hücrelerin ışık katmanı (rendering layer 1-7): gölgesiz lamba yalnızca kendi hücresinin katmanını aydınlatır,
     /// duvardan sızmaz. Görünen ve kapı arkasında hazır hücreler sırayla boyanır: NearMeters'tan yakın iki hücre aynı
-    /// katmanı almaz. Hücre görünür kaldıkça katmanı değişmez. Yalnızca görüntü; dünyaya etkisi yoktur.
+    /// katmanı almaz. Görünen hücrenin katmanı durur; yalnızca yeni görünene renk kalmadığında bir komşusu başka renge geçer.
+    /// Bekleyenler görünenlerden sonra boyanır ve yer açar. Yalnızca görüntü; dünyaya etkisi yoktur.
     /// </summary>
     internal sealed class CellLayers
     {
@@ -20,6 +21,7 @@ namespace ProjectProceduralPlaytime.World
         private readonly HashSet<ulong> wanted = new HashSet<ulong>();
         private readonly List<ulong> gone = new List<ulong>();
         private readonly float[] nearest = new float[Count];
+        private readonly HashSet<ulong> visible = new HashSet<ulong>();
 
         /// <summary>Hücrenin katmanı; listede değilse (çizilmiyorsa) kimliğinden.</summary>
         public uint Of(ulong cellId) => 1u << (1 + (colors.TryGetValue(cellId, out int color) ? color : (int)(Core.Hashing.WorldHash.Mix64(cellId) % Count)));
@@ -33,40 +35,74 @@ namespace ProjectProceduralPlaytime.World
             foreach (ulong id in colors.Keys) if (!wanted.Contains(id)) gone.Add(id);
             for (int i = 0; i < gone.Count; i++) colors.Remove(gone[i]);
 
-            // Önce rengi duranlar, sonra yeniler (görünenler önce).
+            // Sıra: görünür kalanlar, yeni görünenler, bekleyenler. Son ikisi eski rengini ancak çakışmıyorsa korur.
             cells.Clear();
-            for (int i = 0; i < rendered.Count; i++) if (colors.ContainsKey(rendered[i].Id)) cells.Add(rendered[i]);
-            for (int i = 0; i < prepared.Count; i++) if (colors.ContainsKey(prepared[i].Id)) cells.Add(prepared[i]);
-            for (int i = 0; i < rendered.Count; i++) Paint(rendered[i]);
+            for (int i = 0; i < rendered.Count; i++) if (visible.Contains(rendered[i].Id) && colors.ContainsKey(rendered[i].Id)) cells.Add(rendered[i]);
+            for (int i = 0; i < rendered.Count; i++) if (!visible.Contains(rendered[i].Id) || !colors.ContainsKey(rendered[i].Id)) Paint(rendered[i]);
             for (int i = 0; i < prepared.Count; i++) Paint(prepared[i]);
+            visible.Clear();
+            for (int i = 0; i < rendered.Count; i++) visible.Add(rendered[i].Id);
         }
 
-        // Yakında kullanılmayan ilk renk; hepsi kullanılıyorsa en uzakta kullanılan.
+        // Kendi rengi (boştaysa), yakında kullanılmayan ilk renk, bir komşunun boşaltabildiği renk; olmazsa en uzakta kullanılan.
         private void Paint(StructureCell cell)
         {
-            if (colors.ContainsKey(cell.Id)) return;
+            FindNearest(cell, -1);
+            int best = colors.TryGetValue(cell.Id, out int old) && nearest[old] > NearMeters ? old : Free();
+            if (best < 0) best = MakeRoom(cell);
+            if (best < 0)
+            {
+                FindNearest(cell, -1);
+                best = 0;
+                for (int c = 1; c < Count; c++) if (nearest[c] > nearest[best]) best = c;
+            }
 
+            colors[cell.Id] = best;
+            cells.Add(cell);
+        }
+
+        private int Free()
+        {
+            for (int c = 0; c < Count; c++) if (nearest[c] > NearMeters) return c;
+            return -1;
+        }
+
+        // Rengi yakında tek hücrede kullanılan ve o hücresi başka renge geçebilen renk; hücreyi geçirir.
+        private int MakeRoom(StructureCell cell)
+        {
+            for (int c = 0; c < Count; c++)
+            {
+                int only = -1, users = 0;
+                for (int i = 0; i < cells.Count && users < 2; i++)
+                {
+                    if (colors[cells[i].Id] != c || Distance(cell.Bounds, cells[i].Bounds) > NearMeters) continue;
+                    only = i;
+                    users++;
+                }
+
+                if (users != 1) continue;
+                FindNearest(cells[only], only);
+                int other = Free();
+                if (other < 0) continue;
+
+                colors[cells[only].Id] = other;
+                return c;
+            }
+
+            return -1;
+        }
+
+        // Her rengin bu hücreye en yakın kullanımı (except: sayılmayan sıra).
+        private void FindNearest(StructureCell cell, int except)
+        {
             for (int c = 0; c < Count; c++) nearest[c] = float.MaxValue;
             for (int i = 0; i < cells.Count; i++)
             {
+                if (i == except) continue;
                 int color = colors[cells[i].Id];
                 nearest[color] = Mathf.Min(nearest[color], Distance(cell.Bounds, cells[i].Bounds));
             }
 
-            int best = 0;
-            for (int c = 0; c < Count; c++)
-            {
-                if (nearest[c] > NearMeters)
-                {
-                    best = c;
-                    break;
-                }
-
-                if (nearest[c] > nearest[best]) best = c;
-            }
-
-            colors.Add(cell.Id, best);
-            cells.Add(cell);
         }
 
         public static float Distance(Aabb a, Aabb b)

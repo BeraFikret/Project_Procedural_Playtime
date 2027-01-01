@@ -14,12 +14,21 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Kapalıyken titreyen lamba hep tam yanar (parlaklık ölçümleri).</summary>
         public static bool IsOn { get; set; } = true;
 
+        /// <summary>"Titremeyi azalt" adımı: parlaklıklar yalnızca bu ızgarada, hep birlikte değişir (saniyede 2.5).</summary>
+        public const float ReducedStep = 0.4f;
+
+        /// <summary>Erişilebilirlik: bütün ekranı kaplayan parlaklık değişimi saniyede 3'ü geçmez.</summary>
+        public static bool IsReduced { get; set; }
+
+        /// <summary>Azaltılmış kipte zamanı ızgaraya indirir; yoksa değiştirmez.</summary>
+        public static float Quantize(float time) => IsReduced ? Mathf.Floor(time / ReducedStep + 1e-3f) * ReducedStep : time;
+
         /// <summary>0 (sönük), 1 (yarım) ya da 2 (tam).</summary>
         public static int LevelIndex(float phase, float time)
         {
             if (!IsOn) return 2;
 
-            float t = time + phase * 97f;
+            float t = Quantize(time) + phase * 97f;
             uint seed = (uint)(phase * 65535f);
             if (Noise(seed, Mathf.FloorToInt(t / Window)) > ActiveShare) return 2;
 
@@ -29,7 +38,7 @@ namespace ProjectProceduralPlaytime.World
 
         public static float Level(int index) => index == 0 ? 0f : index == 1 ? Half : 1f;
 
-        private static float Noise(uint seed, int step)
+        internal static float Noise(uint seed, int step)
         {
             uint h = unchecked(seed * 374761393u + (uint)step * 668265263u);
             h = unchecked((h ^ (h >> 13)) * 1274126177u);

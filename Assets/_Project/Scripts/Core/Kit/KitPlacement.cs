@@ -1,3 +1,4 @@
+using System;
 using ProjectProceduralPlaytime.Core.Geometry;
 
 namespace ProjectProceduralPlaytime.Core.Kit
@@ -8,8 +9,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
     /// </summary>
     public readonly struct KitPlacement
     {
-        public KitPlacement(KitPart part, Vec3 position, int turns, double scaleX = 1.0, double slope = 0.0, KitMount mount = KitMount.Upright)
+        public KitPlacement(KitPart part, Vec3 position, int turns, double scaleX = 1.0, double slope = 0.0, KitMount mount = KitMount.Upright, float yaw = 0f)
         {
+            Yaw = yaw;
             Part = part;
             Position = position;
             Turns = turns & 3;
@@ -24,6 +26,22 @@ namespace ProjectProceduralPlaytime.Core.Kit
         public float ScaleX { get; }
         public float Slope { get; }
         public KitMount Mount { get; }
+
+        /// <summary>Çeyrek tura ek küçük dönüş (derece, Unity'nin +Y yönü); yalnızca yerdeki eşyalarda.</summary>
+        public float Yaw { get; }
+
+        /// <summary>Parçanın +X ve +Z'sinin dünyadaki yönü, küçük dönüş dahil.</summary>
+        public void GetAxes(out Vec3 ax, out Vec3 az)
+        {
+            ax = AxisX(Turns);
+            az = AxisZ(Turns);
+            if (Yaw == 0f) return;
+
+            double a = Yaw * Math.PI / 180.0, c = Math.Cos(a), s = Math.Sin(a);
+            Vec3 x = ax;
+            ax = ax * c - az * s;
+            az = az * c + x * s;
+        }
 
         /// <summary>Yerel +X'in dünyadaki yönü.</summary>
         public static Vec3 AxisX(int turns)
@@ -48,7 +66,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         {
             x *= ScaleX;
             y += x * Slope;
-            Vec3 ax = AxisX(Turns), az = AxisZ(Turns);
+            GetAxes(out Vec3 ax, out Vec3 az);
             return Mount == KitMount.Upright
                 ? Position + ax * x + new Vec3(0, y, 0) + az * z
                 : Position + ax * x + new Vec3(0, z, 0) - az * y;
@@ -69,6 +87,6 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return box;
         }
 
-        public override string ToString() => $"{Part} @ {Position.X:F3},{Position.Y:F3},{Position.Z:F3} t{Turns} x{ScaleX:F3} e{Slope:F3} {Mount}";
+        public override string ToString() => $"{Part} @ {Position.X:F3},{Position.Y:F3},{Position.Z:F3} t{Turns} x{ScaleX:F3} e{Slope:F3} {Mount}" + (Yaw == 0f ? "" : $" y{Yaw:F0}");
     }
 }

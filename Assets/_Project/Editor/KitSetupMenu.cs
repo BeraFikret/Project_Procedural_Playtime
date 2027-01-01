@@ -16,14 +16,16 @@ namespace ProjectProceduralPlaytime.EditorTools
     public static class KitSetupMenu
     {
         private const string ModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti.fbx";
+        private const string SecondModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti_2.fbx";
         private const string KitPath = "Assets/_Project/Models/Kit/Koridor_Kiti.asset";
         private const string HaloShaderPath = "Assets/_Project/Shaders/LampHalo.shader";
+        private const string WaterShaderPath = "Assets/_Project/Shaders/Water.shader";
         private const string MaterialsRoot = "Assets/_Project/Materials";
         private const string MaterialsFolder = MaterialsRoot + "/Kit";
         private const string ScenePath = "Assets/_Project/Scenes/SampleScene.unity";
-        private const string MirrorName = "Korkuluk_Uc_Ayna";
+        private const string MirrorSuffix = "_Ayna";
         private const string Fallback = "Gri";
-        private const string Glowing = "Lamba_Tup";
+        private const string Glowing = "Lamba_Tup", Bulb = "Ampul", Emergency = "Acil";
 
         // FBX malzeme adı -> renk (LINEAR).
         private static readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>
@@ -39,6 +41,18 @@ namespace ProjectProceduralPlaytime.EditorTools
             { "Korkuluk_Metal", new Color(.05f, .05f, .06f) },
             { "Korkuluk_Ahsap", new Color(.70f, .40f, .10f) },
             { "Kirik", new Color(.60f, .58f, .54f) },
+            { "Tutamak", new Color(.35f, .20f, .10f) },
+            { "Kanal", new Color(.45f, .50f, .55f) },
+            { "Moloz", new Color(.50f, .47f, .42f) },
+            { "Ray", new Color(.28f, .16f, .10f) },
+            { "Ahsap", new Color(.45f, .28f, .14f) },
+            { "Metal", new Color(.18f, .20f, .22f) },
+            { "Kumas", new Color(.66f, .60f, .48f) },
+            { "Karton", new Color(.55f, .40f, .22f) },
+            { "Varil", new Color(.10f, .28f, .42f) },
+            { Bulb, new Color(1f, .86f, .62f) },
+            { Emergency, new Color(.85f, .06f, .04f) },
+            { "Sari", new Color(.85f, .60f, .05f) },
             { Fallback, new Color(.42f, .42f, .40f) },
         };
 
@@ -56,8 +70,12 @@ namespace ProjectProceduralPlaytime.EditorTools
             if (model == null) throw new InvalidOperationException($"Kit modeli yok: {ModelPath}");
 
             KitSet set = GetOrCreateSet();
-            KitPartData[] parts = ReadParts(model);
-            Mesh mirror = UpdateMirror(set, parts);
+            var second = AssetDatabase.LoadAssetAtPath<GameObject>(SecondModelPath);
+            if (second == null) throw new InvalidOperationException($"İkinci kit modeli yok: {SecondModelPath}");
+
+            KitPartData[] parts = ReadParts(model, second);
+            Mesh mirror = UpdateMirror(set, parts, KitPart.Korkuluk_Uc);
+            set.UseHandrailMirror(UpdateMirror(set, parts, KitPart.Tutamak_Uc));
             set.Configure(parts, mirror, false);
             List<string> errors = set.Validate();
             if (errors.Count > 0)
@@ -74,7 +92,9 @@ namespace ProjectProceduralPlaytime.EditorTools
             }
 
             if (set.AreaCount == 0) set.FillDefaultAreas();
+            if (set.DecorCount == 0) set.FillDefaultDecor();
             set.FillMissingLighting();
+            set.UseWater(GetOrCreateWater());
             set.UseHaloShader(AssetDatabase.LoadAssetAtPath<Shader>(HaloShaderPath));
             EditorUtility.SetDirty(set);
             AssetDatabase.SaveAssets();
@@ -93,11 +113,13 @@ namespace ProjectProceduralPlaytime.EditorTools
             return set;
         }
 
-        private static KitPartData[] ReadParts(GameObject model)
+        private static KitPartData[] ReadParts(params GameObject[] models)
         {
             var parts = new List<KitPartData>();
             bool nodesTurned = false;
-            foreach (MeshFilter filter in model.GetComponentsInChildren<MeshFilter>(true))
+            var filters = new List<MeshFilter>();
+            foreach (GameObject source in models) filters.AddRange(source.GetComponentsInChildren<MeshFilter>(true));
+            foreach (MeshFilter filter in filters)
             {
                 if (!Enum.TryParse(filter.name, out KitPart _))
                 {
@@ -107,7 +129,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 
                 // Çizim mesh'i doğrudan kullanır, düğümün dönüşü yok sayılır: Unity eksen farkını düğüme 180° Y dönüşü olarak
                 // yazar. Bütün düğümler aynı olmalı (dönüşsüz ya da 180°); mesh'in kendi eksenini Validate denetler.
-                Matrix4x4 m = model.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
+                Matrix4x4 m = filter.transform.root.worldToLocalMatrix * filter.transform.localToWorldMatrix;
                 Matrix4x4 turn = Matrix4x4.Rotate(Quaternion.Euler(0f, 180f, 0f));
                 bool isTurned = Near(m, turn);
                 if (!isTurned && !Near(m, Matrix4x4.identity) || parts.Count > 0 && isTurned != nodesTurned)
@@ -136,20 +158,21 @@ namespace ProjectProceduralPlaytime.EditorTools
             return true;
         }
 
-        // Korkuluk_Uc'un X aynası KitSet'in alt varlığıdır (eksi ölçekli örnek yüzleri ters çizerdi).
-        private static Mesh UpdateMirror(KitSet set, KitPartData[] parts)
+        // Uç parçasının X aynası KitSet'in alt varlığıdır (eksi ölçekli örnek yüzleri ters çizerdi).
+        private static Mesh UpdateMirror(KitSet set, KitPartData[] parts, KitPart part)
         {
-            KitPartData end = Array.Find(parts, p => p.Name == nameof(KitPart.Korkuluk_Uc));
+            KitPartData end = Array.Find(parts, p => p.Name == part.ToString());
             if (end == null) return null;
 
+            string mirrorName = part + MirrorSuffix;
             Mesh mirror = null;
             foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(KitPath))
             {
-                if (asset is Mesh mesh && mesh.name == MirrorName) mirror = mesh;
+                if (asset is Mesh mesh && mesh.name == mirrorName) mirror = mesh;
             }
 
             bool isNew = mirror == null;
-            if (isNew) mirror = new Mesh { name = MirrorName };
+            if (isNew) mirror = new Mesh { name = mirrorName };
             mirror.Clear();
             mirror.vertices = Array.ConvertAll(end.Mesh.vertices, v => new Vector3(-v.x, v.y, v.z));
             mirror.normals = Array.ConvertAll(end.Mesh.normals, n => new Vector3(-n.x, n.y, n.z));
@@ -185,7 +208,21 @@ namespace ProjectProceduralPlaytime.EditorTools
             // _BaseColor sRGB, _EmissionColor (HDR) ise LINEAR saklanır.
             Color color = Colors[name].gamma;
             color.a = 1f;
-            ProjectSetupMenu.MakeMatte(material, color, name == Glowing ? Colors[name] : Color.black);
+            ProjectSetupMenu.MakeMatte(material, color, name == Glowing || name == Bulb || name == Emergency ? Colors[name] : Color.black);
+            AssetDatabase.CreateAsset(material, path);
+            return material;
+        }
+
+        private static Material GetOrCreateWater()
+        {
+            string path = $"{MaterialsFolder}/Su.mat";
+            var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (existing != null) return existing;
+
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(WaterShaderPath);
+            if (shader == null) throw new InvalidOperationException($"Su shader'ı yok: {WaterShaderPath}");
+
+            var material = new Material(shader);
             AssetDatabase.CreateAsset(material, path);
             return material;
         }

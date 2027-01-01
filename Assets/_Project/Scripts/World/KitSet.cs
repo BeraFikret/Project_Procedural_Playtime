@@ -23,16 +23,28 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Alan başına temel yıpranma, kablo tavası ve boru şansı.")]
         [SerializeField] private KitAreaRuleData[] areas = Array.Empty<KitAreaRuleData>();
 
+        [Tooltip("Alan başına ikinci kit satırı: su, tutamak, havalandırma, ray, eşya, ışıklı parçalar.")]
+        [SerializeField] private KitDecorRuleData[] decor = Array.Empty<KitDecorRuleData>();
+
+        [Tooltip("Tutamak_Uc'un X'te aynası; menü üretir.")]
+        [SerializeField] private Mesh mirroredHandrailEnd;
+
         [Tooltip("Taşıyıcı ayağın ışık satırı: zifiri karanlık ve seyrek lambalar.")]
         [SerializeField] private SupportLightData support = new SupportLightData();
 
         [Tooltip("Lamba halelerinin shader'ı (Shaders/LampHalo); menü doldurur.")]
         [SerializeField] private Shader haloShader;
 
+        [Tooltip("Zemindeki suyun malzemesi (Shaders/Water); menü doldurur. Boşsa su çizilmez.")]
+        [SerializeField] private Material water;
+
+        public Material Water => water;
         public SupportLightData Support => support;
         public Shader HaloShader => haloShader;
         public bool Turn180 => turn180;
         public Mesh MirroredRailEnd => mirroredRailEnd;
+        public Mesh MirroredHandrailEnd => mirroredHandrailEnd;
+        public int DecorCount => decor.Length;
         public int PartCount => parts.Length;
         public int AreaCount => areas.Length;
 
@@ -47,19 +59,26 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Menü için.</summary>
         public void UseHaloShader(Shader shader) => haloShader = shader;
 
+        /// <summary>Menü için.</summary>
+        public void UseHandrailMirror(Mesh mesh) => mirroredHandrailEnd = mesh;
+
+        /// <summary>Menü için.</summary>
+        public void UseWater(Material material) => water = material;
+
         /// <summary>Alan tablosunu başlangıç verisiyle doldurur (menü, tablo boşsa çağırır).</summary>
         public void FillDefaultAreas()
         {
-            string[] ids =
-            {
-                FacilityCatalog.HalkaAcik, FacilityCatalog.Personel, FacilityCatalog.Lojistik, FacilityCatalog.UstDuzey,
-                FacilityCatalog.Gizli, FacilityCatalog.EskiTesis,
-            };
-            areas = Array.ConvertAll(ids, id =>
+            areas = Array.ConvertAll(DefaultIds, id =>
             {
                 KitAreaRule rule = KitAreaTable.Default.Get(id);
                 return new KitAreaRuleData(id, rule.Wear, rule.TrayPercent, rule.PipePercent, rule.Lighting);
             });
+        }
+
+        /// <summary>İkinci kit tablosunu başlangıç verisiyle doldurur (menü, tablo boşsa çağırır).</summary>
+        public void FillDefaultDecor()
+        {
+            decor = Array.ConvertAll(DefaultIds, id => new KitDecorRuleData(id, KitDecorRule.DefaultOf(id)));
         }
 
         /// <summary>Işık sayıları boş olan alan satırlarını doldurur (menü çağırır).</summary>
@@ -68,8 +87,25 @@ namespace ProjectProceduralPlaytime.World
             foreach (KitAreaRuleData area in areas) area.FillLighting();
         }
 
-        public KitAreaTable BuildTable() =>
-            areas.Length == 0 ? KitAreaTable.Default : new KitAreaTable(Array.ConvertAll(areas, a => a.ToRule()));
+        public KitAreaTable BuildTable()
+        {
+            if (decor.Length == 0) return BuildTable(null);
+
+            var rows = new Dictionary<string, KitDecorRule>();
+            foreach (KitDecorRuleData row in decor) rows[row.AreaId] = row.ToRule();
+            return BuildTable(id => id != null && rows.TryGetValue(id, out KitDecorRule rule) ? rule : KitDecorRule.None);
+        }
+
+        /// <summary>İkinci kit satırları dışarıdan (testler kit 2'yi böyle kapatır).</summary>
+        public KitAreaTable BuildTable(Func<string, KitDecorRule> decorOf) => areas.Length == 0 && decorOf == null
+            ? KitAreaTable.Default
+            : new KitAreaTable(areas.Length == 0 ? Array.ConvertAll(DefaultIds, KitAreaTable.Default.Get) : Array.ConvertAll(areas, a => a.ToRule()), decorOf);
+
+        private static readonly string[] DefaultIds =
+        {
+            FacilityCatalog.HalkaAcik, FacilityCatalog.Personel, FacilityCatalog.Lojistik, FacilityCatalog.UstDuzey,
+            FacilityCatalog.Gizli, FacilityCatalog.EskiTesis,
+        };
 
         public bool TryGet(KitPart part, out KitPartData data)
         {
@@ -114,6 +150,10 @@ namespace ProjectProceduralPlaytime.World
             }
 
             if (mirroredRailEnd == null) errors.Add("Korkuluk_Uc'un aynası yok; Kit Kur menüsünü çalıştır.");
+            if (mirroredHandrailEnd == null) errors.Add("Tutamak_Uc'un aynası yok; Kit Kur menüsünü çalıştır.");
+            Check(errors, KitPart.Tutamak_Duz, 0, -0.5f, 0.5f);
+            Check(errors, KitPart.Kanal_Duz, 0, -0.5f, 0.5f);
+            Check(errors, KitPart.Ray_Duz, 2, -0.75f, 0.75f);
             Check(errors, KitPart.Kiris_Uc, 0, 0f, 0.5f);
             Check(errors, KitPart.Kiris_Uc, 1, -0.35f, 0f);
             Check(errors, KitPart.Kolon_Kaide, 1, 0f, 0.5f);

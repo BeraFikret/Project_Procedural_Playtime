@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Kit;
 using UnityEngine;
 
 namespace ProjectProceduralPlaytime.World
@@ -25,8 +26,16 @@ namespace ProjectProceduralPlaytime.World
         {
             var groups = new SortedDictionary<int, List<LampSource>>();
             Vector3Int counts = Vector3Int.Max(Vector3Int.one, Vector3Int.RoundToInt(cell.size / size));
+            int own = -1;
             foreach (LampSource s in sources)
             {
+                // Acil lamba, projektör ve fan başka ışıkla birleşmez: biçimleri ayrıdır.
+                if (s.Kind > KitLampKind.Bulb)
+                {
+                    groups.Add(own--, new List<LampSource> { s });
+                    continue;
+                }
+
                 Vector3 t = s.Position - cell.min;
                 int key = 0;
                 for (int axis = 0; axis < 3; axis++)

@@ -1,0 +1,269 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using ProjectProceduralPlaytime.Core.Facility;
+using ProjectProceduralPlaytime.Core.Geometry;
+using ProjectProceduralPlaytime.Core.Growth;
+using ProjectProceduralPlaytime.Core.Kit;
+using ProjectProceduralPlaytime.Core.Sites;
+using ProjectProceduralPlaytime.Core.Structures;
+using ProjectProceduralPlaytime.World;
+using UnityEditor;
+using UnityEngine;
+
+namespace ProjectProceduralPlaytime.Tests.EditMode
+{
+    /// <summary>
+    /// Kit 2 ve suyun kabulü (DESIGN.md bölüm 22): 10 seed × 500 açılış. Kit 1 kararları aynı kalır; eşya kapı önüne ve
+    /// 1.4 m'lik yürüme yoluna girmez, çakışmaz.
+    /// </summary>
+    public sealed class KitDecorTests
+    {
+        private const int Openings = 500;
+        private const double DoorClear = 1.5, Lane = 1.4, Eps = 1e-3;
+        private static readonly int[] Seeds = { 12345, 0, -7, 1, 2, 3, 99, 2024, -12345, 777 };
+
+        private KitSet kit;
+        private Aabb[] bounds;
+        private GrowthCatalog catalog;
+
+        [OneTimeSetUp]
+        public void Load()
+        {
+            kit = AssetDatabase.LoadAssetAtPath<KitSet>("Assets/_Project/Models/Kit/Koridor_Kiti.asset");
+            Assert.That(kit, Is.Not.Null);
+            bounds = Array.ConvertAll((KitPart[])Enum.GetValues(typeof(KitPart)), p =>
+            {
+                Bounds b = kit.BoundsOf(p);
+                return new Aabb(new Vec3(b.min.x, b.min.y, b.min.z), new Vec3(b.max.x, b.max.y, b.max.z));
+            });
+            catalog = SceneModules.LoadFacilityCatalog(out _);
+        }
+
+        [Test]
+        public void TenSeeds_Kit1DecisionsStayIdentical()
+        {
+            int cells = 0, bulbs = 0;
+            foreach (int seed in Seeds)
+            {
+                WorldLedger ledger = Grow(seed, out _).Ledger;
+                var with = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable()));
+                var without = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable(_ => KitDecorRule.None)));
+                foreach (StructureCell cell in CellsOf(ledger))
+                {
+                    KitPlan a = without.Plan(cell), b = with.Plan(cell);
+                    cells++;
+
+                    // Ampul, floresanın yerine aynı noktaya gelir; durumu da aynıdır.
+                    List<string> kit1 = b.Placements.Where(p => p.Part <= KitPart.Korkuluk_Uc || p.Part == KitPart.Ampul_Ciplak)
+                        .Select(p => p.Part == KitPart.Ampul_Ciplak ? new KitPlacement(KitPart.Lamba_Floresan, p.Position, p.Turns).ToString() : p.ToString()).ToList();
+                    bulbs += b.Placements.Count(p => p.Part == KitPart.Ampul_Ciplak);
+                    Assert.That(kit1, Is.EqualTo(a.Placements.Select(p => p.Part == KitPart.Lamba_Floresan ? Plain(p, b) : p.ToString())), $"seed {seed} {cell}");
+                    Assert.That(b.Colliders.Take(a.Colliders.Count), Is.EqualTo(a.Colliders), $"seed {seed} {cell}: kutular");
+                    Assert.That(b.Lamps.Take(a.Lamps.Count).Select(l => l.State), Is.EqualTo(a.Lamps.Select(l => l.State)), $"seed {seed} {cell}: lamba durumları");
+                    Assert.That(a.Waters, Is.Empty);
+                }
+            }
+
+            TestContext.WriteLine($"{cells} hücre, {bulbs} ampul");
+            Assert.That(bulbs, Is.GreaterThan(0));
+        }
+
+        // Ampulle değişen lambada yalnızca yer karşılaştırılır (ampulün duruşu kendinindir).
+        private static string Plain(in KitPlacement p, KitPlan other)
+        {
+            Vec3 at = p.Position;
+            foreach (KitPlacement o in other.Placements)
+            {
+                if (o.Part == KitPart.Ampul_Ciplak && (o.Position - at).Equals(default(Vec3))) return new KitPlacement(KitPart.Lamba_Floresan, at, o.Turns).ToString();
+            }
+
+            return p.ToString();
+        }
+
+        [Test]
+        public void TenSeeds_ClutterKeepsDoorsLaneAndPartsClear()
+        {
+            var problems = new List<string>();
+            var perPart = new int[bounds.Length];
+            var byArea = new SortedDictionary<string, (double Meters, int Clutter, int Puddles, int Films, int Corridors, int Projectors, int Fans)>();
+            double meters = 0;
+            foreach (int seed in Seeds)
+            {
+                WorldLedger ledger = Grow(seed, out _).Ledger;
+                var planner = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable()));
+                foreach (StructureCell cell in CellsOf(ledger))
+                {
+                    KitPlan plan = planner.Plan(cell);
+                    foreach (KitPlacement p in plan.Placements) perPart[(int)p.Part]++;
+                    KitCellContext context = planner.History.ContextOf(cell);
+                    if (context.Coverage != KitCoverage.Corridor) continue;
+
+                    Aabb inner = InnerOf(cell);
+                    double length = Math.Max(inner.Max.X - inner.Min.X, inner.Max.Z - inner.Min.Z);
+                    meters += length;
+                    List<(KitPlacement P, Aabb Box)> floor = plan.Placements.Where(p => IsFloorItem(p.Part)).Select(p => (p, p.BoundsOf(bounds[(int)p.Part]))).ToList();
+                    byArea.TryGetValue(context.Piece.AreaId, out var row);
+                    byArea[context.Piece.AreaId] = (row.Meters + length, row.Clutter + floor.Count(f => f.P.Part != KitPart.Ray_Tampon && f.P.Part != KitPart.Projektor),
+                        row.Puddles + plan.Waters.Count(w => !w.IsFilm), row.Films + plan.Waters.Count(w => w.IsFilm), row.Corridors + 1,
+                        row.Projectors + plan.Lamps.Count(l => l.Kind == KitLampKind.Projector), row.Fans + plan.Lamps.Count(l => l.Kind == KitLampKind.Fan));
+
+                    string where = $"seed {seed} {context.Piece.AreaId} {cell}";
+                    foreach (Aabb front in Fronts(cell))
+                    {
+                        foreach ((KitPlacement p, Aabb box) in floor) if (WorldLedger.Intersect(front, box, Eps)) problems.Add($"{where}: kapı önünde {p}");
+                    }
+
+                    List<Aabb> columns = plan.Placements.Where(p => p.Part == KitPart.Kolon_Kaide).Select(p => p.BoundsOf(bounds[(int)p.Part])).ToList();
+                    for (int i = 0; i < floor.Count; i++)
+                    {
+                        // Paletin üstündeki koli paletin içindedir.
+                        if (floor[i].P.Position.Y > inner.Min.Y + 0.1) continue;
+                        if (!Contains(inner.Expanded(0.01), floor[i].Box)) problems.Add($"{where}: duvarın içinde {floor[i].P}");
+                        foreach (Aabb column in columns) if (WorldLedger.Intersect(column, floor[i].Box, Eps)) problems.Add($"{where}: kolonun içinde {floor[i].P}");
+                        for (int k = i + 1; k < floor.Count; k++)
+                        {
+                            if (floor[k].P.Position.Y < inner.Min.Y + 0.1 && WorldLedger.Intersect(floor[i].Box, floor[k].Box, Eps)) problems.Add($"{where}: {floor[i].P} ile {floor[k].P} çakışıyor");
+                        }
+                    }
+
+                    if (floor.Count > 0 && !HasLane(inner, columns.Concat(floor.Select(f => f.Box)).ToList()) && HasLane(inner, columns)) problems.Add($"{where}: {Lane} m yol yok");
+                }
+            }
+
+            foreach (var row in byArea)
+            {
+                TestContext.WriteLine($"{row.Key}: {row.Value.Meters:F0} m, {row.Value.Clutter} eşya, {row.Value.Puddles} birikinti (bölme başına %{400.0 * row.Value.Puddles / row.Value.Meters:F1}), " +
+                    $"{row.Value.Films}/{row.Value.Corridors} ince su, {row.Value.Projectors} projektör, {row.Value.Fans} fan");
+            }
+
+            for (int i = (int)KitPart.Tutamak_Duz; i < perPart.Length; i++) TestContext.WriteLine($"  {(KitPart)i}: {perPart[i]}");
+            TestContext.WriteLine($"{meters:F0} m koridor, yatak {perPart[(int)KitPart.Yatak]}");
+            Assert.That(problems, Is.Empty, $"{problems.Count} sorun:\n" + string.Join("\n", problems.Take(20)));
+            Assert.That(perPart[(int)KitPart.Yatak] * 300.0, Is.LessThanOrEqualTo(meters), "300 m'de en çok bir yatak");
+            for (int i = (int)KitPart.Tutamak_Duz; i < perPart.Length; i++) Assert.That(perPart[i], Is.GreaterThan(0), $"{(KitPart)i} hiç yok");
+        }
+
+        [Test]
+        public void TenSeeds_SameOrder_SameDecorAndWater_After200MoreOpeningsAndWriteRead()
+        {
+            foreach (int seed in Seeds)
+            {
+                WorldLedger ledger = Grow(seed, out FacilityExplorer explorer).Ledger;
+                List<string> before = Describe(seed, ledger, int.MaxValue);
+                Assert.That(Describe(seed, Grow(seed, out _).Ledger, int.MaxValue), Is.EqualTo(before), $"seed {seed}: aynı sıra");
+
+                var text = new StringWriter();
+                ledger.Write(text);
+                Assert.That(Describe(seed, WorldLedger.Read(new StringReader(text.ToString()), catalog, ledger.Facility.Catalog), int.MaxValue), Is.EqualTo(before), $"seed {seed}: Write/Read");
+
+                int pieces = ledger.Pieces.Count;
+                explorer.Open(200, false);
+                Assert.That(ledger.Pieces.Count, Is.GreaterThan(pieces));
+                Assert.That(Describe(seed, ledger, pieces), Is.EqualTo(before), $"seed {seed}: 200 kapı sonra");
+            }
+        }
+
+        private List<string> Describe(int seed, WorldLedger ledger, int maxPieces)
+        {
+            var planner = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable()));
+            return CellsOf(ledger, maxPieces).Select(cell =>
+            {
+                KitPlan plan = planner.Plan(cell);
+                return $"{cell.Id:X}: " + string.Join(" | ", plan.Placements) + " # " + string.Join(" ", plan.Colliders) + " # " +
+                    string.Join(",", plan.Lamps.Select(l => $"{l.Kind} {l.State} {l.Position}")) + " # " + string.Join(" ", plan.Waters.Select(Describe));
+            }).ToList();
+        }
+
+        private static string Describe(KitWater water) => water.IsFilm
+            ? $"ince {water.Area} {string.Join(",", water.Sills)}"
+            : $"{water.Center} {string.Join(",", water.Rim)}";
+
+        private static bool IsFloorItem(KitPart part) => part >= KitPart.Moloz_Yigin && part <= KitPart.Yatak || part == KitPart.Projektor || part == KitPart.Ray_Tampon;
+
+        // Lane çapındaki bir daire koridorun bir ucundan öbürüne gidebiliyor mu (5 cm ızgara)?
+        private static bool HasLane(in Aabb inner, List<Aabb> obstacles)
+        {
+            const double Step = 0.05;
+            bool alongX = inner.Max.X - inner.Min.X >= inner.Max.Z - inner.Min.Z;
+            double length = alongX ? inner.Max.X - inner.Min.X : inner.Max.Z - inner.Min.Z, width = alongX ? inner.Max.Z - inner.Min.Z : inner.Max.X - inner.Min.X;
+            double radius = Lane / 2 - 0.011, u0 = alongX ? inner.Min.X : inner.Min.Z, v0 = alongX ? inner.Min.Z : inner.Min.X;
+            int nu = (int)(length / Step) + 1, nv = (int)(width / Step) + 1;
+            var blocked = new bool[nu, nv];
+            foreach (Aabb o in obstacles)
+            {
+                double a0 = (alongX ? o.Min.X : o.Min.Z) - u0, a1 = (alongX ? o.Max.X : o.Max.Z) - u0, b0 = (alongX ? o.Min.Z : o.Min.X) - v0, b1 = (alongX ? o.Max.Z : o.Max.X) - v0;
+                for (int i = Math.Max(0, (int)((a0 - radius) / Step)); i < nu && i * Step <= a1 + radius; i++)
+                {
+                    for (int k = Math.Max(0, (int)((b0 - radius) / Step)); k < nv && k * Step <= b1 + radius; k++)
+                    {
+                        double du = Math.Max(0, Math.Max(a0 - i * Step, i * Step - a1)), dv = Math.Max(0, Math.Max(b0 - k * Step, k * Step - b1));
+                        if (du * du + dv * dv < radius * radius) blocked[i, k] = true;
+                    }
+                }
+            }
+
+            var open = new Queue<(int, int)>();
+            bool IsFree(int i, int k) => i >= 0 && i < nu && k * Step >= radius && k * Step <= width - radius && !blocked[i, k];
+            for (int k = 0; k < nv; k++) if (IsFree(0, k)) { open.Enqueue((0, k)); blocked[0, k] = true; }
+            while (open.Count > 0)
+            {
+                (int i, int k) = open.Dequeue();
+                if (i == nu - 1) return true;
+                foreach ((int a, int b) in new[] { (i + 1, k), (i - 1, k), (i, k + 1), (i, k - 1) })
+                {
+                    if (!IsFree(a, b)) continue;
+                    blocked[a, b] = true;
+                    open.Enqueue((a, b));
+                }
+            }
+
+            return false;
+        }
+
+        // Kapının önü: açıklık × içeri 1.5 m (açık koridor ucu sayılmaz).
+        private static List<Aabb> Fronts(StructureCell cell)
+        {
+            var result = new List<Aabb>();
+            foreach (CellPortal portal in cell.Portals)
+            {
+                PrismRoom room = cell.Rooms[portal.RoomIndex];
+                if (portal.Kind == EdgeState.Open && !portal.IsExtraOpening()) continue;
+                if (portal.IsExtraOpening() && room.ExtraOpenings[portal.Socket.OpeningIndex].IsHorizontal) continue;
+
+                DoorPlacement.Get(cell, portal, out Vec3 origin, out Vec3 forward, out _, out double width, out double height);
+                var side = new Vec3(forward.Z, 0, -forward.X);
+                Vec3 inside = origin - forward * room.WallMeters;
+                Vec3 a = inside - side * (width / 2), b = inside + side * (width / 2) - forward * DoorClear + new Vec3(0, height, 0);
+                result.Add(Aabb.Union(new Aabb(a, a), new Aabb(b, b)));
+            }
+
+            return result;
+        }
+
+        private static Aabb InnerOf(StructureCell cell)
+        {
+            PrismRoom room = cell.Rooms[0];
+            Vec3[] inner = cell.GetFootprint(0).Inner.Take(room.SideCount).ToArray();
+            return new Aabb(new Vec3(inner.Min(v => v.X), room.FloorYMeters, inner.Min(v => v.Z)), new Vec3(inner.Max(v => v.X), room.FloorYMeters + room.HeightMeters, inner.Max(v => v.Z)));
+        }
+
+        private static bool Contains(in Aabb a, in Aabb b) =>
+            b.Min.X >= a.Min.X && b.Max.X <= a.Max.X && b.Min.Y >= a.Min.Y && b.Max.Y <= a.Max.Y && b.Min.Z >= a.Min.Z && b.Max.Z <= a.Max.Z;
+
+        private static IEnumerable<StructureCell> CellsOf(WorldLedger ledger, int maxPieces = int.MaxValue) => ledger.Pieces.Take(maxPieces)
+            .Where(p => !(p.Shape is FacilitySupportShape)).SelectMany(p => p.Cells);
+
+        private GrowthEngine Grow(int seed, out FacilityExplorer explorer)
+        {
+            var source = new SiteStructureSource(definition: WorldDefinition.Facility);
+            source.UseGrowth(catalog);
+            GrowthEngine engine = source.Growth(seed);
+            explorer = new FacilityExplorer(engine);
+            explorer.Open(Openings, false);
+            return engine;
+        }
+    }
+}

@@ -62,9 +62,8 @@ namespace ProjectProceduralPlaytime.World
         private SupportLamp[] lamps = Array.Empty<SupportLamp>();
         private Vector3[] tubePositions = Array.Empty<Vector3>();
         private float[] phases = Array.Empty<float>();
-        private readonly List<(Vector3 Sill, Vector3 Inward, float Share)> doors = new List<(Vector3, Vector3, float)>();
-        private Matrix4x4[] all = Array.Empty<Matrix4x4>(), steady = Array.Empty<Matrix4x4>(), dark = Array.Empty<Matrix4x4>(), half = Array.Empty<Matrix4x4>();
-        private int steadyCount, darkCount;
+        private readonly List<(Vector3 Sill, Vector3 Inward, float Share, int Lamp)> doors = new List<(Vector3, Vector3, float, int)>();
+        private Matrix4x4[] all = Array.Empty<Matrix4x4>(), lit = Array.Empty<Matrix4x4>(), dark = Array.Empty<Matrix4x4>(), half = Array.Empty<Matrix4x4>();
         private Bounds bounds;
 
         private readonly List<(float Distance, int Index)> order = new List<(float, int)>(256);
@@ -75,8 +74,11 @@ namespace ProjectProceduralPlaytime.World
 
         private readonly Vector3[] dust;
 
-        public SupportLightSet(Transform parent, KitSet set, WorldLedger ledger, CellLayers layers)
+        private readonly LampOutage outage;
+
+        public SupportLightSet(Transform parent, KitSet set, WorldLedger ledger, CellLayers layers, LampOutage outage)
         {
+            this.outage = outage;
             this.layers = layers;
             look = set.Support;
             this.ledger = ledger;
@@ -165,12 +167,11 @@ namespace ProjectProceduralPlaytime.World
             lamps = plan;
             doors.Clear();
             all = new Matrix4x4[plan.Length];
-            steady = new Matrix4x4[plan.Length];
+            lit = new Matrix4x4[plan.Length];
             dark = new Matrix4x4[plan.Length];
             half = new Matrix4x4[plan.Length];
             tubePositions = new Vector3[plan.Length];
             phases = new float[plan.Length];
-            steadyCount = darkCount = 0;
             for (int i = 0; i < plan.Length; i++)
             {
                 SupportLamp lamp = plan[i];
@@ -178,15 +179,13 @@ namespace ProjectProceduralPlaytime.World
                 all[i] = MatrixOf(at, KitCellView.ToVector(lamp.Along), facing, (float)lamp.Scale) * modelTurn;
                 tubePositions[i] = at + facing * TubeOut;
                 phases[i] = (lamp.Hash & 0xFFFF) / 65536f;
-                if (lamp.State == KitLampState.Lit) steady[steadyCount++] = all[i];
-                else if (lamp.State == KitLampState.Dark) dark[darkCount++] = all[i];
                 if (i == 0) bounds = new Bounds(at, Vector3.one);
                 else bounds.Encapsulate(at);
 
                 // Kapının iki lambası art arda gelir.
                 if (lamp.Kind != SupportLampKind.Door || i == 0 || plan[i - 1].Kind != SupportLampKind.Door || plan[i - 1].Door != lamp.Door) continue;
                 Vector3 middle = (KitCellView.ToVector(plan[i - 1].Position) + at) * 0.5f;
-                doors.Add((middle + Vector3.down * (float)SupportLampRule.Default.DoorHeight, facing, lamp.IsGlowing && plan[i - 1].IsGlowing ? 1f : HalfDoorShare));
+                doors.Add((middle + Vector3.down * (float)SupportLampRule.Default.DoorHeight, facing, lamp.IsGlowing && plan[i - 1].IsGlowing ? 1f : HalfDoorShare, lamp.IsGlowing ? i : i - 1));
             }
 
             bounds.Expand(2f * DustBox);
@@ -314,12 +313,11 @@ namespace ProjectProceduralPlaytime.World
             foreach (SupportLight light in doorLights) if (light.HasShadow) shadowed++;
             foreach (SupportLight light in smallLights) if (light.HasShadow) shadowed++;
             int lit = 0, free = (LampLightSet.AtlasUnits - otherUnits) / LampLightSet.SharpUnits - shadowed;
-            foreach (SupportLight light in doorLights) FadeOne(light, step, 1f, ref shadowed, ref free, ref lit);
+            foreach (SupportLight light in doorLights) FadeOne(light, step, light.IsUsed ? LevelOf(doors[light.Key].Lamp, time) : 1f, ref shadowed, ref free, ref lit);
             foreach (SupportLight light in smallLights)
             {
                 if (!light.IsUsed) continue;
-                float level = lamps[light.Key].State == KitLampState.Flickering ? LampFlicker.Level(LampFlicker.LevelIndex(phases[light.Key], time)) : 1f;
-                FadeOne(light, step, level, ref shadowed, ref free, ref lit);
+                FadeOne(light, step, LevelOf(light.Key, time), ref shadowed, ref free, ref lit);
             }
 
             ShadowedCount = shadowed;
@@ -379,13 +377,12 @@ namespace ProjectProceduralPlaytime.World
         {
             if (lampMesh == null || litTube == null) return;
 
-            // Titreyenler bu karenin parlaklığındaki dizinin sonuna eklenir.
-            int lit = steadyCount, off = darkCount, mid = 0;
+            // Her lamba bu karenin parlaklığındaki diziye yazılır.
+            int on = 0, off = 0, mid = 0;
             for (int i = 0; i < lamps.Length; i++)
             {
-                if (lamps[i].State != KitLampState.Flickering) continue;
-                int level = LampFlicker.LevelIndex(phases[i], time);
-                if (level == 2) steady[lit++] = all[i];
+                int level = lamps[i].IsGlowing ? outage.Index(LampOutage.SupportArea, lamps[i].State == KitLampState.Lit, phases[i], time) : 0;
+                if (level == 2) lit[on++] = all[i];
                 else if (level == 1) half[mid++] = all[i];
                 else dark[off++] = all[i];
             }
@@ -400,11 +397,15 @@ namespace ProjectProceduralPlaytime.World
                     continue;
                 }
 
-                Draw(p, sub, litTube, steady, lit);
+                Draw(p, sub, litTube, lit, on);
                 Draw(p, sub, halfTube, half, mid);
                 Draw(p, sub, darkTube, dark, off);
             }
         }
+
+        // Yanan lambanın bu anki parlaklığı (titreme ve elektrik olayı).
+        private float LevelOf(int lamp, float time) =>
+            outage.Level(LampOutage.SupportArea, lamps[lamp].State == KitLampState.Lit, phases[lamp], time);
 
         private void Draw(RenderParams p, int sub, Material material, Matrix4x4[] matrices, int count)
         {
@@ -422,7 +423,7 @@ namespace ProjectProceduralPlaytime.World
                 for (int i = 0; i < lamps.Length; i++)
                 {
                     if (!lamps[i].IsGlowing) continue;
-                    float level = lamps[i].State == KitLampState.Flickering ? LampFlicker.Level(LampFlicker.LevelIndex(phases[i], time)) : 1f;
+                    float level = LevelOf(i, time);
                     int kind = (int)lamps[i].Kind;
                     halos.Add(tubePositions[i], HaloRadius[kind], tint * (HaloStrength[kind] * look.Halo * level), HaloMinPixels);
                 }

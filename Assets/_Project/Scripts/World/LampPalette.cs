@@ -10,21 +10,28 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     internal sealed class LampPalette
     {
-        public const int MaxTints = 8;
+        public const int MaxTints = 16;
 
         /// <summary>Tüp kovaları: 0 sönük, sonra renk başına yarım ve tam.</summary>
         public const int BucketCount = 1 + 2 * MaxTints;
 
         // Renk sıcaklığının payı: göz ortama alıştığı için tam değeri fazla sarı/mavi görünür.
         private const float TintShare = 0.55f;
-        private const float TubeGlow = 2.2f;
+        private const float TubeGlow = 2.2f, BulbGlow = 3f;
+
+        // Işıklı parçaların rengi ve gücü; ampulünki alanın gücüyle çarpılır.
+        private const int BulbKelvin = 2700, ProjectorKelvin = 3800, FanKelvin = 4200;
+        private const float EmergencyPower = 1.3f, ProjectorPower = 3.5f, FanPower = 2.2f;
+        private static readonly Color EmergencyRed = new Color(1f, 0.06f, 0.04f);
         private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 
-        private readonly Dictionary<string, int> byArea = new Dictionary<string, int>();
+        private readonly Dictionary<(string, KitLampKind), int> byArea = new Dictionary<(string, KitLampKind), int>();
         private readonly KitHistory history;
         private readonly Material source;
 
+        /// <summary>Rengin alanı; acil lambada null (elektrik olayı ona dokunmaz).</summary>
+        public string[] Areas { get; } = new string[MaxTints];
         public Color[] Colors { get; } = new Color[MaxTints];
 
         /// <summary>Aynı renkler, LINEAR.</summary>
@@ -32,48 +39,62 @@ namespace ProjectProceduralPlaytime.World
         public float[] Intensities { get; } = new float[MaxTints];
         public Material[] Tubes { get; } = new Material[BucketCount];
 
-        public LampPalette(KitHistory history, Material tube)
+        /// <summary>Ampul camı: sönük, yarım, tam.</summary>
+        public Material[] Bulbs { get; } = new Material[3];
+
+        public LampPalette(KitHistory history, Material tube, Material bulb)
         {
+            if (bulb != null)
+            {
+                Color glow = bulb.GetColor(EmissionColor);
+                for (int i = 0; i < Bulbs.Length; i++) Bulbs[i] = Copy(bulb, glow * (i == 0 ? 0f : i == 1 ? BulbGlow * LampFlicker.Half : BulbGlow));
+                Bulbs[0].SetColor(BaseColor, new Color(0.5f, 0.48f, 0.42f));
+            }
+
             this.history = history;
             source = tube;
             if (tube == null) return;
 
-            Tubes[0] = Copy(Color.black);
+            Tubes[0] = Copy(tube, Color.black);
             Tubes[0].SetColor(BaseColor, new Color(0.55f, 0.55f, 0.53f));
         }
 
         /// <summary>level: LampFlicker.LevelIndex.</summary>
         public static int BucketOf(int tint, int level) => level == 0 ? 0 : 2 * tint + level;
 
-        public int TintOf(string areaId)
+        public int TintOf(string areaId, KitLampKind kind = KitLampKind.Tube)
         {
-            areaId ??= "";
-            if (byArea.TryGetValue(areaId, out int tint)) return tint;
+            areaId = kind == KitLampKind.Emergency ? "" : areaId ?? "";
+            if (byArea.TryGetValue((areaId, kind), out int tint)) return tint;
             if (byArea.Count >= MaxTints) return 0;
 
             tint = byArea.Count;
-            byArea.Add(areaId, tint);
+            byArea.Add((areaId, kind), tint);
+            Areas[tint] = kind == KitLampKind.Emergency ? null : areaId;
             KitLighting lighting = history.RuleOf(areaId).Lighting;
-            Color linear = LinearTint(lighting);
+            Color linear = kind == KitLampKind.Emergency ? EmergencyRed
+                : LinearTint(kind == KitLampKind.Bulb ? BulbKelvin : kind == KitLampKind.Projector ? ProjectorKelvin : kind == KitLampKind.Fan ? FanKelvin : lighting.Kelvin);
             Linear[tint] = linear;
             Colors[tint] = linear.gamma;
-            Intensities[tint] = lighting.Intensity;
-            if (source == null) return tint;
+            Intensities[tint] = kind == KitLampKind.Emergency ? EmergencyPower : kind == KitLampKind.Projector ? ProjectorPower : kind == KitLampKind.Fan ? FanPower : lighting.Intensity;
+            if (source == null || kind != KitLampKind.Tube) return tint;
 
-            Tubes[BucketOf(tint, 1)] = Copy(linear * (TubeGlow * LampFlicker.Half));
-            Tubes[BucketOf(tint, 2)] = Copy(linear * TubeGlow);
+            Tubes[BucketOf(tint, 1)] = Copy(source, linear * (TubeGlow * LampFlicker.Half));
+            Tubes[BucketOf(tint, 2)] = Copy(source, linear * TubeGlow);
             return tint;
         }
 
         /// <summary>Alanın ışık rengi, LINEAR, en parlak kanalı 1.</summary>
-        public static Color LinearTint(in KitLighting lighting)
+        public static Color LinearTint(in KitLighting lighting) => LinearTint(lighting.Kelvin);
+
+        private static Color LinearTint(int kelvin)
         {
-            Color c = Color.Lerp(Color.white, Mathf.CorrelatedColorTemperatureToRGB(lighting.Kelvin), TintShare);
+            Color c = Color.Lerp(Color.white, Mathf.CorrelatedColorTemperatureToRGB(kelvin), TintShare);
             float max = Mathf.Max(c.r, Mathf.Max(c.g, c.b));
             return new Color(c.r / max, c.g / max, c.b / max, 1f);
         }
 
-        private Material Copy(Color emission)
+        private static Material Copy(Material source, Color emission)
         {
             var material = new Material(source) { hideFlags = HideFlags.DontSave };
             material.SetColor(EmissionColor, emission);
@@ -83,6 +104,7 @@ namespace ProjectProceduralPlaytime.World
         public void Destroy()
         {
             foreach (Material material in Tubes) if (material != null) Object.Destroy(material);
+            foreach (Material material in Bulbs) if (material != null) Object.Destroy(material);
         }
     }
 }

@@ -404,6 +404,9 @@ namespace ProjectProceduralPlaytime.World
         public int KitDrawCallCount => kitViews != null ? kitViews.DrawCallCount : 0;
         public int KitColliderCount => kitViews != null ? kitViews.ColliderCount : 0;
 
+        /// <summary>Son karede suyu çizilen hücre sayısı.</summary>
+        public int VisibleWaterCount => kitViews != null ? kitViews.VisibleWater : 0;
+
         /// <summary>Kitin ana iş parçacığındaki son karesi ve plan bekleyen işi (ölçüm için).</summary>
         public float LastKitMs => kitViews != null ? kitViews.LastTickMs : 0f;
         public bool IsKitIdle => kitViews == null || kitViews.IsIdle;
@@ -442,8 +445,31 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Koridor ve oda lambalarının bütün ışıkları (parlama ve uzak dilimler dahil).</summary>
         public int LampLightCount => lampLights != null ? lampLights.LightCount : 0;
 
-        /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak dahil; sığan en çok 64 (testler).</summary>
-        public int ShadowAtlasUnits => lampLights != null ? lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
+        /// <summary>Kitin dışındaki gölgeli ışığın (el feneri) atlasta ayırdığı birim.</summary>
+        public int ReservedShadowUnits { get; set; }
+
+        /// <summary>Gölge atlasının kullanılan birimi (512'lik kare), ayak ve fener dahil; sığan en çok LampLightSet.AtlasUnits (testler).</summary>
+        public int ShadowAtlasUnits => lampLights != null ? ReservedShadowUnits + lampLights.UsedUnits + LampLightSet.SharpUnits * supportLights.ShadowedCount : 0;
+
+        /// <summary>Elektrik olayının lambalara etkisi (PowerEvent yönetir; kitsizken null).</summary>
+        internal LampOutage Outage => kitViews?.Outage;
+
+        /// <summary>Oyuncunun bulunduğu yerin alanı; taşıyıcı ayakta LampOutage.SupportArea. Kitsiz yerde false.</summary>
+        internal bool TryGetLampArea(out string area)
+        {
+            area = null;
+            if (kitViews == null || TargetCell == null) return false;
+            if (IsSupport(TargetCell)) area = LampOutage.SupportArea;
+            else TryGetKitState(out area, out _);
+            return area != null;
+        }
+
+        /// <summary>İleride yanan tek bir lamba (küçük olay).</summary>
+        internal bool TryFindLamp(Vector3 from, Vector3 forward, float near, float far, out float phase)
+        {
+            phase = 0f;
+            return kitViews != null && kitViews.TryFindLamp(from, forward, near, far, out phase);
+        }
 
         /// <summary>Lambalar titrer mi (testler: parlaklık ölçerken kapatılır)?</summary>
         public bool IsFlickerOn
@@ -472,9 +498,9 @@ namespace ProjectProceduralPlaytime.World
         {
             if (lampLights == null) return;
 
-            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits;
+            lampLights.UnitLimit = LampLightSet.AtlasUnits - supportLights.ReservedUnits - ReservedShadowUnits;
             lampLights.Tick(target.position, IsLampLit, deltaTime, Time.time);
-            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits, deltaTime, Time.time);
+            supportLights.Tick(target.position, IsLampLit, TargetCell != null && IsSupport(TargetCell), lampLights.UsedUnits + ReservedShadowUnits, deltaTime, Time.time);
         }
 
         /// <summary>Ayağın gerçek ışıkları ve bunlardan gölgeli olanlar (HUD, testler).</summary>
@@ -1165,7 +1191,7 @@ namespace ProjectProceduralPlaytime.World
                 geometryBuilder.SeparateRails = true;
                 lampLights = new LampLightSet(transform, kitViews, layers);
                 mouths = new SupportMouths(growth.Ledger);
-                supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers);
+                supportLights = new SupportLightSet(transform, kit, growth.Ledger, layers, kitViews.Outage);
                 if (ceilingMaterial != null) litCeiling = new Material(ceilingMaterial) { hideFlags = HideFlags.DontSave };
                 ApplyLampLit();
             }

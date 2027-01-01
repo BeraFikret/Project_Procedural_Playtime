@@ -1,0 +1,68 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0cbaf8e955ae15b4e97db790c67db2ce, type: 3}
+  m_Name: Atmosfer
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.AtmosphereSettings
+  flashlight:
+    outerAngle: 46
+    innerAngle: 18
+    range: 35
+    power: 75
+    nearMeters: 12
+    color: {r: 1, g: 0.95, b: 0.86, a: 1}
+    hand: {x: 0.25, y: -0.2, z: 0.05}
+    lagSeconds: 0.1
+    walkSway: 0.9
+    idleSway: 0.12
+    bounce: 0.045
+    bounceRange: 9
+    dustCount: 160
+    dustBrightness: 1
+  powerEvent:
+    rows:
+    - area: ust_duzey
+      minutes: {x: 8, y: 15}
+      smallEvents: 0
+    - area: gizli
+      minutes: {x: 4, y: 8}
+      smallEvents: 1
+    - area: eski_tesis
+      minutes: {x: 2, y: 5}
+      smallEvents: 1
+    - area: Ayak
+      minutes: {x: 5, y: 10}
+      smallEvents: 0
+    blackout: {x: 0.1, y: 0.3}
+    chaos: {x: 10, y: 35}
+    dark: {x: 1, y: 3}
+    restore: 2
+    minimumGap: 60
+    smallMinutes: {x: 3, y: 8}
+    smallMeters: {x: 15, y: 30}
+    smallSeconds: {x: 20, y: 60}
+    reduceFlicker: 0
+  bodycam:
+    onAtStart: 1
+    fisheye: 0.2
+    vignette: 0.27
+    grain: 0.16
+    grainInDark: 0.3
+    colorShift: 0.07
+    bloom: 0.22
+    brighten: 0.6
+    darken: 0.45
+    middle: 0.1
+    toDark: 3
+    toBright: 0.7
+    sway: 1
+    swayLag: 0.12
+  haloShader: {fileID: 4800000, guid: d92142373a6b4f644812c65f6dec6b8e, type: 3}

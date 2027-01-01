@@ -3,8 +3,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
     /// <summary>Hücrenin planı için parçasından gelen bilgi.</summary>
     public readonly struct KitCellContext
     {
-        public KitCellContext(KitCoverage coverage, KitPieceState piece, double fromX, double fromZ, bool hasValve)
+        public KitCellContext(KitCoverage coverage, KitPieceState piece, double fromX, double fromZ, bool hasValve, ulong pieceId = 0, bool isTrackway = false, ulong stairDoor = 0)
         {
+            PieceId = pieceId;
+            IsTrackway = isTrackway;
+            StairDoor = stairDoor;
             Coverage = coverage;
             Piece = piece;
             FromX = fromX;
@@ -21,5 +24,14 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         /// <summary>Koridorun vanası bu hücrede mi?</summary>
         public bool HasValve { get; }
+
+        /// <summary>Parçanın kimliği (ilk hücresi): parça boyunca süren kararlar (ray, havalandırma) buna bağlıdır.</summary>
+        public ulong PieceId { get; }
+
+        /// <summary>Ray döşenebilir mi (lojistik kanalı, büyük galeri)?</summary>
+        public bool IsTrackway { get; }
+
+        /// <summary>Hücreye merdiven, şaft ya da ayaktan girilen kapı (yoksa 0). Kayıtta önce gelen parçadan bilinir.</summary>
+        public ulong StairDoor { get; }
     }
 }
