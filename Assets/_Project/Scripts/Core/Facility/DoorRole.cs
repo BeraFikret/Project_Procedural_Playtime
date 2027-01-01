@@ -46,6 +46,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         /// <summary>Merdivenin ya da şaftın sahanlık kapısı: arkasında yalnızca kat koridoru (kod ve kat argümanda, yeri parselde).</summary>
         FloorCorridor = 'B',
 
+        /// <summary>Yıkıntının iki yanındaki kapılardan biri: hangisi açılırsa açılsın arkasındaki koridor öbürüne çıkar.</summary>
+        Bypass = 'C',
+
         /// <summary>Sektör bağlantı kapısı: açılınca sırayla geri bağlanma, çıkmaz ya da yeni dal.</summary>
         SectorLink = 'K',
 

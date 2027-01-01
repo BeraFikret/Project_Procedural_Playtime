@@ -17,7 +17,7 @@ namespace ProjectProceduralPlaytime.World
     public sealed class LoreAsset : ScriptableObject
     {
         /// <summary>Verinin biçimi: daha eski asset'i alan menüsü başlangıç verisiyle yeniler.</summary>
-        public const int CurrentVersion = 4;
+        public const int CurrentVersion = 5;
 
         [Tooltip("Alana uyan modülün ağırlığı gri odalara göre (binde; 3000 = x3).")]
         [SerializeField] private int moduleWeightPerMille = 3000;
@@ -100,12 +100,12 @@ namespace ProjectProceduralPlaytime.World
         }
 
         /// <summary>
-        /// Biçim 3 → 4: bina kuralları geldi. Yalnızca değişen başlangıç satırları (bağlantı koridoru, çıkmaz kuralları)
+        /// Biçim 3 → 4: bina kuralları; 4 → 5: çıkmaz olasılıkları. Yalnızca değişen başlangıç satırları (bağlantı koridoru, çıkmaz kuralları)
         /// yenilenir; elle yapılan öbür değişiklikler kalır. Daha eski biçimde false (Fill gerekir).
         /// </summary>
         public bool TryUpgrade()
         {
-            if (dataVersion != 3) return false;
+            if (dataVersion != 3 && dataVersion != 4) return false;
 
             foreach (FacilityLinkType t in FacilityCatalog.Default.LinkTypes)
             {
@@ -119,7 +119,7 @@ namespace ProjectProceduralPlaytime.World
                 if (i >= 0 && c.Kind == FacilityContextRuleKind.DeadEnd) contextRules[i] = ContextRuleData.From(c);
             }
 
-            dataVersion = 4;
+            dataVersion = CurrentVersion;
             return true;
         }
 

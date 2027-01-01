@@ -197,6 +197,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 case DoorRole.Passage:
                     entry = Passage(socket, sequence, sector, door, ref reason);
                     break;
+                case DoorRole.Bypass:
+                    entry = Bypass(socket, sequence, sector, door, parent, ref reason);
+                    break;
                 case DoorRole.SupportShaft:
                     entry = SupportShaft(socket, sequence, door, ref reason);
                     break;
@@ -406,6 +409,16 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     cursor, limit);
             }
 
+            // Yıkıntı: koridor, baypası da sığacak kadar uzar.
+            boxes.Add(new GridBox(0, Low, -MainHalf, length, MainTop, MainHalf));
+            if (TryCollapse(p, area?.Id, plan.Box, plan.Id, plan.Id, socket.Id, 0, 8))
+            {
+                int past = doors[doors.Count - 1].X - FacilityCollapse.DoorOffset + FacilityCollapse.Half + FacilityCollapse.FromEnd;
+                cursor[0] = Math.Max(cursor[0], past);
+            }
+
+            boxes.Clear();
+
             // Uç: kat 0'da bağlantı, değilse koridor ucu (halka ya da oda).
             int final = Math.Max(MainMin, Math.Min(length, (Math.Max(cursor[0], cursor[1]) + 32 + 3) / 4 * 4));
             pending[mainIndex] = p.Map(new GridBox(0, Low, -MainHalf, final, MainTop, MainHalf));
@@ -434,6 +447,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 }
 
                 final = Math.Min(final, last + 128);
+                foreach (DoorRole r in roles) if (r == DoorRole.Bypass) final = Math.Max(final, Math.Min(length, cursor[0]));
             }
 
             boxes.Add(new GridBox(0, Low, -MainHalf, final, MainTop, MainHalf));
@@ -595,14 +609,15 @@ namespace ProjectProceduralPlaytime.Core.Facility
         // Oda yuvası mı (koridor ve ağız parsellerinden tabanıyla ayrılır: hiçbiri 8 × 8 m değildir)?
         private static bool IsSlot(in GridBox b) => b.MaxX - b.MinX == Slot && b.MaxZ - b.MinZ == Slot;
 
-        // Yuvanın kapısı: değdiği koridor kutusunun duvarında, yuvanın ortasında.
+        // Yuvanın kapısı: değdiği koridor kutusunun duvarında, yuvanın ortasında. L köşesindeki yuva iki kutuya değebilir:
+        // kapının köşeye payı olan duvar seçilir.
         private void AddSlotDoor(in FacilityPlacement p, in GridBox world)
         {
             GridBox u = p.Unmap(world);
             int cx = (u.MinX + u.MaxX) / 2, cz = (u.MinZ + u.MaxZ) / 2;
             foreach (GridBox b in boxes)
             {
-                bool alongX = cx > b.MinX && cx < b.MaxX, alongZ = cz > b.MinZ && cz < b.MaxZ;
+                bool alongX = cx >= b.MinX + 28 && cx <= b.MaxX - 28, alongZ = cz >= b.MinZ + 28 && cz <= b.MaxZ - 28;
                 int d = -1;
                 if (alongX && u.MinZ == b.MaxZ) d = AddDoor(cx, u.MinZ, SocketFacing.North, DoorRole.Room, 0);
                 else if (alongX && u.MaxZ == b.MinZ) d = AddDoor(cx, u.MaxZ, SocketFacing.South, DoorRole.Room, 0);
@@ -650,6 +665,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 }
             }
 
+            pending.Clear();
+            pending.AddRange(parcel);
+            TryCollapse(p, sector.Area?.Id, null, sector.Id, sector.Id, socket.Id, 0, 8);
             LastNote = $"kat koridoru ({length / 16} m, {parcel.Length - 1} yer)";
             return Grow(socket, sequence, FacilityTemplates.Floor, p, Notes(FacilityPieceKind.FloorCorridor, sector.Id, floor), ref reason);
         }
@@ -743,6 +761,15 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
 
             int lastUsed = -1;
+
+            // Yıkıntı odalardan önce yerini ayırır; kotanın sığacağı kadar yuva kalıyorsa.
+            if (slots * Slot >= FacilityCollapse.MinLength && 2 * slots - 2 - (paired ? 1 : 0) >= allowed)
+            {
+                boxes.Add(body);
+                if (TryCollapse(p, sector.Area?.Id, plan.Box, plan.Id, plan.Id, socket.Id, otherOwner, Slot)) lastUsed = slots - 1;
+                boxes.Clear();
+            }
+
             for (int k = 0; k < slots && placed < allowed; k++)
             {
                 for (int pass = 0; pass < 2 && placed < allowed; pass++)
@@ -761,7 +788,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                         AddParcel(d, p.Map(two));
                         pending.Add(p.Map(two));
                         used[k, Index(side)] = used[k + 1, Index(side)] = true;
-                        lastUsed = k;
+                        lastUsed = Math.Max(lastUsed, k);
                         placed++;
                         supports++;
                         continue;
@@ -774,7 +801,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     AddParcel(r, p.Map(one));
                     pending.Add(p.Map(one));
                     used[k, Index(side)] = true;
-                    lastUsed = k;
+                    lastUsed = Math.Max(lastUsed, k);
                     placed++;
                 }
             }
@@ -925,6 +952,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             FacilityPlacement p = FacilityPlacement.At(socket);
             p.UnmapPoint(target.LocalX, target.LocalZ, out int ux, out int uz);
+            if ((ux & 3) != 0 || (uz & 3) != 0) return null; // 0.25 m ızgarası dışındaki hedefe (ayağın kapısı) parça kurulamaz.
             SocketFacing facing = p.UnmapFacing(target.Facing);
             GridBox? inside = inSector ? sector?.Plan.Box : null;
             for (int variant = 0; variant < 3; variant++)
@@ -950,6 +978,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     BeginShape();
                     boxes.AddRange(path);
                     AddDoor(fx, fz, ff, DoorRole.None, 0);
+                    if (kind == FacilityPieceKind.Reconnect)
+                    {
+                        // İç geçişler rollerden sonra gelir; baypas kapıları onlardan önce.
+                        pending.Clear();
+                        foreach (GridBox b in path) pending.Add(p.Map(b));
+                        TryCollapse(p, sector?.Area?.Id, null, sector?.Id ?? 0, allow, socket.Id, target.Id, 8);
+                    }
+
                     doors.AddRange(joins);
                     FacilityNotes notes = Notes(kind, sector?.Id ?? 0, floor);
                     notes.Target = target.Id;
@@ -962,6 +998,101 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 if (facing != SocketFacing.East && (facing != SocketFacing.West || uz == 0)) return null;
             }
 
+            return null;
+        }
+
+        // ---------- Yıkıntı ve baypası ----------
+
+        private readonly List<GridBox> detour = new List<GridBox>();
+        private readonly List<Socket> detourJoins = new List<Socket>();
+
+        // Koridoru kapatan yıkıntı: yanındaki U baypasın yeri de sığıyorsa iki baypas kapısı eklenir ve yer ayrılır; sığmazsa
+        // yıkıntı olmaz. boxes: koridorun kutuları; step: ortanın adımı (oda yuvalarıyla hizalı kalsın diye).
+        private bool TryCollapse(in FacilityPlacement p, string areaId, GridBox? inside, ulong own, ulong allow, ulong exceptA, ulong exceptB, int step)
+        {
+            int percent = FacilityCollapse.PercentOf(areaId);
+            if (percent == 0) return false;
+
+            p.MapPoint(0, 0, out int wx, out int wz);
+            ulong hash = WorldHash.Mix64(WorldHash.Hash(engine.WorldSeed, wx, wz, HashChannel.FacilityCollapse) + unchecked((ulong)p.Dy));
+            if ((int)(hash % 100) >= percent) return false;
+
+            for (int i = 0; i < boxes.Count; i++)
+            {
+                GridBox b = boxes[i];
+                bool alongX = b.MaxX - b.MinX >= b.MaxZ - b.MinZ;
+                int from = alongX ? b.MinX : b.MinZ, to = alongX ? b.MaxX : b.MaxZ, width = alongX ? b.MaxZ - b.MinZ : b.MaxX - b.MinX;
+                if (to - from < FacilityCollapse.MinLength || !FacilityCollapse.Fits(width - 8, b.MaxY - b.MinY - 12)) continue;
+
+                int low = from + FacilityCollapse.FromEnd + FacilityCollapse.Half + 4, high = to - FacilityCollapse.FromEnd - FacilityCollapse.Half - 4;
+                low = (low + step - 1) / step * step;
+                int count = high < low ? 0 : (high - low) / step + 1;
+                int start = count > 0 ? (int)((hash >> 8) % (ulong)count) : 0, firstSide = (hash >> 40 & 1) == 0 ? 1 : -1;
+                for (int k = 0; k < count; k++)
+                {
+                    int c = low + (start + k) % count * step;
+                    for (int s = 0; s < 2; s++) if (TryCollapseAt(p, b, alongX, c, s == 0 ? firstSide : -firstSide, inside, own, allow, exceptA, exceptB)) return true;
+                }
+            }
+
+            return false;
+        }
+
+        private bool TryCollapseAt(in FacilityPlacement p, in GridBox b, bool alongX, int c, int side, GridBox? inside, ulong own, ulong allow, ulong exceptA, ulong exceptB)
+        {
+            int wall = alongX ? (side > 0 ? b.MaxZ : b.MinZ) : (side > 0 ? b.MaxX : b.MinX);
+            foreach (Socket d in doors)
+            {
+                int along = alongX ? d.X : d.Z, across = alongX ? d.Z : d.X;
+                if (along < (alongX ? b.MinX : b.MinZ) || along > (alongX ? b.MaxX : b.MaxZ)) continue;
+                if (Math.Abs(along - c) < FacilityCollapse.DoorClear) return false;
+                if (across == wall && Math.Abs(Math.Abs(along - c) - FacilityCollapse.DoorOffset) < 40) return false;
+            }
+
+            SocketFacing facing = alongX ? (side > 0 ? SocketFacing.North : SocketFacing.South) : (side > 0 ? SocketFacing.East : SocketFacing.West);
+            int a = c - FacilityCollapse.DoorOffset, e = c + FacilityCollapse.DoorOffset;
+            p.MapPoint(alongX ? a : wall, alongX ? wall : a, out int ax, out int az);
+            p.MapPoint(alongX ? e : wall, alongX ? wall : e, out int ex, out int ez);
+            FacilityPlacement q = FacilityPlacement.At(ax, p.Dy, az, p.MapFacing(facing));
+            q.UnmapPoint(ex, ez, out int ux, out int uz);
+            if (!FacilityPaths.Build(ux, uz, SocketFacing.East, SideHalf, SideTop, 0, 0, detour, detourJoins, out _, out _, out _)) return false;
+
+            // Kapı, parçanın o duvara dayanan öbür kutusunun (L ve Z köşesi) yanına gelmesin.
+            foreach (GridBox o in boxes)
+            {
+                int o0 = alongX ? o.MinX : o.MinZ, o1 = alongX ? o.MaxX : o.MaxZ, near = alongX ? (side > 0 ? o.MinZ : o.MaxZ) : (side > 0 ? o.MinX : o.MaxX);
+                if (near == wall && (a + 28 > o0 && a - 28 < o1 || e + 28 > o0 && e - 28 < o1)) return false;
+            }
+
+            foreach (GridBox part in detour) if (!Free(q.Map(part), inside, own, allow, exceptA, exceptB, out _)) return false;
+
+            int door = AddDoor(alongX ? a : wall, alongX ? wall : a, facing, DoorRole.Bypass, 0);
+            AddDoor(alongX ? e : wall, alongX ? wall : e, facing, DoorRole.Bypass, 1);
+            foreach (GridBox part in detour)
+            {
+                AddParcel(door, q.Map(part));
+                pending.Add(q.Map(part));
+            }
+
+            return true;
+        }
+
+        // Baypas: açılan kapıdan yığının öbür yanındaki kapıya. Yeri koridor kurulurken ayrılmıştır.
+        private LedgerEntry Bypass(in GrowthSocket socket, int sequence, FacilitySector sector, FacilityDoor door, GrowthPiece parent, ref string reason)
+        {
+            if (parent == null) return null;
+
+            // İki sektörü bağlayan koridorun baypası, yeri ayrılırken olduğu gibi öbür sektörün kutusuna da girebilir.
+            ulong otherSector = State.TryGetPiece(parent.Index, out FacilityPieceInfo info) ? info.OtherSector : 0;
+            foreach (GrowthSocket other in parent.Sockets)
+            {
+                if (other.Id == socket.Id || !State.TryGetDoor(other.Id, out FacilityDoor far) || far.Role != DoorRole.Bypass) continue;
+                LastNote = "yıkıntının baypası";
+                return Connect(socket, sequence, sector, other, SideHalf, SideTop, 0, otherSector != 0 ? otherSector : sector?.Id ?? 0, 0, FacilityPieceKind.Loop,
+                    FacilityTemplates.Loop, door.Floor, false, ref reason);
+            }
+
+            reason = "baypasın öbür kapısı yok";
             return null;
         }
 
@@ -1658,6 +1789,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 FacilitySectorPlan plan = PlanSector(socket.Id, to, sub, at, source.Id, minLinks, ref reason);
                 if (plan == null) continue;
 
+                // Yeni sektörün kutusu kayda henüz girmedi: baypas ona değmesin.
+                pending.Add(plan.Box);
+                TryCollapse(p, source.Area.Id, null, source.Id, source.Id, socket.Id, 0, 8);
                 FacilityNotes notes = Notes(FacilityPieceKind.Link, source.Id, 0);
                 notes.Checkpoint = checkpoint;
                 notes.Target = plan.Id;
@@ -2418,6 +2552,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             FacilityPlacement p = FacilityPlacement.At(socket);
             MouthOf(target, out int vx, out int vz, out GridBox mouth);
             p.UnmapPoint(vx, vz, out int ux, out int uz);
+            if ((ux & 3) != 0 || (uz & 3) != 0) return null;
             p.UnmapPoint(target.LocalX, target.LocalZ, out int bx, out int bz);
             SocketFacing facing = p.UnmapFacing(target.Facing);
             if (!Free(mouth, null, source.Id, 0, socket.Id, target.Id, out reason)) return null;
@@ -2641,7 +2776,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             }
             catch (ArgumentException exception)
             {
-                engine.Report($"Tesis parçası kurulamadı ({templateId}): {exception.Message}");
+                engine.Report($"Tesis parçası kurulamadı ({templateId}): {exception.Message} [{text}]");
                 reason = "parça kurulamadı";
                 return null;
             }

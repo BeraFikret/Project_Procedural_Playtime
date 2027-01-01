@@ -86,6 +86,12 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         KitLampType = 54,
         KitSensor = 55,
 
+        /// <summary>Yıkıntı, kopuklar, eşya duruşu ve oda takımları (DESIGN.md bölüm 23).</summary>
+        FacilityCollapse = 56,
+        KitBreach = 57,
+        KitPose = 58,
+        KitRoomSet = 59,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }

@@ -130,7 +130,7 @@ MonoBehaviour:
     kind: 4
     min: 0
     max: 119
-    factorPerMille: 80
+    factorPerMille: 120
     otherFactorPerMille: 1000
     areas: []
     reason: "Doluluk %12'nin alt\u0131nda: \xE7\u0131kmaz seyrek."
@@ -138,7 +138,7 @@ MonoBehaviour:
     kind: 4
     min: 120
     max: 279
-    factorPerMille: 250
+    factorPerMille: 300
     otherFactorPerMille: 1000
     areas: []
     reason: "Doluluk %12-28: ara s\u0131ra \xE7\u0131kmaz."
@@ -242,7 +242,7 @@ MonoBehaviour:
   floorCorridorSlots: 3
   deadEndMeters: 15
   twoExitRooms: 7
-  dataVersion: 4
+  dataVersion: 5
   rules:
   - id: 4-buyuk-alan
     reason: "B\xFCy\xFCk alan \xF6zel hissettirsin."
