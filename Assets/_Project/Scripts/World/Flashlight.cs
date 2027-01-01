@@ -157,7 +157,7 @@ namespace ProjectProceduralPlaytime.World
             float distance = found ? hit.distance : data.Range;
             near = Mathf.Lerp(near, distance, 1f - Mathf.Exp(-deltaTime / 0.12f));
             float ease = data.NearMeters <= 0f ? 1f : Mathf.Clamp01(near / data.NearMeters);
-            float power = data.Power * Level * Mathf.Max(0.02f, ease * ease);
+            float power = data.Power * Level * Mathf.Max(0.004f, ease * ease);
             beam.intensity = power;
             ShowBounce(data, found, hit, origin, power, deltaTime);
             DrawDust(data, origin, forward, distance, time);
@@ -219,9 +219,13 @@ namespace ProjectProceduralPlaytime.World
                 bounceColor = Color.Lerp(bounceColor, albedo * data.Color, 1f - Mathf.Exp(-deltaTime / 0.1f));
 
                 // Gölgesizdir: yalnızca vurduğu hücreyi aydınlatır, duvarın arkasına sızmaz.
+                // Kitin kutusunun çizeri yoktur: oyuncunun hücresinin katmanı.
                 if (surface != null) bounceData.renderingLayers = surface.renderingLayerMask & ~1u;
-                bounce.transform.position = hit.point + hit.normal * Mathf.Min(BounceOut, hit.distance * 0.4f);
-                wanted = data.Power * Level * data.Bounce * Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(near / Mathf.Max(0.01f, data.NearMeters))) * Mathf.Max(0.05f, Vector3.Dot(hit.normal, (origin - hit.point).normalized)) / (1f + 0.04f * hit.distance * hit.distance);
+                else if (streamer.TargetCell != null) bounceData.renderingLayers = streamer.LightLayerOf(streamer.TargetCell.Id);
+                // Yüzeye sokuldukça güç karesiyle azalır: duvarda parlak leke olmasın.
+                float gap = Mathf.Min(BounceOut, hit.distance * 0.4f);
+                bounce.transform.position = hit.point + hit.normal * gap;
+                wanted = data.Power * Level * data.Bounce * Mathf.Lerp(0.35f, 1f, Mathf.Clamp01(near / Mathf.Max(0.01f, data.NearMeters))) * Mathf.Max(0.05f, Vector3.Dot(hit.normal, (origin - hit.point).normalized)) / (1f + 0.04f * hit.distance * hit.distance) * (gap * gap / (BounceOut * BounceOut));
             }
 
             bounceLevel = Level <= 0f ? 0f : Mathf.Lerp(bounceLevel, wanted, 1f - Mathf.Exp(-deltaTime / 0.08f));

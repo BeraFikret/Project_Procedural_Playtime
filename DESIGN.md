@@ -1196,7 +1196,7 @@ bağlar; `CharacterMovement` ve `PlayerLook`'a dokunulmaz.
 **El feneri** (`Flashlight`, F): dış 46°, iç 18°, 35 m, 2048 gölge haritası (atlasta 16 birim). Işık kameranın ortasından değil sağ
 elden çıkar (0.25 m sağ, 0.2 m aşağı); gölgeler bu yüzden nesnenin yanında görünür. Deseni kodla üretilir (`FlashlightCookie`).
 El, bakışı 0.1 sn gecikmeyle izler, yürürken sallanır; duvar küre taramasıyla yoklanır, ışık içine girmez. Işının vurduğu yerde
-yüzeyin renginde gölgesiz zayıf bir nokta ışık sekmeyi taklit eder. 9 m'den yakında güç uzaklığın karesiyle azalır: fiziksel
+yüzeyin renginde gölgesiz zayıf bir nokta ışık sekmeyi taklit eder. 12 m'den yakında güç uzaklığın karesiyle azalır: fiziksel
 sönümle yakındaki beyaz duvar bembeyaz patlıyordu.
 
 **Elektrik olayı** (`PowerEvent`, H): kesinti → çılgın titreme → tam karanlık → tek tek dönüş. Lambanın parlaklığı yalnızca zamana,

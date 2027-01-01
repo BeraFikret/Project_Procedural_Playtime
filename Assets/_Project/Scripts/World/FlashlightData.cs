@@ -13,7 +13,7 @@ namespace ProjectProceduralPlaytime.World
         [Range(5f, 60f)] [SerializeField] private float range = 35f;
         [Range(0f, 200f)] [SerializeField] private float power = 75f;
         [Tooltip("Çok yakın yüzey beyaza patlamasın: bu uzaklığın altında güç azalır (metre).")]
-        [Range(0f, 12f)] [SerializeField] private float nearMeters = 9f;
+        [Range(0f, 12f)] [SerializeField] private float nearMeters = 12f;
         [SerializeField] private Color color = new Color(1f, 0.95f, 0.86f);
         [Tooltip("Kameraya göre yeri: sağda ve aşağıda (sağ el). Gölgeler bu yüzden nesnenin yanında görünür.")]
         [SerializeField] private Vector3 hand = new Vector3(0.25f, -0.2f, 0.05f);

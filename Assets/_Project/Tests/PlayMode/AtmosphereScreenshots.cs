@@ -1,6 +1,7 @@
 using System.Collections;
 using NUnit.Framework;
 using ProjectProceduralPlaytime.Core.Facility;
+using ProjectProceduralPlaytime.Core.Growth;
 using ProjectProceduralPlaytime.Core.Kit;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
@@ -99,7 +100,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             float half = Mathf.Max(r.HalfWidth, r.HalfDepth) / 16f;
             yield return Shoot("kit2-1-eski-tesis", middle - along * (half - 1f) + Vector3.up * 1.6f, middle - along * (half - 8f) + Vector3.up * 1.2f, true);
             yield return Shoot("kit2-1b-eski-tesis-ters", middle + along * (half - 1f) + Vector3.up * 1.6f, middle + along * (half - 8f) + Vector3.up * 1.2f, true);
-            yield return ShootPart("kit2-2-sandalye", KitPart.Sandalye, null, 2.6f, 0.4f, true);
+            yield return ShootPart("kit2-2b-kolon", KitPart.Kolon_Kaide, (_, area) => area == FacilityCatalog.EskiTesis, 2.6f, 1f, true);
+            yield return ShootPart("kit2-2-sandalye", KitPart.Sandalye, (_, area) => area == FacilityCatalog.EskiTesis, 2.6f, 0.4f, true);
             yield return ShootPart("kit2-3-projektor", KitPart.Projektor, (info, area) => info.Kind == FacilityPieceKind.Link && area == FacilityCatalog.Lojistik, 5f, 0.5f, false, true);
             yield return ShootPart("kit2-4-galeri-ray", KitPart.Ray_Tampon, (info, _) => info.Kind == FacilityPieceKind.Gallery, 7f, 0.5f, true);
             yield return ShootPart("kit2-5-fan", KitPart.Fan_Govde, null, 4f, 0f, false);
@@ -110,6 +112,18 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Save("kit2-6b-acil-olayda");
             yield return ShootPart("kit2-7-ampul", KitPart.Ampul_Ciplak, null, 3.5f, -0.9f, false);
             yield return ShootPart("kit2-8-kanal", KitPart.Kanal_Agiz, null, 5f, -0.3f, true);
+        }
+
+        // Ampulse yanan bir ampul mü (öbür parçalarda hep evet)?
+        private static bool IsLit(KitPlan plan, in KitPlacement p)
+        {
+            if (p.Part != KitPart.Ampul_Ciplak) return true;
+            foreach (KitLamp lamp in plan.Lamps)
+            {
+                if (lamp.Kind == KitLampKind.Bulb && lamp.State == KitLampState.Lit && System.Math.Abs(lamp.Position.X - p.Position.X) + System.Math.Abs(lamp.Position.Z - p.Position.Z) < 0.01) return true;
+            }
+
+            return false;
         }
 
         private static int CountFloor(KitPlan plan)
@@ -125,12 +139,13 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             StructureCell cell = BestCell(match ?? ((_, __) => true), plan =>
             {
                 int count = 0;
-                foreach (KitPlacement p in plan.Placements) if (p.Part == part) count++;
+                foreach (KitPlacement p in plan.Placements) if (p.Part == part && IsLit(plan, p)) count++;
                 return count;
             });
             PrismRoom r = cell.Rooms[0];
             KitPlacement found = default;
-            foreach (KitPlacement p in Planner().Plan(cell).Placements) if (p.Part == part) { found = p; break; }
+            KitPlan own = Planner().Plan(cell);
+            foreach (KitPlacement p in own.Placements) if (p.Part == part && IsLit(own, p)) { found = p; break; }
             Vector3 along = AlongOf(r), middle = MiddleOf(r), at = ToVector(found.Position);
             float half = Mathf.Max(r.HalfWidth, r.HalfDepth) / 16f, t = Vector3.Dot(at - middle, along);
             if (behind ? Vector3.Dot(ToVector(KitPlacement.AxisZ(found.Turns)), along) > 0f : t < 0f) along = -along;
@@ -147,6 +162,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
         // Planlı ayak ilk sıçramada büyür: parçası oluşana kadar yeniden denenir.
         private IEnumerator GoToSupport()
         {
+            // Büyümüş bir ayağın yanından: en yakını planlı (henüz büyümemiş) bir ayak olmasın.
+            GrowthPiece grown = Find(p => p.Shape is FacilitySupportShape);
+            Core.Geometry.Aabb box = grown.Bounds;
+            player.transform.position = ToVector((box.Min + box.Max) * 0.5);
             FacilitySupport support = null;
             for (int i = 0; i < 5 && (support == null || support.PieceIndex < 0); i++)
             {
