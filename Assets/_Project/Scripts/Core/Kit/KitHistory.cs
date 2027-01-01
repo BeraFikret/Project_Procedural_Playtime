@@ -85,7 +85,17 @@ namespace ProjectProceduralPlaytime.Core.Kit
             ulong hash = HashOf(piece.CellIds[0], HashChannel.KitServices);
             bool valve = coverage == KitCoverage.Corridor && state.HasPipe && SiteRandom.Pick(hash, 4, 100) < ValvePercent &&
                 SiteRandom.Pick(hash, 5, piece.CellIds.Length) == index;
-            return new KitCellContext(coverage, state, fromX, fromZ, valve);
+            bool trackway = info.Kind == FacilityPieceKind.Gallery || info.Kind == FacilityPieceKind.Link && IsLogisticsChannel(cell);
+            ulong stairDoor = entry.CellId == cell.Id && piece.Parent != null &&
+                (piece.Parent.Shape is FacilitySupportShape || piece.Parent.Shape.Kind == CellKind.Stairwell) ? piece.Entry.SocketId : 0;
+            return new KitCellContext(coverage, state, fromX, fromZ, valve, piece.CellIds[0], trackway, stairDoor);
+        }
+
+        // Lojistik kanalı 5 × 4 m'lik tek bağlantı türüdür (FacilityCatalog).
+        private static bool IsLogisticsChannel(StructureCell cell)
+        {
+            PrismRoom room = cell.Rooms[0];
+            return Math.Min(room.HalfWidth, room.HalfDepth) * 2 == 5 * StructureUnits.PerMeter && room.Height == 4 * StructureUnits.PerMeter;
         }
 
         /// <summary>Kitin hash'i: hücre kimliğinin iki yarısı ve kanal.</summary>

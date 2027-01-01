@@ -202,9 +202,59 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.LessOrEqual(worst[MeasureRuns / 2], FrameLimitMs, "kitin en uzun karesi (üç ölçümün ortancası)");
         }
 
-        private IEnumerator CreateWorld(bool withBody)
+        [UnityTest]
+        [Timeout(900000)]
+        public IEnumerator EsyaliKoridorda_Yurunur_TakilmaYok([Values(Seed, 2024, 99)] int seed)
         {
-            CreateStreamer(withBody, farRange: 512f, definition: WorldDefinition.Facility, modules: KitTestAssets.LoadLibrary(), kit: KitTestAssets.LoadKit());
+            yield return CreateWorld(true, seed);
+            var planner = new KitPlanner(new KitHistory(seed, streamer.Growth.Ledger, KitTestAssets.LoadKit().BuildTable()));
+            StructureCell cell = null;
+            int most = 0;
+            foreach (GrowthPiece piece in streamer.Growth.Ledger.Pieces)
+            {
+                if (!(piece.Shape is ModuleGrowthShape) || piece.ModulePlacement != null) continue;
+                foreach (StructureCell candidate in piece.Cells)
+                {
+                    int count = 0;
+                    foreach (KitPlacement p in planner.Plan(candidate).Placements) if (p.Part >= KitPart.Moloz_Yigin && p.Part <= KitPart.Yatak) count++;
+                    if (count > most) (cell, most) = (candidate, count);
+                }
+            }
+
+            Assert.IsNotNull(cell, "eşyalı koridor yok");
+            CorridorLine(cell, out Vector3 start, out Vector3 along, out Vector3 across, out float length);
+            PrismRoom room = cell.Rooms[0];
+            float half = Mathf.Min(room.HalfWidth, room.HalfDepth) / 16f, lane = 0f, widest = -1f;
+            for (float s = -half + 0.6f; s <= half - 0.6f; s += 0.05f)
+            {
+                // Bu çizgiye en yakın kutu.
+                float clear = half - Mathf.Abs(s);
+                foreach (Core.Geometry.Aabb box in planner.Plan(cell).Colliders)
+                {
+                    if (box.Min.Y > room.FloorYMeters + 2.0) continue;
+                    float a = Vector3.Dot(ToVector(box.Min) - start, across) - s, b = Vector3.Dot(ToVector(box.Max) - start, across) - s;
+                    clear = Mathf.Min(clear, a <= 0f && b >= 0f ? 0f : Mathf.Min(Mathf.Abs(a), Mathf.Abs(b)));
+                }
+
+                if (clear > widest) (widest, lane) = (clear, s);
+            }
+
+            Assert.GreaterOrEqual(widest, 0.69f, "1.4 m'lik düz yol yok");
+            yield return Place(start + along * 1.5f + across * lane);
+            var stats = new WalkStats();
+            foreach (float speed in new[] { 5f, 7.5f })
+            {
+                yield return WalkTo(start + along * (length - 1.5f) + across * lane, speed, stats);
+                yield return WalkTo(start + along * 1.5f + across * lane, speed, stats);
+            }
+
+            TestContext.WriteLine($"{cell}: {most} eşya, yol payı {2f * widest:F2} m, {stats.Distance:F0} m yürüyüş, {streamer.KitColliderCount} collider");
+            Assert.Less(stats.HighestGap, 1.3f, "düşme");
+        }
+
+        private IEnumerator CreateWorld(bool withBody, int seed = Seed)
+        {
+            CreateStreamer(withBody, farRange: 512f, definition: WorldDefinition.Facility, seed: seed, modules: KitTestAssets.LoadLibrary(), kit: KitTestAssets.LoadKit());
             if (withBody) body.isKinematic = true;
             yield return WaitUntilIdle();
 

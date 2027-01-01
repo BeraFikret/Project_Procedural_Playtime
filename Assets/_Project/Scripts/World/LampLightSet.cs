@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using ProjectProceduralPlaytime.Core.Kit;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -44,6 +45,9 @@ namespace ProjectProceduralPlaytime.World
         private readonly List<LampSlice> slices = new List<LampSlice>(256);
 
         // Bu karenin lambaları: uzaklık ve dilime göre art arda.
+        // spots: spot ışığı olmayan acil lamba sonsuzda sayılır (gölgeli kademede yer tutmaz).
+        private float[] spots = new float[512];
+        private ulong nearestFan;
         private float[] distances = new float[512], sliceDistances = new float[256], sorted = new float[512];
         private int seenVersion = -1;
         private int started;
@@ -94,7 +98,7 @@ namespace ProjectProceduralPlaytime.World
             for (int i = 0; i < active.Count; i++) active[i].Target = 0f;
             started = 0;
             if (slices.Count > 0) Evaluate(target, time);
-            Apply(isOn ? deltaTime / FadeSeconds : 1f);
+            Apply(isOn ? deltaTime / FadeSeconds : 1f, time);
             LastTickMs = (float)((Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency);
         }
 
@@ -102,8 +106,8 @@ namespace ProjectProceduralPlaytime.World
         {
             int lamps = Measure(target);
             SplitUnits(out int sharp, out int shadowed);
-            float shadowEnd = Cut(distances, lamps, shadowed, ShadowRange);
-            float sharpEnd = Cut(distances, lamps, sharp, ShadowRange);
+            float shadowEnd = Cut(spots, lamps, shadowed, ShadowRange);
+            float sharpEnd = Cut(spots, lamps, sharp, ShadowRange);
             float glowEnd = Cut(distances, lamps, MaxGlow, FarRange);
             float shadowStart = Start(shadowEnd, Blend), glowStart = Start(glowEnd, Blend);
             float plainEnd = PlainCut(shadowStart), plainStart = Start(plainEnd, FarBlend);
@@ -117,16 +121,19 @@ namespace ProjectProceduralPlaytime.World
                 for (int m = 0; m < slice.Members.Length; m++)
                 {
                     LampSource lamp = slice.Members[m];
-                    float d = distances[index++];
+                    float near = distances[index], d = spots[index++];
                     float power = lamp.PowerAt(kit.Outage, kit.Palette.Areas[lamp.Tint], time);
 
                     // Tek lambalı dilimin uzak ışığı lambanın kendisidir; geçiş gerekmez.
                     float far = isSingle ? 0f : 1f - Share(d, PlainRange - Blend, PlainRange);
                     float shadow = Share(d, shadowStart, shadowEnd);
+
+                    // Aynı anda en çok bir fan (en yakını) gölgelidir.
+                    if (lamp.Kind == KitLampKind.Fan && lamp.Id != nearestFan) shadow = 0f;
                     merged += far * power;
                     Want(LampLightKind.Shadowed, lamp.Id, lamp, shadow, power, d < sharpEnd);
                     Want(LampLightKind.Plain, lamp.Id + 1UL, lamp, (1f - shadow) * (1f - far) * Share(d, plainStart, plainEnd), power, false);
-                    Want(LampLightKind.Glow, lamp.Id + 2UL, lamp, Share(d, glowStart, glowEnd), power, false);
+                    if (lamp.Kind < KitLampKind.Projector) Want(LampLightKind.Glow, lamp.Id + 2UL, lamp, Share(near, glowStart, glowEnd), power, false);
                 }
 
                 // Hepsi o an kesik olan titreyen dilim de yerini korur (ışık söner, havuza dönmez).
@@ -144,12 +151,30 @@ namespace ProjectProceduralPlaytime.World
         private int Measure(Vector3 target)
         {
             int lamps = 0;
+            float fan = float.PositiveInfinity;
+            nearestFan = 0UL;
             if (sliceDistances.Length < slices.Count) sliceDistances = new float[slices.Count * 2];
             for (int s = 0; s < slices.Count; s++)
             {
                 LampSource[] members = slices[s].Members;
-                if (distances.Length < lamps + members.Length) Array.Resize(ref distances, (lamps + members.Length) * 2);
-                for (int m = 0; m < members.Length; m++) distances[lamps++] = Distance(members[m].Position, target);
+                if (distances.Length < lamps + members.Length)
+                {
+                    Array.Resize(ref distances, (lamps + members.Length) * 2);
+                    Array.Resize(ref spots, distances.Length);
+                }
+
+                for (int m = 0; m < members.Length; m++)
+                {
+                    float d = Distance(members[m].Position, target);
+                    KitLampKind kind = members[m].Kind;
+                    distances[lamps] = d;
+                    spots[lamps++] = kind == KitLampKind.Emergency ? float.PositiveInfinity : d;
+                    if (kind != KitLampKind.Fan || d >= fan) continue;
+
+                    fan = d;
+                    nearestFan = members[m].Id;
+                }
+
                 sliceDistances[s] = Distance(slices[s].Merged.Position, target);
             }
 
@@ -193,9 +218,9 @@ namespace ProjectProceduralPlaytime.World
                 bool isFar = false;
                 for (int m = 0; m < members; m++)
                 {
-                    float d = distances[index++];
+                    float d = spots[index++];
                     isFar |= d > PlainRange - Blend;
-                    if (d > shadowStart && (members == 1 || d < PlainRange)) sorted[count++] = d;
+                    if (d > shadowStart && d < FarRange && (members == 1 || d < PlainRange)) sorted[count++] = d;
                 }
 
                 if (members > 1 && isFar) sorted[count++] = sliceDistances[s];
@@ -262,7 +287,7 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
-        private void Apply(float step)
+        private void Apply(float step, float time)
         {
             int shadowed = 0, plain = 0, units = 0;
             for (int i = active.Count - 1; i >= 0; i--)
@@ -280,7 +305,7 @@ namespace ProjectProceduralPlaytime.World
                 }
 
                 if (light.Target <= 0f && light.Kind == LampLightKind.Shadowed) light.IsSharp = false;
-                light.Show();
+                light.Show(time);
                 if (light.Kind == LampLightKind.Shadowed)
                 {
                     shadowed++;

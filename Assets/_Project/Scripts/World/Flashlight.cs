@@ -16,7 +16,7 @@ namespace ProjectProceduralPlaytime.World
         // 2048'lik gölge haritası, 512'lik birimle.
         private const int ShadowUnits = 16;
 
-        private const float HandRadius = 0.06f, StepMeters = 1.6f, WalkSpeed = 5f, BounceOut = 0.5f;
+        private const float HandRadius = 0.06f, StepMeters = 1.6f, WalkSpeed = 5f, BounceOut = 1f;
         private const float DustBox = 9f, DustRadius = 0.004f, DustShare = 0.02f, DustFade = 1.5f;
         private static readonly int BaseColor = Shader.PropertyToID("_BaseColor");
 

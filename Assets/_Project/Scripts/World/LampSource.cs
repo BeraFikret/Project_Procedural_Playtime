@@ -1,3 +1,4 @@
+using ProjectProceduralPlaytime.Core.Kit;
 using UnityEngine;
 
 namespace ProjectProceduralPlaytime.World
@@ -5,8 +6,9 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Işık veren bir lamba (iki sıralı koridorda karşılıklı çift): yeri, yönü, gücü ve titreme payı.</summary>
     internal readonly struct LampSource
     {
-        public LampSource(ulong id, ulong cellId, Vector3 position, Vector3 direction, float height, float steady, float flickering, float phase, int tint, bool isPair, float phaseB = 0f, float steadyB = 0f, float flickeringB = 0f)
+        public LampSource(ulong id, ulong cellId, Vector3 position, Vector3 direction, float height, float steady, float flickering, float phase, int tint, bool isPair, float phaseB = 0f, float steadyB = 0f, float flickeringB = 0f, KitLampKind kind = KitLampKind.Tube)
         {
+            Kind = kind;
             PhaseB = phaseB;
             SteadyB = steadyB;
             FlickeringB = flickeringB;
@@ -22,6 +24,7 @@ namespace ProjectProceduralPlaytime.World
             IsPair = isPair;
         }
 
+        public KitLampKind Kind { get; }
         public ulong Id { get; }
         public ulong CellId { get; }
         public Vector3 Position { get; }

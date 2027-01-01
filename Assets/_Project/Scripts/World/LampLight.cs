@@ -1,3 +1,4 @@
+using ProjectProceduralPlaytime.Core.Kit;
 using UnityEngine;
 using UnityEngine.Rendering.Universal;
 
@@ -20,6 +21,13 @@ namespace ProjectProceduralPlaytime.World
 
         // Çiftin ortasında tüp yoktur: leke iki lambaya yayılacak kadar geniş ve zayıf.
         private const float PairGlowDrop = 1.1f, PairGlowRange = 4f;
+
+        // Işıklı parçalar (bölüm 22). Fanın ışığı duvarın arkasındadır; yakın düzlem duvarı atlar, kanatları atlamaz.
+        private const float ProjectorOuter = 70f, ProjectorInner = 25f, ProjectorRange = 32f;
+        private const float FanOuter = 105f, FanInner = 80f, FanRange = 12f, FanNear = 0.3f, Near = 0.1f;
+        private const float EmergencyRange = 4.5f, BulbGlowRange = 3.5f;
+
+        private LampSource source;
 
         private readonly Light light;
         private readonly UniversalAdditionalLightData data;
@@ -61,15 +69,9 @@ namespace ProjectProceduralPlaytime.World
             light = host.AddComponent<Light>();
             light.type = kind == LampLightKind.Glow ? LightType.Point : LightType.Spot;
             light.shadows = kind == LampLightKind.Shadowed ? LightShadows.Soft : LightShadows.None;
-            light.shadowNearPlane = 0.1f;
+            light.shadowNearPlane = Near;
             light.shadowStrength = 1f;
             light.useColorTemperature = false;
-            if (kind != LampLightKind.Glow)
-            {
-                light.spotAngle = OuterAngle;
-                light.innerSpotAngle = InnerAngle;
-            }
-
             light.enabled = false; // Nesne hep açık kalır; bileşeni açmak nesneyi açmaktan ucuzdur.
             data = host.AddComponent<UniversalAdditionalLightData>();
             layer = uint.MaxValue;
@@ -79,6 +81,7 @@ namespace ProjectProceduralPlaytime.World
 
         public void Begin(ulong key, in LampSource source, LampPalette palette)
         {
+            this.source = source;
             Key = key;
             CellId = source.CellId;
             Weight = 0f;
@@ -91,13 +94,20 @@ namespace ProjectProceduralPlaytime.World
                 // Duvar lambasında parlama duvardan dik uzaklaşır; aşağı kaymaz.
                 var outward = new Vector3(source.Direction.x, 0f, source.Direction.z);
                 Vector3 away = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.down;
-                light.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : GlowDrop);
-                light.range = source.IsPair ? PairGlowRange : GlowRange;
+                float drop = source.Kind == KitLampKind.Tube ? GlowDrop : 0f, range = GlowRange;
+                if (source.Kind == KitLampKind.Emergency) range = EmergencyRange;
+                else if (source.Kind == KitLampKind.Bulb) range = BulbGlowRange;
+                light.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : drop);
+                light.range = source.IsPair ? PairGlowRange : range;
             }
             else
             {
                 light.transform.SetPositionAndRotation(source.Position, Quaternion.LookRotation(source.Direction, Mathf.Abs(source.Direction.y) > 0.99f ? Vector3.forward : Vector3.up));
-                light.range = source.Height + ExtraRange;
+                bool isProjector = source.Kind == KitLampKind.Projector, isFan = source.Kind == KitLampKind.Fan;
+                light.range = isProjector ? ProjectorRange : isFan ? FanRange : source.Height + ExtraRange;
+                light.spotAngle = isProjector ? ProjectorOuter : isFan ? FanOuter : OuterAngle;
+                light.innerSpotAngle = isProjector ? ProjectorInner : isFan ? FanInner : InnerAngle;
+                light.shadowNearPlane = isFan ? FanNear : Near;
             }
 
             light.enabled = true;
@@ -118,8 +128,16 @@ namespace ProjectProceduralPlaytime.World
             if (Kind == LampLightKind.Shadowed) IsSharp = false;
         }
 
-        public void Show()
+        public void Show(float time)
         {
+            // Ampul sallanırken ışığı (ve gölgesi) da sallanır.
+            if (source.Kind == KitLampKind.Bulb && Kind != LampLightKind.Glow)
+            {
+                Quaternion sway = KitMover.Sway(source.Phase, time);
+                Vector3 hook = Vector3.up * (float)KitPlanner.BulbDrop;
+                light.transform.SetPositionAndRotation(source.Position + hook - sway * hook, sway * Quaternion.LookRotation(Vector3.down, Vector3.forward));
+            }
+
             float power = Weight * Power * scale * (Kind == LampLightKind.Glow ? GlowPower : SpotPower);
             if (Mathf.Abs(power - shown) < 1e-4f) return;
 

@@ -19,6 +19,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             var bodycam = player.GetComponent<BodycamView>();
             Assert.IsTrue(bodycam.IsOn, "varsayılan açık değil");
             Camera camera = bodycam.View;
+
+            // Batchmode'da ekran yoktur: kamera dokuya çizer.
+            var target = new RenderTexture(640, 360, 24);
+            camera.targetTexture = target;
             var body = player.GetComponent<Rigidbody>();
             float most = 0f;
             Quaternion seen = Quaternion.identity;
@@ -45,6 +49,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             finally
             {
                 RenderPipelineManager.beginCameraRendering -= Look;
+                camera.targetTexture = null;
+                target.Release();
+                Object.Destroy(target);
             }
 
             TestContext.WriteLine($"en büyük sallanma {most:F3}°");

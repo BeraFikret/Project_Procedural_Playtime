@@ -8,8 +8,9 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Bir hücrenin planı, çizime hazır: türe göre sıralı matrisler ve sahneye konmuş çarpışma kutuları.</summary>
     internal sealed class KitCellView
     {
-        public KitCellView(ulong id, KitPlan plan, Bounds bounds, Matrix4x4[] matrices, int[] starts, int tint, int[] tubes, float[] phases, LampSlice[] slices, Mesh water)
+        public KitCellView(ulong id, KitPlan plan, Bounds bounds, Matrix4x4[] matrices, int[] starts, int tint, int[] tubes, float[] phases, LampSlice[] slices, Mesh water, KitMover[] movers)
         {
+            Movers = movers;
             Water = water;
             Id = id;
             Plan = plan;
@@ -36,6 +37,9 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Kırık olmayan lambaların durumu ve titreme fazı; Lamba_Floresan matrisleriyle aynı sırada.</summary>
         public int[] Tubes { get; }
         public float[] Phases { get; }
+
+        /// <summary>Sallanan, dönen ya da olayda sönen parçalar; matrisleri her kare hesaplanır.</summary>
+        public KitMover[] Movers { get; }
 
         /// <summary>Işık alacak lambalar, ~8 m'lik dilimlerle.</summary>
         public LampSlice[] Slices { get; }
