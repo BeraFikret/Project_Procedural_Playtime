@@ -25,6 +25,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             { "NoclipController", new[] { "view", "movement", "structureStreamer" } },
             { "WorldModeSelector", new[] { "legacyWorld", "structureWorld" } },
             { "WorldAtmosphere", new[] { "streamer", "sun", "targetCamera" } },
+            { "Stalker", new[] { "settings", "streamer", "noclip", "fall", "power", "view" } },
             { "PlayerLook", new[] { "cameraTransform" } },
         };
 

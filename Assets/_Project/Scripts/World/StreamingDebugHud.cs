@@ -296,7 +296,7 @@ namespace ProjectProceduralPlaytime.World
             if (!Debug.isDebugBuild || noclip == null) return;
 
             // Tek satır tuş listesi (N ve Shift+N noclip kapalıyken de çalışır, noclip'i kendileri açar).
-            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci | K kit | L lamba ışığı");
+            builder.Append("\nTuşlar: V noclip | N en yakın ayak / sıradaki dolgu | Shift+N ayak kur ve ışınla | B portal süzgeci | K kit | L lamba ışığı | T takipçi | G iz dene");
             if (!noclip.IsActive) return;
 
             builder.Append("\nNoclip: temel hız ").Append(Mathf.RoundToInt(noclip.BaseSpeed)).Append(" m/sn (tekerlek)");

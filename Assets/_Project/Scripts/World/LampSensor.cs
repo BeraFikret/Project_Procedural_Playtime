@@ -65,6 +65,17 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
+        /// <summary>Başka biri geçti (takipçi): o dilim yanar. onlyDark: dilim zaten yanıyorsa dokunmaz, false döner.</summary>
+        public bool Touch(Vector3 at, float time, bool onlyDark)
+        {
+            int slice = SliceOf(at);
+            bool isLit = IsLit(slice, time);
+            if (isLit && onlyDark) return false;
+            if (!isLit) litAt[slice] = time;
+            seenAt[slice] = time;
+            return true;
+        }
+
         public bool IsLit(int slice, float time) => time - seenAt[slice] <= HoldSeconds;
 
         /// <summary>Lambanın o anki kademesi (LampFlicker): sensör, lambanın kendi durumunu yalnızca kısabilir.</summary>

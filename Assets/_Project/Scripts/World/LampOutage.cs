@@ -28,7 +28,7 @@ namespace ProjectProceduralPlaytime.World
         public bool HasSmall => smallPhase >= 0f;
 
         /// <summary>Yanan lambaların parlaklığı şu an her kare sorulmalı mı?</summary>
-        public bool IsLive => IsActive || HasSmall || IsAlarmOn(Time.time);
+        public bool IsLive => IsActive || HasSmall || HasShiver(Time.time) || IsAlarmOn(Time.time);
 
         /// <summary>Olayın sonu (oyun zamanı); reduced kipte bir adım daha sürer.</summary>
         public float EndTime => start + blackout + chaos + dark + restore + (LampFlicker.IsReduced ? LampFlicker.ReducedStep : 0f);
@@ -55,6 +55,7 @@ namespace ProjectProceduralPlaytime.World
             if (!IsAlarmOn(time)) alarmFrom = time;
             alarmStop = float.PositiveInfinity;
             IsActive = true;
+            shiverEnd = float.NegativeInfinity;
         }
 
         /// <summary>Karanlığı beklemeden geri dönüş aşamasına geçer.</summary>
@@ -101,6 +102,28 @@ namespace ProjectProceduralPlaytime.World
             smallEnd = time + seconds;
         }
 
+        // Takipçinin yakınındaki en çok 3 lamba (DESIGN.md bölüm 24).
+        private readonly float[] shiver = new float[StalkerTraces.MaxLamps];
+        private int shiverCount;
+        private float shiverEnd = float.NegativeInfinity;
+
+        /// <summary>Takipçinin izi: birkaç lamba kısaca titriyor.</summary>
+        public bool HasShiver(float time) => time < shiverEnd;
+
+        /// <summary>Fazları verilen lambalar seconds boyunca titrer; elektrik olayı başlarsa hemen biter.</summary>
+        public void BeginShiver(float[] phases, int count, float time, float seconds)
+        {
+            shiverCount = Mathf.Min(count, shiver.Length);
+            for (int i = 0; i < shiverCount; i++) shiver[i] = phases[i];
+            shiverEnd = time + seconds;
+        }
+
+        private bool IsShivering(float phase)
+        {
+            for (int i = 0; i < shiverCount; i++) if (shiver[i] == phase) return true;
+            return false;
+        }
+
         public void StopSmall() => smallPhase = -1f;
 
         public bool IsSmallOver(float time) => HasSmall && time >= smallEnd;
@@ -116,6 +139,7 @@ namespace ProjectProceduralPlaytime.World
                 if (time < smallEnd) return 0;
             }
 
+            if (HasShiver(time) && IsShivering(phase)) return Mathf.Min(planned, LampFlicker.IsReduced ? 1 : Pick(11u, phase, time, 1f));
             if (!IsActive || !Affects(areaId)) return planned;
 
             float t = time - start;

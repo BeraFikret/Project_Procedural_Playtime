@@ -637,6 +637,9 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Oyuncunun istek kimliği (RequestOpen'daki isteyen).</summary>
         public const int PlayerRequester = 0;
 
+        /// <summary>Takipçinin istek kimliği: yalnızca açık kapıyı kapatır, hiç açmaz.</summary>
+        public const int StalkerRequester = 1;
+
         /// <summary>Çözülmemiş ama henüz büyüyemeyen açıklık mı (vent, kapak: aşama 2)?</summary>
         public bool IsNotYetOpenable(DoorView door) =>
             door != null && growth.IsUnresolved(door.Portal) && !GrowthEngine.CanGrow(door.Portal);

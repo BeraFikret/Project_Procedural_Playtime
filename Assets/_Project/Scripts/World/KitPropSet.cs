@@ -68,13 +68,16 @@ namespace ProjectProceduralPlaytime.World
             parts = movable.ToArray();
             live = Array.ConvertAll(parts, _ => new Matrix4x4[MaxBodies + 8]);
             liveCounts = new int[parts.Length];
-            events = new KitPropEvents(this, kit, seed);
+            events = new KitPropEvents(this, kit, seed, Clock);
         }
 
         public int AwakeCount { get; private set; }
         public int BodyCount => bodies.Count;
         public float LastTickMs { get; private set; }
         public KitPropEvents Events => events;
+
+        /// <summary>Olayların ve takipçinin izlerinin ortak saati.</summary>
+        public TraceClock Clock { get; } = new TraceClock();
         internal IReadOnlyList<KitPropBody> Bodies => bodies;
         internal IReadOnlyList<KitProp> Extras => extras;
 

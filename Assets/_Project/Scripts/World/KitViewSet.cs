@@ -564,6 +564,45 @@ namespace ProjectProceduralPlaytime.World
 
         public bool IsShown(ulong cellId) => shown.Contains(cellId);
 
+        /// <summary>Hücrenin planı ve oynar eşyası (görünmese de bellekteyse).</summary>
+        public bool TryGetProps(ulong cellId, out KitPlan plan, out KitProp[] props)
+        {
+            bool found = cache.TryGetValue(cellId, out KitCellView view);
+            plan = found ? view.Plan : null;
+            props = found ? view.Props : null;
+            return found;
+        }
+
+        /// <summary>Takipçi görünen sensörlü koridordan geçiyor: bulunduğu dilim yanar. Sensör yoksa false.</summary>
+        public bool TryTouchSensor(ulong cellId, Vector3 at, bool onlyDark) =>
+            isEnabled && IsShown(cellId) && cache.TryGetValue(cellId, out KitCellView view) && view.Sensor != null && view.Sensor.Touch(at, Time.time, onlyDark);
+
+        // Yüksek koridorun tavanı da sayılır; üst kat sayılmaz.
+        private const float LampsAbove = 9f;
+
+        /// <summary>at'in (yatayda) range yakınındaki, oyuncuya uzak, görünen ve ışık veren lambaların fazları; sayısını döner.</summary>
+        public int CollectLamps(Vector3 at, float range, Vector3 player, float fromPlayer, float[] phases)
+        {
+            int count = 0;
+            if (!isEnabled) return 0;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Bounds.SqrDistance(at) > range * range || !view.Bounds.Contains(at + Vector3.up)) continue;
+                foreach (LampSlice slice in view.Slices)
+                {
+                    foreach (LampSource lamp in slice.Members)
+                    {
+                        if (count == phases.Length) return count;
+                        Vector3 way = lamp.Position - at;
+                        if (lamp.Prop != null || way.x * way.x + way.z * way.z > range * range || way.y < 0f || way.y > LampsAbove || (lamp.Position - player).sqrMagnitude < fromPlayer * fromPlayer) continue;
+                        phases[count++] = lamp.Phase;
+                    }
+                }
+            }
+
+            return count;
+        }
+
         /// <summary>Eşya fiziğe geçti (toplu çizimden çıkar) ya da yerleşti; son duruşu oturum boyunca hatırlanır.</summary>
         public void OnPropChanged(KitProp prop)
         {
