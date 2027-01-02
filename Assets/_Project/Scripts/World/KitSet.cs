@@ -144,6 +144,29 @@ namespace ProjectProceduralPlaytime.World
             return turn180 ? new Bounds(new Vector3(-b.center.x, b.center.y, -b.center.z), b.size) : b;
         }
 
+        /// <summary>Çarpışan gövdenin sınırları: yerde sürünen kablo sayılmaz (projektör).</summary>
+        public Bounds SolidBoundsOf(KitPart part)
+        {
+            if (!TryGet(part, out KitPartData data) || Array.FindIndex(data.Materials, IsCable) < 0) return BoundsOf(part);
+
+            Bounds b = default;
+            bool any = false;
+            for (int i = 0; i < data.Mesh.subMeshCount; i++)
+            {
+                if (i < data.Materials.Length && IsCable(data.Materials[i])) continue;
+
+                Bounds own = data.Mesh.GetSubMesh(i).bounds;
+                if (any) b.Encapsulate(own);
+                else b = own;
+                any = true;
+            }
+
+            if (!any) return BoundsOf(part);
+            return turn180 ? new Bounds(new Vector3(-b.center.x, b.center.y, -b.center.z), b.size) : b;
+        }
+
+        private static bool IsCable(Material material) => material != null && material.name == "Kablo";
+
         /// <summary>Eksikleri ve eksen/ölçü sapmalarını Türkçe listeler; boşsa her şey yerinde.</summary>
         public List<string> Validate()
         {

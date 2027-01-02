@@ -6,6 +6,8 @@ namespace ProjectProceduralPlaytime.World
     /// <summary>Havuzdaki tek Rigidbody: kutu ya da (yuvarlanan eşyada) dışbükey silindir; modeli yoktur, çizimi toplu yapılır.</summary>
     internal sealed class KitPropBody
     {
+        private const int IgnoreRaycastLayer = 2;
+
         private readonly GameObject host;
         private readonly Rigidbody body;
         private readonly BoxCollider box;
@@ -35,7 +37,8 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Uyanık geçen süre (saniye).</summary>
         public float AwakeSeconds { get; set; }
 
-        public void Begin(KitProp prop, Bounds bounds, Mesh hull, float mass)
+        /// <param name="player">Oyuncunun collider'ları; beton parçası onlara çarpmaz ve oyuncunun zemin araması onu görmez.</param>
+        public void Begin(KitProp prop, Bounds bounds, Mesh hull, float mass, Collider[] player)
         {
             Prop = prop;
             AwakeSeconds = 0f;
@@ -50,7 +53,13 @@ namespace ProjectProceduralPlaytime.World
 
             Matrix4x4 pose = prop.Pose;
             host.transform.SetPositionAndRotation(pose.GetColumn(3), pose.rotation);
+            bool isPassable = prop.Part == KitPart.Beton_Parca;
+            host.layer = isPassable ? IgnoreRaycastLayer : 0;
             host.SetActive(true);
+
+            // Collider kapanınca Unity bu ayarı unutur ve gövde havuzdan başka eşya olarak dönebilir: her seferinde yazılır.
+            Collider shape = hull != null ? (Collider)round : box;
+            for (int i = 0; i < player.Length; i++) if (player[i] != null) Physics.IgnoreCollision(shape, player[i], isPassable);
             body.position = pose.GetColumn(3);
             body.rotation = pose.rotation;
             body.mass = mass;

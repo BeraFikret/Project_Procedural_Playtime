@@ -9,7 +9,7 @@ namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
     /// "Az önce biri geçti" (DESIGN.md bölüm 23): ilk kez girilen merdivende, şaftta ve gizli koridorlarda arada bir, ileride
-    /// tek bir eşya itilir. Aynı yerde bir kez; iki olay arası en az 90 sn. Yalnızca görüntü ve fizik.
+    /// tek bir eşya itilir. Aynı yerde bir kez; iki olay arası en az 90 sn; takipçinin izleriyle aynı saati paylaşır (TraceClock). Yalnızca görüntü ve fizik.
     /// </summary>
     internal sealed class KitPropEvents
     {
@@ -21,13 +21,15 @@ namespace ProjectProceduralPlaytime.World
         private readonly KitPropSet props;
         private readonly KitViewSet kit;
         private readonly ulong seed;
+        private readonly TraceClock clock;
         private readonly HashSet<ulong> visited = new HashSet<ulong>();
         private readonly List<KitProp> candidates = new List<KitProp>(64);
         private StructureCell pending;
         private float giveUpAt, readyAt;
 
-        public KitPropEvents(KitPropSet props, KitViewSet kit, int seed)
+        public KitPropEvents(KitPropSet props, KitViewSet kit, int seed, TraceClock clock)
         {
+            this.clock = clock;
             this.props = props;
             this.kit = kit;
             this.seed = (ulong)(uint)seed;
@@ -49,7 +51,7 @@ namespace ProjectProceduralPlaytime.World
             if (cell != null && (pending == null || pending.Id != cell.Id))
             {
                 pending = null;
-                if (visited.Add(cell.Id) && (IsForced || Time.time >= readyAt) && IsChosen(cell))
+                if (visited.Add(cell.Id) && (IsForced || Time.time >= readyAt && clock.IsFree) && IsChosen(cell))
                 {
                     pending = cell;
                     giveUpAt = Time.time + GiveUp;
@@ -57,10 +59,11 @@ namespace ProjectProceduralPlaytime.World
             }
 
             if (pending == null) return;
-            if (Time.time > giveUpAt) pending = null;
+            if (Time.time > giveUpAt || !IsForced && !clock.IsFree) pending = null;
             else if (TryStart(target, forward))
             {
                 readyAt = Time.time + Cooldown;
+                clock.Mark();
                 pending = null;
                 Count++;
             }

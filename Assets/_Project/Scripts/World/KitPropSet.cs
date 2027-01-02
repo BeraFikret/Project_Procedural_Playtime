@@ -26,6 +26,7 @@ namespace ProjectProceduralPlaytime.World
 
         private readonly KitViewSet kit;
         private readonly Func<ulong, bool> isBuilt;
+        private readonly Collider[] player;
         private readonly GameObject root;
         private readonly Stack<KitPropBody> free = new Stack<KitPropBody>(MaxBodies);
         private readonly List<KitPropBody> bodies = new List<KitPropBody>(MaxBodies);
@@ -43,10 +44,11 @@ namespace ProjectProceduralPlaytime.World
         private float nextScan;
         private uint random;
 
-        public KitPropSet(Transform parent, KitViewSet kit, KitSet set, Func<ulong, bool> isBuilt, int seed)
+        public KitPropSet(Transform parent, KitViewSet kit, KitSet set, Func<ulong, bool> isBuilt, int seed, Collider[] player)
         {
             this.kit = kit;
             this.isBuilt = isBuilt;
+            this.player = player;
             random = (uint)seed * 2654435769u | 1u;
             root = new GameObject("KitProps");
             root.transform.SetParent(parent, false);
@@ -58,7 +60,7 @@ namespace ProjectProceduralPlaytime.World
                 if (!KitPlan.IsMovable(part) || !set.TryGet(part, out _)) continue;
 
                 movable.Add(part);
-                Bounds b = set.BoundsOf(part);
+                Bounds b = set.SolidBoundsOf(part);
                 sizes[part] = b;
                 if (part == KitPart.Varil || part == KitPart.Gaz_Tupu || part == KitPart.Kova) hulls[part] = Prism(b, part.ToString());
             }
@@ -66,13 +68,16 @@ namespace ProjectProceduralPlaytime.World
             parts = movable.ToArray();
             live = Array.ConvertAll(parts, _ => new Matrix4x4[MaxBodies + 8]);
             liveCounts = new int[parts.Length];
-            events = new KitPropEvents(this, kit, seed);
+            events = new KitPropEvents(this, kit, seed, Clock);
         }
 
         public int AwakeCount { get; private set; }
         public int BodyCount => bodies.Count;
         public float LastTickMs { get; private set; }
         public KitPropEvents Events => events;
+
+        /// <summary>Olayların ve takipçinin izlerinin ortak saati.</summary>
+        public TraceClock Clock { get; } = new TraceClock();
         internal IReadOnlyList<KitPropBody> Bodies => bodies;
         internal IReadOnlyList<KitProp> Extras => extras;
 
@@ -216,7 +221,7 @@ namespace ProjectProceduralPlaytime.World
         {
             KitPropBody body = free.Pop();
             hulls.TryGetValue(prop.Part, out Mesh hull);
-            body.Begin(prop, sizes[prop.Part], hull, MassOf(prop.Part));
+            body.Begin(prop, sizes[prop.Part], hull, MassOf(prop.Part), player);
             bodies.Add(body);
             return body;
         }

@@ -39,6 +39,10 @@ Başlangıçta bir kısmı devrik, yan ya da terstir (`KitItem.Posed`, yıpranma
 girmez. Hücresi görünmeyen eşya olduğu yerde durur (zemini de çarpışmaz). 70 m aşağı düşen silinir. Projektörün ışığı modeliyle döner.
 Bu parçaların sabit çarpışma kutusu yoktur.
 
+**Oyuncuyu durdurmayan moloz**: `Moloz_Yigin` ve `Moloz_Serpinti`'nin çarpışması yoktur. `Beton_Parca` zemine ve eşyaya çarpar ama oyuncuya
+çarpmaz (Ignore Raycast katmanı: oyuncunun yer yoklaması da onu görmez). Projektörün gövdesi kablosuz ölçülür (`KitSet.SolidBoundsOf`);
+devrik projektörün kablosu zemine girebilir.
+
 **"Az önce biri geçti"** (`KitPropEvents`): ilk girilen merdivende %35, şaftta %25, Gizli ve Eski Tesis koridorunda %6; iki olay arası en az
 90 sn, aynı yerde bir kez. Koridorda 8-18 m ilerideki bir eşya savrulur; merdivende yukarıda beliren bir eşya aşağı yuvarlanır, şaftta
 boşluktan düşer (merdiven ve şaftta plan eşyası olmadığı için olay kendi eşyasını getirir).

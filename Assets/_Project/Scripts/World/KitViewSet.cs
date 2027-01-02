@@ -24,6 +24,7 @@ namespace ProjectProceduralPlaytime.World
 
         private const int MaxInstancesPerCall = 1000;
         private const double PlanBudgetMs = 0.2;
+        private const int StartBuffer = 256; // Yürürken dizi büyütme (bellek ayırma) karesi olmasın.
         private const int MaxCachedCells = 2048;
         private const float SmallRange = 40f, NormalRange = 90f, LampRange = LampLightSet.FarRange;
 
@@ -110,8 +111,8 @@ namespace ProjectProceduralPlaytime.World
             {
                 KitPart part = key == MirrorKey ? KitPart.Korkuluk_Uc : key == HandrailMirrorKey ? KitPart.Tutamak_Uc : (KitPart)key;
                 ranges[key] = RangeOf(part);
-                buffers[key] = new Matrix4x4[64];
-                casters[key] = new Matrix4x4[64];
+                buffers[key] = new Matrix4x4[StartBuffer];
+                casters[key] = new Matrix4x4[StartBuffer];
                 shrinking[key] = new Matrix4x4[16];
                 casts[key] = CastsShadow(part);
                 if (!set.TryGet(part, out KitPartData data)) continue;
@@ -254,7 +255,7 @@ namespace ProjectProceduralPlaytime.World
         public float LastTickMs { get; private set; }
 
         /// <summary>Plan bekleyen iş kalmadı mı?</summary>
-        public bool IsIdle => nextUnplanned >= unplanned.Count && !isDirty;
+        public bool IsIdle => nextUnplanned >= unplanned.Count && !isDirty && !(isEnabled && needsColliderSet);
 
         public int ColliderCount { get; private set; }
 
@@ -342,7 +343,7 @@ namespace ProjectProceduralPlaytime.World
             while (nextUnplanned < unplanned.Count)
             {
                 worked = true;
-                if (planner.History.CatchUp(4))
+                if (planner.History.CatchUp(1))
                 {
                     // İki adım: önce plan, sonra görünüm (uzun hücrede ikisi bir kareye sığmaz).
                     StructureCell cell = unplanned[nextUnplanned];
@@ -418,8 +419,8 @@ namespace ProjectProceduralPlaytime.World
                     if (part != KitPart.Rontgen_Panosu) moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, isAlarm ? tint : Palette.TintOf(area, own.Kind), own.State, PhaseOf(own), null, prop));
                     if (isAlarm)
                     {
-                        Vector3 axis = KitCellView.ToVector(own.Facing);
-                        alarms.Add(new KitAlarm(cell.Id, KitCellView.ToVector(own.Position), Mathf.Atan2(-axis.z, axis.x) * Mathf.Rad2Deg + PhaseOf(own) * 360f));
+                        placements[i].GetBasis(out Vec3 start, out Vec3 axis, out _);
+                        alarms.Add(new KitAlarm(cell.Id, KitCellView.ToVector(own.Position), KitCellView.ToVector(axis), KitCellView.ToVector(start), PhaseOf(own) * 360f));
                     }
                 }
 
@@ -562,6 +563,45 @@ namespace ProjectProceduralPlaytime.World
         }
 
         public bool IsShown(ulong cellId) => shown.Contains(cellId);
+
+        /// <summary>Hücrenin planı ve oynar eşyası (görünmese de bellekteyse).</summary>
+        public bool TryGetProps(ulong cellId, out KitPlan plan, out KitProp[] props)
+        {
+            bool found = cache.TryGetValue(cellId, out KitCellView view);
+            plan = found ? view.Plan : null;
+            props = found ? view.Props : null;
+            return found;
+        }
+
+        /// <summary>Takipçi görünen sensörlü koridordan geçiyor: bulunduğu dilim yanar. Sensör yoksa false.</summary>
+        public bool TryTouchSensor(ulong cellId, Vector3 at, bool onlyDark) =>
+            isEnabled && IsShown(cellId) && cache.TryGetValue(cellId, out KitCellView view) && view.Sensor != null && view.Sensor.Touch(at, Time.time, onlyDark);
+
+        // Yüksek koridorun tavanı da sayılır; üst kat sayılmaz.
+        private const float LampsAbove = 9f;
+
+        /// <summary>at'in (yatayda) range yakınındaki, oyuncuya uzak, görünen ve ışık veren lambaların fazları; sayısını döner.</summary>
+        public int CollectLamps(Vector3 at, float range, Vector3 player, float fromPlayer, float[] phases)
+        {
+            int count = 0;
+            if (!isEnabled) return 0;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || view.Bounds.SqrDistance(at) > range * range || !view.Bounds.Contains(at + Vector3.up)) continue;
+                foreach (LampSlice slice in view.Slices)
+                {
+                    foreach (LampSource lamp in slice.Members)
+                    {
+                        if (count == phases.Length) return count;
+                        Vector3 way = lamp.Position - at;
+                        if (lamp.Prop != null || way.x * way.x + way.z * way.z > range * range || way.y < 0f || way.y > LampsAbove || (lamp.Position - player).sqrMagnitude < fromPlayer * fromPlayer) continue;
+                        phases[count++] = lamp.Phase;
+                    }
+                }
+            }
+
+            return count;
+        }
 
         /// <summary>Eşya fiziğe geçti (toplu çizimden çıkar) ya da yerleşti; son duruşu oturum boyunca hatırlanır.</summary>
         public void OnPropChanged(KitProp prop)
@@ -720,7 +760,7 @@ namespace ProjectProceduralPlaytime.World
 
             for (int key = 0; key < KeyCount; key++) InstanceCount += counts[key] + casterCounts[key];
             Shrink();
-            UpdateColliderSet();
+            needsColliderSet = true;
         }
 
         private void Collect(int key, Matrix4x4[] source, int from, int to)
@@ -1064,9 +1104,18 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
+        // Liste yenilendi: çarpışan hücreler bir sonraki karede seçilir (iki iş aynı kareye binmesin).
+        private bool needsColliderSet;
+
         // Karede en çok bir avuç kutu konur.
         private void UpdateColliders()
         {
+            if (needsColliderSet)
+            {
+                needsColliderSet = false;
+                UpdateColliderSet();
+            }
+
             const int PerFrame = 24;
             int placed = 0;
             for (int i = 0; i < solid.Count && placed < PerFrame; i++)

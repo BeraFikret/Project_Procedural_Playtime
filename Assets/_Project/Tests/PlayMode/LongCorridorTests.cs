@@ -141,22 +141,30 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             {
                 if (cone.shadows != LightShadows.None) shadowed++;
                 bool hasOpposite = false;
-                Vector3 way = Vector3.ProjectOnPlane(cone.transform.forward, Vector3.up).normalized;
-                foreach (Light other in cones) hasOpposite |= other.transform.position == cone.transform.position && Vector3.Dot(way, Vector3.ProjectOnPlane(other.transform.forward, Vector3.up).normalized) < -0.999f;
+                Vector3 axis = AxisOf(cone, cones), way = Vector3.ProjectOnPlane(cone.transform.forward, axis).normalized;
+                foreach (Light other in cones) hasOpposite |= other != cone && other.transform.position == cone.transform.position && Vector3.Dot(way, Vector3.ProjectOnPlane(other.transform.forward, axis).normalized) < -0.999f;
                 Assert.IsTrue(hasOpposite, "zıt koni yok");
             }
 
             Assert.LessOrEqual(shadowed, 4);
-            float yaw = cones[0].transform.eulerAngles.y, from = Time.time;
+            Vector3 turnAxis = AxisOf(cones[0], cones), before = Vector3.ProjectOnPlane(cones[0].transform.forward, turnAxis);
+            float from = Time.time;
             yield return null;
             yield return null;
-            float rate = Mathf.DeltaAngle(yaw, cones[0].transform.eulerAngles.y) / (Time.time - from);
+            float rate = Vector3.SignedAngle(before, Vector3.ProjectOnPlane(cones[0].transform.forward, turnAxis), turnAxis) / (Time.time - from);
             if (Time.time - from < 0.3f) Assert.That(rate, Is.EqualTo(360f / LampOutage.AlarmTurnSeconds).Within(25f), "dönüş hızı");
             Assert.That(streamer.ShadowAtlasUnits, Is.LessThanOrEqualTo(256));
             power.End();
             while (power.IsRunning) yield return null;
             for (float until = Time.time + 2.1f; Time.time < until;) yield return null;
             Assert.AreEqual(0, streamer.ActiveAlarmCount, "alarm olaydan sonra sönmedi");
+        }
+
+        // Alarmın dönme ekseni: iki zıt koni yüzeyden uzağa eşit eğiktir, toplamları eksenin tersidir.
+        private static Vector3 AxisOf(Light cone, List<Light> cones)
+        {
+            foreach (Light other in cones) if (other != cone && other.transform.position == cone.transform.position) return -(cone.transform.forward + other.transform.forward).normalized;
+            return Vector3.up;
         }
 
         // Su ilk görüldüğünde %35; büyür, dönünce küçülmez.

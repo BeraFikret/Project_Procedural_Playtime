@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./docs/arsiv/**)",
+      "Edit(./docs/arsiv/**)"
+    ]
+  }
+}

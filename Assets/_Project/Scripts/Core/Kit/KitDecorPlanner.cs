@@ -342,7 +342,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return true;
         }
 
-        private const double BigDoor = 4.0, LowCeiling = 4.05, WallAlarmTop = 2.95, WallAlarmGap = 0.14;
+        private const double BigDoor = 4.0, LowCeiling = 4.05;
+
+        // Duvardaki alarm (metre): kapı üstünden yukarı, tavana kalan boşluk, kapının yanına uzaklık, kapı yanında en çok yükseklik.
+        private const double AlarmAboveDoor = 0.25, AlarmBelowCeiling = 0.12, AlarmBeside = 0.35, AlarmBesideTop = 2.85;
+        private const double AlarmRadius = 0.1, AlarmDepth = 0.21;
 
         /// <summary>Alarm kafasının (ışığın) gövdenin üstünden uzaklığı.</summary>
         public const double AlarmHead = 0.1;
@@ -352,7 +356,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         /// <summary>
         /// Döner alarm: merdiven hücresinin kapılarında, merdivenden ya da ayaktan girilen kapıda ve büyük (ayağa açılan)
-        /// kapılarda. Kapının önünde tavana takılır; tavan yüksekse kapının yanında, duvara yakın. Ekseni hep dikeydir.
+        /// kapılarda. Kapının önünde tavana takılır (eksen dikey); tavan yüksekse duvara yatay: kapının üstüne, sığmazsa yanına.
+        /// Duvardakinin tabanı duvar yüzündedir, ekseni duvarın normalidir.
         /// </summary>
         public void AddAlarms(StructureCell cell, in KitCellContext context)
         {
@@ -371,54 +376,80 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 var side = new Vec3(forward.Z, 0, -forward.X);
                 Vec3 wall = origin - forward * room.WallMeters;
                 double ceiling = room.FloorYMeters + room.HeightMeters - origin.Y;
-                if (TryPlaceAlarm(cell, room, wall, forward, side, width, height, ceiling, out Vec3 at)) AddAlarm(at, KitPlacement.TurnsFacing(forward.X, forward.Z), side);
+                int turns = KitPlacement.TurnsFacing(forward.X, forward.Z);
+                if (TryPlaceCeilingAlarm(cell, room, wall, forward, side, ceiling, out Vec3 at)) AddAlarm(at, turns, side, KitMount.Upright, new Vec3(0, 1, 0));
+                else if (TryPlaceWallAlarm(cell, room, wall, forward, side, width, height, ceiling, out at)) AddAlarm(at, turns, side, KitMount.Back, forward);
             }
         }
 
-        private bool TryPlaceAlarm(StructureCell cell, in PrismRoom room, Vec3 wall, Vec3 forward, Vec3 side, double width, double height, double ceiling, out Vec3 at)
+        private bool TryPlaceCeilingAlarm(StructureCell cell, in PrismRoom room, Vec3 wall, Vec3 forward, Vec3 side, double ceiling, out Vec3 at)
         {
             at = default;
-            if (ceiling <= LowCeiling && !plan.HasCeilingHole)
-            {
-                foreach (double ahead in AlarmAhead)
-                {
-                    foreach (double aside in AlarmAside)
-                    {
-                        at = wall - forward * ahead + side * aside + new Vec3(0, ceiling, 0);
-                        if (AlarmFits(cell, room, at)) return true;
-                    }
-                }
-            }
+            if (ceiling > LowCeiling || plan.HasCeilingHole) return false;
 
-            // Kapıdan yüksekse köşesine sokulur; değilse açıklığın dışında durur.
-            double top = Math.Min(WallAlarmTop, ceiling - 0.05), beyond = height <= top - 0.25 ? 0.15 : 0.35;
-            for (int i = 0; i < 2; i++)
+            foreach (double ahead in AlarmAhead)
             {
-                at = wall - forward * WallAlarmGap + side * ((i == 0 ? 1.0 : -1.0) * (width * 0.5 + beyond)) + new Vec3(0, top, 0);
-                if (AlarmFits(cell, room, at)) return true;
+                foreach (double aside in AlarmAside)
+                {
+                    at = wall - forward * ahead + side * aside + new Vec3(0, ceiling, 0);
+                    var box = new Aabb(at - new Vec3(AlarmRadius, AlarmDepth, AlarmRadius), at + new Vec3(AlarmRadius, 0, AlarmRadius));
+                    if (AlarmFits(cell, room, box, false)) return true;
+                }
             }
 
             return false;
         }
 
-        private void AddAlarm(Vec3 at, int turns, Vec3 side)
+        // Kapının ortasının üstü, olmazsa iki yanı; hepsi duvar yüzünde.
+        private bool TryPlaceWallAlarm(StructureCell cell, in PrismRoom room, Vec3 wall, Vec3 forward, Vec3 side, double width, double height, double ceiling, out Vec3 at)
         {
-            plan.Add(new KitPlacement(KitPart.Alarm_Govde, at, turns));
-            plan.Add(new KitPlacement(KitPart.Alarm_Kafa, at, turns));
-            Lamps.Add(new KitLamp(at - new Vec3(0, AlarmHead, 0), side, KitPlacement.AxisX(turns), KitLampState.Lit, -1, KitLampKind.Alarm));
+            double highest = ceiling - AlarmBelowCeiling - AlarmRadius;
+            at = wall + new Vec3(0, height + AlarmAboveDoor, 0);
+            if (height + AlarmAboveDoor <= highest && WallAlarmFits(cell, room, at, forward, side)) return true;
+
+            for (int i = 0; i < 2; i++)
+            {
+                at = wall + side * ((i == 0 ? 1.0 : -1.0) * (width * 0.5 + AlarmBeside)) + new Vec3(0, Math.Min(AlarmBesideTop, highest), 0);
+                if (WallAlarmFits(cell, room, at, forward, side)) return true;
+            }
+
+            return false;
         }
 
-        private bool AlarmFits(StructureCell cell, in PrismRoom room, Vec3 at)
+        private bool WallAlarmFits(StructureCell cell, in PrismRoom room, Vec3 at, Vec3 forward, Vec3 side)
         {
-            const double R = 0.1;
-            var box = new Aabb(at - new Vec3(R, 0.21, R), at + new Vec3(R, 0, R));
+            const double Skin = 0.001; // Kutu duvarın yüzüne değmesin (yuvarlama payı).
+            Vec3 reach = side * AlarmRadius + new Vec3(0, AlarmRadius, 0), a = at - reach - forward * Skin, b = at + reach - forward * AlarmDepth;
+            var box = Aabb.Union(new Aabb(a, a), new Aabb(b, b));
+            foreach (CellPortal portal in cell.Portals)
+            {
+                if (portal.IsExtraOpening() && cell.Rooms[portal.RoomIndex].ExtraOpenings[portal.Socket.OpeningIndex].IsHorizontal) continue;
+
+                DoorPlacement.Get(cell, portal, out Vec3 origin, out Vec3 f, out _, out double width, out double height);
+                Vec3 half = new Vec3(f.Z, 0, -f.X) * (width * 0.5), p = origin - half, q = origin + half + new Vec3(0, height, 0) - f * (cell.Rooms[portal.RoomIndex].WallMeters + 0.1);
+                if (Overlaps(box, Aabb.Union(new Aabb(p, p), new Aabb(q, q)))) return false;
+            }
+
+            return AlarmFits(cell, room, box, true);
+        }
+
+        // outward: takıldığı yüzeyin içine bakan yön (modelin +Y'si).
+        private void AddAlarm(Vec3 at, int turns, Vec3 side, KitMount mount, Vec3 outward)
+        {
+            plan.Add(new KitPlacement(KitPart.Alarm_Govde, at, turns, mount: mount));
+            plan.Add(new KitPlacement(KitPart.Alarm_Kafa, at, turns, mount: mount));
+            Lamps.Add(new KitLamp(at - outward * AlarmHead, side, KitPlacement.AxisX(turns), KitLampState.Lit, -1, KitLampKind.Alarm));
+        }
+
+        private bool AlarmFits(StructureCell cell, in PrismRoom room, in Aabb box, bool isOnWall)
+        {
             double hx = StructureUnits.ToMeters(room.HalfWidth), hz = StructureUnits.ToMeters(room.HalfDepth);
             if (box.Min.X < room.CenterXMeters - hx || box.Max.X > room.CenterXMeters + hx || box.Min.Z < room.CenterZMeters - hz || box.Max.Z > room.CenterZMeters + hz) return false;
             foreach (Aabb column in plan.Boxes) if (Overlaps(box, column)) return false;
             foreach (ConvexSolid solid in cell.Solids) if (Overlaps(box, solid.Bounds)) return false;
             foreach (KitPlacement p in plan.Placements)
             {
-                if (TryGetOverhead(p.Part, out Aabb local) && Overlaps(box, p.BoundsOf(local))) return false;
+                if ((TryGetOverhead(p.Part, out Aabb local) || isOnWall && TryGetOnWall(p.Part, out local)) && Overlaps(box, p.BoundsOf(local))) return false;
             }
 
             return true;
@@ -426,6 +457,37 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private static bool Overlaps(in Aabb a, in Aabb b) =>
             a.Max.X > b.Min.X && a.Min.X < b.Max.X && a.Max.Y > b.Min.Y && a.Min.Y < b.Max.Y && a.Max.Z > b.Min.Z && a.Min.Z < b.Max.Z;
+
+        // Duvardaki alarmın önüne gelebilecek öbür parçalar (modelin ölçüsü, küçük payla).
+        private static bool TryGetOnWall(KitPart part, out Aabb box)
+        {
+            switch (part)
+            {
+                case KitPart.Kiris_Uc:
+                case KitPart.Kiris_Orta:
+                case KitPart.Kiris_Orta_Kirik:
+                    box = new Aabb(new Vec3(0, -0.35, -0.2), new Vec3(1, 0, 0.2));
+                    return true;
+                case KitPart.Kablo_Tava_Ayak:
+                case KitPart.Kablo_Demet:
+                case KitPart.Boru_Dirsek:
+                case KitPart.Boru_Kelepce:
+                case KitPart.Boru_Vana:
+                    box = new Aabb(new Vec3(-0.25, -0.25, -0.36), new Vec3(0.25, 0.11, 0));
+                    return true;
+                case KitPart.Izgara:
+                case KitPart.Lamba_Floresan_Bozuk:
+                    box = new Aabb(new Vec3(-0.62, -0.28, -0.16), new Vec3(0.62, 0.22, 0));
+                    return true;
+                case KitPart.Duvar_Krater:
+                case KitPart.Fan_Govde:
+                    box = new Aabb(new Vec3(-0.62, -0.47, -0.22), new Vec3(0.62, 0.47, 0.2));
+                    return true;
+                default:
+                    box = default;
+                    return false;
+            }
+        }
 
         // Tavandaki parçaların yaklaşık kutusu (modelin ekseninde, küçük payla).
         private static bool TryGetOverhead(KitPart part, out Aabb box)

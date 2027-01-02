@@ -396,6 +396,7 @@ GameObject:
   - component: {fileID: 465088818}
   - component: {fileID: 465088817}
   - component: {fileID: 465088821}
+  - component: {fileID: 465088822}
   m_Layer: 0
   m_Name: StructureWorld
   m_TagString: Untagged
@@ -495,6 +496,24 @@ MonoBehaviour:
   settings: {fileID: 11400000, guid: 3b3e71626d29a7f42a5fe43dac4738a0, type: 2}
   streamer: {fileID: 465088819}
   flashlight: {fileID: 983008627}
+  view: {fileID: 87059381}
+--- !u!114 &465088822
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 465088816}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 817134ac600b3cf4cbeebc96c2058241, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ProjectProceduralPlaytime.World::ProjectProceduralPlaytime.World.Stalker
+  settings: {fileID: 11400000, guid: ed58c9a6fe8d7a042ab143a59da4b04c, type: 2}
+  streamer: {fileID: 465088819}
+  noclip: {fileID: 983008625}
+  fall: {fileID: 983008626}
+  power: {fileID: 465088821}
   view: {fileID: 87059381}
 --- !u!1 &528315243
 GameObject:
