@@ -84,13 +84,112 @@ namespace ProjectProceduralPlaytime.Core.Facility
             return true;
         }
 
-        /// <summary>Ardışık, birbirine değen kutuların ortak yüzlerine kapı çiftleri (iki yöne bakan).</summary>
+        /// <summary>
+        /// Build'in dönüş kutulu hali (DESIGN.md bölüm 25): her köşede iç yarıçapı radius olan ayrı bir dönüş kutusu (kenarı
+        /// radius + 2 half), birleşim yüzlerinde tam kesit geçit. radius &lt; 0 ya da düz yol: Build ile aynı.
+        /// </summary>
+        public static bool BuildTurned(int ux, int uz, SocketFacing facing, int half, int top, int checkpoint, int variant, int radius,
+            List<GridBox> boxes, List<Socket> joins, out int fx, out int fz, out SocketFacing ff)
+        {
+            if (radius < 0 || facing == SocketFacing.West && uz == 0)
+            {
+                return Build(ux, uz, facing, half, top, checkpoint, variant, boxes, joins, out fx, out fz, out ff);
+            }
+
+            boxes.Clear();
+            joins.Clear();
+            fx = ux;
+            fz = uz;
+            ff = Socket.Opposite(facing);
+            int s = uz > 0 ? 1 : -1, reach = radius + half, first = checkpoint > 0 ? checkpoint + 64 : MinLeg;
+            if (facing == SocketFacing.South && s > 0 || facing == SocketFacing.North && s < 0)
+            {
+                // L.
+                if (uz == 0 || !Leg(boxes, 0, 0, 1, 0, ux - reach, half, top, first)) return false;
+
+                Turn(boxes, ux, 0, 1, s, true, radius, half, top);
+                return Leg(boxes, ux, s * reach, 0, s, s * uz - reach, half, top, MinLeg) && Finish(boxes, joins, checkpoint);
+            }
+
+            int across = s * uz - 2 * reach;
+            if (uz == 0 || across != 0 && across < MinMiddle) return false;
+
+            bool isBack = facing == SocketFacing.East;
+            if (!isBack && facing != SocketFacing.West) return false;
+
+            int xm = isBack
+                ? (System.Math.Max(first + reach, ux + MinLeg + reach) + Turns[variant % Turns.Length] + 3) / 4 * 4
+                : (int)((long)ux * Splits[variant % Splits.Length] / 1000) / 4 * 4;
+            if (!Leg(boxes, 0, 0, 1, 0, xm - reach, half, top, first)) return false;
+
+            Turn(boxes, xm, 0, 1, s, true, radius, half, top);
+            if (across > 0) Leg(boxes, xm, s * reach, 0, s, across, half, top, MinMiddle);
+            Turn(boxes, xm, uz, isBack ? -1 : 1, s, false, radius, half, top);
+            int x = isBack ? xm - reach : xm + reach;
+            return Leg(boxes, x, uz, isBack ? -1 : 1, 0, isBack ? x - ux : ux - x, half, top, MinLeg) && Finish(boxes, joins, checkpoint);
+        }
+
+        // Kapılı uçtaki kolun ve iki dönüş arasındaki kolun en kısa boyu.
+        private const int MinLeg = 48, MinMiddle = 40;
+
+        // (x, z)'den (dx, dz) yönünde length uzunluğunda kol; en az least değilse false.
+        private static bool Leg(List<GridBox> boxes, int x, int z, int dx, int dz, int length, int half, int top, int least)
+        {
+            if (length < least) return false;
+
+            int ex = x + dx * length, ez = z + dz * length, hx = dx == 0 ? half : 0, hz = dz == 0 ? half : 0;
+            boxes.Add(new GridBox(System.Math.Min(x, ex) - hx, Low, System.Math.Min(z, ez) - hz, System.Math.Max(x, ex) + hx, top, System.Math.Max(z, ez) + hz));
+            return true;
+        }
+
+        // Köşesi (x, z) eksen kesişiminde olan dönüş. dx: X kolunun yürüme yönü, dz: Z kolununki; fromX: önce X kolu mu gelir?
+        private static void Turn(List<GridBox> boxes, int x, int z, int dx, int dz, bool fromX, int radius, int half, int top)
+        {
+            // Kutu, X kolunun ve Z kolunun geldiği yana radius + half, öbür yana half uzanır.
+            int armX = fromX ? -dx : dx, armZ = fromX ? dz : -dz, reach = radius + half;
+            boxes.Add(new GridBox(armX < 0 ? x - reach : x - half, Low, armZ < 0 ? z - reach : z - half,
+                armX < 0 ? x + half : x + reach, top, armZ < 0 ? z + half : z + reach));
+        }
+
+        private static bool Finish(List<GridBox> boxes, List<Socket> joins, int checkpoint)
+        {
+            if (checkpoint > 0)
+            {
+                GridBox first = boxes[0];
+                boxes[0] = new GridBox(checkpoint, first.MinY, first.MinZ, first.MaxX, first.MaxY, first.MaxZ);
+                boxes.Insert(0, new GridBox(0, first.MinY, first.MinZ, checkpoint, first.MaxY, first.MaxZ));
+            }
+
+            Joins(boxes, joins);
+            return true;
+        }
+
+        /// <summary>Yoldaki kutu dönüş kutusu mu: kare ve iki komşusu birbirine dik yüzlerinde?</summary>
+        public static bool IsTurn(IReadOnlyList<GridBox> boxes, int i)
+        {
+            if (i <= 0 || i >= boxes.Count - 1) return false;
+
+            GridBox b = boxes[i];
+            return b.MaxX - b.MinX == b.MaxZ - b.MinZ && TouchesAlongX(boxes[i - 1], b) != TouchesAlongX(b, boxes[i + 1]);
+        }
+
+        private static bool TouchesAlongX(in GridBox a, in GridBox b) => a.MaxX == b.MinX || a.MinX == b.MaxX;
+
+        /// <summary>
+        /// Ardışık, birbirine değen kutuların ortak yüzlerine kapı çiftleri (iki yöne bakan); dönüş kutusunun yüzünde kapı
+        /// yerine tam kesit geçit.
+        /// </summary>
         public static void Joins(IReadOnlyList<GridBox> boxes, List<Socket> joins)
         {
             for (int i = 0; i + 1 < boxes.Count; i++)
             {
                 GridBox a = boxes[i], b = boxes[i + 1];
                 int y = a.MinY - Low;
+                if (IsTurn(boxes, i) || IsTurn(boxes, i + 1))
+                {
+                    AddOpen(a, b, y, joins);
+                    continue;
+                }
                 if (a.MaxX == b.MinX || a.MinX == b.MaxX)
                 {
                     int x = a.MaxX == b.MinX ? a.MaxX : a.MinX;
@@ -106,6 +205,26 @@ namespace ProjectProceduralPlaytime.Core.Facility
                     joins.Add(FacilityLayoutTemplate.Door(x, y, z, SocketFacing.South));
                 }
             }
+        }
+
+        // Değen yüzün ortak parçası koridorun kesitidir: duvarlar (0.25 m) ve döşemeler düşülür.
+        private static void AddOpen(in GridBox a, in GridBox b, int y, List<Socket> joins)
+        {
+            bool alongX = TouchesAlongX(a, b);
+            int low = alongX ? System.Math.Max(a.MinZ, b.MinZ) : System.Math.Max(a.MinX, b.MinX);
+            int high = alongX ? System.Math.Min(a.MaxZ, b.MaxZ) : System.Math.Min(a.MaxX, b.MaxX);
+            int width = (high - low - 8) * 100 / StructureUnits.PerMeter, height = (a.MaxY - a.MinY - 12) * 100 / StructureUnits.PerMeter, middle = (low + high) / 2;
+            if (alongX)
+            {
+                int x = a.MaxX == b.MinX ? a.MaxX : a.MinX;
+                joins.Add(FacilityLayoutTemplate.Open(x, y, middle, SocketFacing.East, width, height));
+                joins.Add(FacilityLayoutTemplate.Open(x, y, middle, SocketFacing.West, width, height));
+                return;
+            }
+
+            int z = a.MaxZ == b.MinZ ? a.MaxZ : a.MinZ;
+            joins.Add(FacilityLayoutTemplate.Open(middle, y, z, SocketFacing.North, width, height));
+            joins.Add(FacilityLayoutTemplate.Open(middle, y, z, SocketFacing.South, width, height));
         }
 
         /// <summary>

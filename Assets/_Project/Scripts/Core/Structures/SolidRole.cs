@@ -11,5 +11,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         /// <summary>Yalnızca çarpışır (basamakların altındaki düz eğik yüzey). Yalnızca yürünebilir katı olabilir.</summary>
         Collision = 2,
+
+        /// <summary>Yalnızca çarpışan dik levha; duvar katmanındadır (sığınak kesitinin alt eğimi, DESIGN.md bölüm 25).</summary>
+        Guard = 3,
     }
 }

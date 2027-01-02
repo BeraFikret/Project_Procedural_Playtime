@@ -290,6 +290,30 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public IReadOnlyList<ulong> RoomDoorsOf(ulong sector, int floor) =>
             roomDoors.TryGetValue((sector, floor), out List<ulong> list) ? list : (IReadOnlyList<ulong>)Array.Empty<ulong>();
 
+        // Eski Lojistik hattı (DESIGN.md bölüm 25): 100 m yatay, 48 m dikey çevrede Gizli ya da Eski Tesis varsa; yoksa
+        // başlangıç sektöründen en az 4 kat aşağıdaysa %60. Yalnızca kendinden önceki sektörlere ve kimliğine bakar: kayıt
+        // yeniden okununca aynı sonuç çıkar.
+        private const int OldHorizontal = 100 * 16, OldVertical = 48 * 16, OldDepth = 4 * 128, OldDeepPercent = 60;
+
+        private CorridorProfile ProfileFor(FacilitySectorPlan plan)
+        {
+            if (plan.AreaId != FacilityCatalog.Lojistik) return CorridorProfile.Plain;
+
+            ulong hash = Hashing.WorldHash.Mix64(plan.Id ^ 0x4F4C444C494E45UL);
+            bool isOld = false;
+            foreach (FacilitySector s in sectors)
+            {
+                if (s.Plan.AreaId != FacilityCatalog.Gizli && s.Plan.AreaId != FacilityCatalog.EskiTesis) continue;
+
+                GridBox a = plan.Box, b = s.Plan.Box;
+                int dx = Math.Max(0, Math.Max(b.MinX - a.MaxX, a.MinX - b.MaxX)), dz = Math.Max(0, Math.Max(b.MinZ - a.MaxZ, a.MinZ - b.MaxZ));
+                if ((long)dx * dx + (long)dz * dz <= (long)OldHorizontal * OldHorizontal && Math.Abs(s.Plan.OriginY - plan.OriginY) <= OldVertical) isOld = true;
+            }
+
+            if (!isOld && sectors.Count > 0) isOld = sectors[0].Plan.OriginY - plan.OriginY >= OldDepth && (int)(hash % 100) < OldDeepPercent;
+            return !isOld ? CorridorProfile.Plain : (hash >> 32 & 1) == 0 ? CorridorProfile.Octagon : CorridorProfile.Vault;
+        }
+
         /// <summary>Satırın tesis notunu uygular (WorldLedger.Apply çağırır). piece: büyüdüyse parça, değilse null.</summary>
         internal void Apply(LedgerEntry entry, GrowthPiece piece)
         {
@@ -315,6 +339,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
             if (notes.NewSector != null && !byId.ContainsKey(notes.NewSector.Id))
             {
                 var created = new FacilitySector(notes.NewSector, catalog.Area(notes.NewSector.AreaId), sectors.Count);
+                created.Profile = ProfileFor(created.Plan);
                 sectors.Add(created);
                 byId.Add(created.Id, created);
                 AddOccupant(created.Plan.Box, created);

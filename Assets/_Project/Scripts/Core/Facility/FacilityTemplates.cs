@@ -31,6 +31,13 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public const string Gallery = "f_gallery";
         public const string SupportShaft = "f_support_shaft";
 
+        // Sığınak kesitli koridorlar (eski Lojistik, DESIGN.md bölüm 25): aynı biçim, başka kesit.
+        private const string OctagonSuffix = "_oct", VaultSuffix = "_vault";
+
+        /// <summary>Koridor şablonunun (Main, Side, Link) verilen kesitteki kimliği.</summary>
+        public static string WithProfile(string id, CorridorProfile profile) =>
+            profile == CorridorProfile.Octagon ? id + OctagonSuffix : profile == CorridorProfile.Vault ? id + VaultSuffix : id;
+
         public const string CorridorTag = "f_corridor";
         public const string RoomTag = "f_room";
         public const string SupportTag = "f_support";
@@ -45,6 +52,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         public static List<IGrowthTemplate> Create(SocketTypeCatalog types = null)
         {
+            FacilityLayoutTemplate Bunker(string id, string name, CorridorProfile profile) =>
+                new FacilityLayoutTemplate(WithProfile(id, profile), name, CorridorTag, CellKind.Corridor, types, profile);
+
             return new List<IGrowthTemplate>
             {
                 new FacilityLayoutTemplate(Main, "ana koridor", CorridorTag, CellKind.Corridor, types),
@@ -66,6 +76,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
                 Fixed(HallTurn, "alt kat holü", HallTag, types,
                     Shape(Box(104, 52, Top3), D(52, 52, SocketFacing.North)), Shape(Box(104, 52, Top3), D(52, -52, SocketFacing.South))),
                 Fixed(Alcove, "niş", RoomTag, types, Shape(Box(40, 32, Top3))),
+                Bunker(Main, "ana koridor (sekizgen)", CorridorProfile.Octagon),
+                Bunker(Main, "ana koridor (tonoz)", CorridorProfile.Vault),
+                Bunker(Side, "yan koridor (sekizgen)", CorridorProfile.Octagon),
+                Bunker(Side, "yan koridor (tonoz)", CorridorProfile.Vault),
+                Bunker(Link, "sektör bağlantısı (sekizgen)", CorridorProfile.Octagon),
+                Bunker(Link, "sektör bağlantısı (tonoz)", CorridorProfile.Vault),
             };
         }
 

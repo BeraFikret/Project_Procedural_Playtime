@@ -109,7 +109,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
         private void AddSolid(ConvexSolid solid, bool wallsAndUpFaces)
         {
             if (!solid.Bounds.TouchesRegion(region)) return;
-            if (isLod && (solid.IsDetail || solid.Role == SolidRole.Visual)) return;
+            if (isLod && (solid.IsDetail || solid.Role == SolidRole.Visual || solid.Role == SolidRole.Guard)) return;
 
             IReadOnlyList<ConvexFace> faces = solid.Faces;
             if (solid.Role != SolidRole.Both && !isLod)
@@ -119,10 +119,11 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 for (int i = 0; i < faces.Count; i++)
                 {
                     ConvexFace face = faces[i];
-                    MeshBuffer buffer = solid.Role == SolidRole.Collision ? output.CollisionOnly
+                    MeshBuffer buffer = solid.Role == SolidRole.Collision ? output.CollisionOnly : solid.Role == SolidRole.Guard ? output.GuardWalls
                         : face.Normal.Y > 0.5 ? output.VisualPlates : output.VisualWalls;
                     for (int k = 0; k < face.Count; k++) polygon[k] = face.Corner(k);
-                    Emit(buffer, face.Count, face.Normal);
+                    if (solid.IsSmooth(i)) EmitSmooth(buffer, face, solid);
+                    else Emit(buffer, face.Count, face.Normal);
                 }
 
                 return;
@@ -137,7 +138,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
                 bool isPlate = isDown || (solid.IsWalkable && face.Normal.Y > 0.5);
                 for (int k = 0; k < face.Count; k++) polygon[k] = face.Corner(k);
-                Emit(isPlate ? output.Plates : isSeparateRail ? output.RailWalls : output.Walls, face.Count, face.Normal);
+                if (solid.IsSmooth(i)) EmitSmooth(output.Walls, face, solid);
+                else Emit(isPlate ? output.Plates : isSeparateRail ? output.RailWalls : output.Walls, face.Count, face.Normal);
             }
         }
 
@@ -444,7 +446,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
                 double center = StructureUnits.ToMeters(opening.Offset), half = opening.Width / 200.0;
                 double sill = floor + StructureUnits.ToMeters(opening.Sill);
-                spans[count++] = new WallOpeningSpan(center - half, center + half, sill, sill + opening.Height / 100.0, opening.IsWalkable);
+                spans[count++] = new WallOpeningSpan(center - half, center + half, sill, sill + opening.Height / 100.0,
+                    opening.IsWalkable || CorridorTurn.IsFullHeight(room, opening));
             }
 
             Array.Sort(spans, 0, count, WallOpeningSpan.ByLow);
@@ -459,7 +462,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 WallOpeningSpan span = spans[i];
                 Vec3 innerLeft = innerMiddle + along * span.Low, innerRight = innerMiddle + along * span.High;
                 Vec3 outerLeft = outerMiddle + along * span.Low, outerRight = outerMiddle + along * span.High;
-                AddVertical(innerFrom, innerLeft, floor, ceiling, outward * -1.0);
+                if (Apart(innerFrom, innerLeft)) AddVertical(innerFrom, innerLeft, floor, ceiling, outward * -1.0);
                 AddVertical(outerFrom, outerLeft, bottom, top, outward);
                 AddVertical(innerLeft, innerRight, floor, span.Sill, outward * -1.0);
                 AddVertical(innerLeft, innerRight, span.Lintel, ceiling, outward * -1.0);
@@ -473,13 +476,16 @@ namespace ProjectProceduralPlaytime.Core.Structures
                 outerFrom = outerRight;
             }
 
-            AddVertical(innerFrom, footprint.Inner[next], floor, ceiling, outward * -1.0);
+            if (Apart(innerFrom, footprint.Inner[next])) AddVertical(innerFrom, footprint.Inner[next], floor, ceiling, outward * -1.0);
             AddVertical(outerFrom, footprint.Outer[next], bottom, top, outward);
 
             // Üst üste konan şaft bölümünde plaka yoksa duvarın altı / üstü açıkta kalır (açıklıklar kesite değmez).
             if (!room.HasFloor) AddWholeSection(output.Walls, edge, floor, Down);
             if (!room.HasCeiling) AddWholeSection(output.Walls, edge, ceiling, Up);
         }
+
+        // Tam kesit açıklık köşeye dayanır: sıfır enli duvar parçası çizilmez.
+        private static bool Apart(Vec3 a, Vec3 b) => Math.Abs(a.X - b.X) + Math.Abs(a.Z - b.Z) > 1e-6;
 
         // Kenarın duvar kalınlığı kadarlık yatay kesiti (iç kenardan dış kenara).
         private void AddWholeSection(MeshBuffer buffer, int edge, double y, Vec3 normal)
@@ -514,6 +520,12 @@ namespace ProjectProceduralPlaytime.Core.Structures
         {
             int clipped = clipper.Clip(polygon, count, region);
             if (clipped > 0) buffer.AddPolygon(clipper.Result, clipped, normal, region.Min);
+        }
+
+        private void EmitSmooth(MeshBuffer buffer, in ConvexFace face, ConvexSolid solid)
+        {
+            int clipped = clipper.Clip(polygon, face.Count, region);
+            if (clipped > 0) buffer.AddSmoothPolygon(clipper.Result, clipped, face.Normal, region.Min, solid.SmoothCenter, solid.SmoothAxis);
         }
 
         private static Vec3 At(Vec3 corner, double y) => new Vec3(corner.X, y, corner.Z);

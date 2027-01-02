@@ -210,8 +210,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
         private static int Width(GrowthPiece piece)
         {
+            // İlk kutu girişten +X'e uzanır; dönüşlü yolda boyu eninden kısa olabilir.
             GridBox b = piece.Shape.Boxes[0];
-            return System.Math.Min(b.MaxX - b.MinX, b.MaxZ - b.MinZ);
+            return b.MaxZ - b.MinZ;
         }
 
         // Parçayı besleyen koridor (aradaki merdiven atlanır); oda ve holden açılan parçada yok.

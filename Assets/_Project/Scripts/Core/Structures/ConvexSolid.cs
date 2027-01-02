@@ -32,6 +32,47 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Korkuluk mu? Merdiven boşluğunda kit açıkken yalnızca çarpışır, yerine kit korkuluğu çizilir.</summary>
         public bool IsRail { get; }
 
+        /// <summary>Yumuşak normalli yüzler: [SmoothFrom, SmoothFrom + SmoothCount); eksen SmoothCenter'dan SmoothAxis yönünde.</summary>
+        public int SmoothFrom { get; private set; }
+        public int SmoothCount { get; private set; }
+        public Vec3 SmoothCenter { get; private set; }
+        public Vec3 SmoothAxis { get; private set; }
+
+        public bool IsSmooth(int face) => face >= SmoothFrom && face < SmoothFrom + SmoothCount;
+
+        /// <summary>
+        /// Dışbükey kesitin (düzlemsel, köşeler sırayla) bir vektör boyunca uzatılmışı. Yüzler: kesitin kenarları sırayla
+        /// (i: köşe i'den i+1'e), sonra iki uç. smoothFrom/Count: normali eksenden hesaplanan (yay) kenarlar.
+        /// </summary>
+        public static ConvexSolid CreatePrism(Vec3[] section, Vec3 along, SolidRole role = SolidRole.Both, bool isDetail = false,
+            int smoothFrom = 0, int smoothCount = 0, Vec3 smoothCenter = default)
+        {
+            Vec3 inside = default;
+            foreach (Vec3 p in section) inside += p;
+            inside = inside * (1.0 / section.Length) + along * 0.5;
+            List<ConvexFace> list = Scratch();
+            var bounds = new Aabb(section[0], section[0]);
+            for (int i = 0; i < section.Length; i++)
+            {
+                Vec3 a = section[i], b = section[(i + 1) % section.Length];
+                list.Add(new ConvexFace(a, b, b + along, a + along, inside));
+                bounds = Aabb.Union(bounds, Around(a, a + along));
+            }
+
+            for (int end = 0; end < 2; end++)
+            {
+                Vec3 shift = end == 0 ? default : along;
+                if (section.Length == 4) list.Add(new ConvexFace(section[0] + shift, section[1] + shift, section[2] + shift, section[3] + shift, inside));
+                else for (int i = 2; i < section.Length; i++) list.Add(new ConvexFace(section[0] + shift, section[i - 1] + shift, section[i] + shift, inside));
+            }
+
+            return new ConvexSolid(list.ToArray(), bounds, false, role, isDetail)
+            {
+                SmoothFrom = smoothFrom, SmoothCount = smoothCount, SmoothCenter = smoothCenter,
+                SmoothAxis = along * (1.0 / Math.Sqrt(Vec3.Dot(along, along))),
+            };
+        }
+
         private ConvexSolid(ConvexFace[] faces, Aabb bounds, bool isWalkable, SolidRole role, bool isDetail, bool isRail = false)
         {
             if (role == SolidRole.Collision && !isWalkable)

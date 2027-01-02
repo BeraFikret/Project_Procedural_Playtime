@@ -22,12 +22,14 @@ namespace ProjectProceduralPlaytime.Core.Facility
         private readonly CellKind kind;
         private readonly GrowthShape sample;
 
-        public FacilityLayoutTemplate(string id, string name, string tag, CellKind kind, SocketTypeCatalog types = null)
+        public FacilityLayoutTemplate(string id, string name, string tag, CellKind kind, SocketTypeCatalog types = null,
+            CorridorProfile profile = CorridorProfile.Plain)
         {
             Id = id;
             Name = name;
             Tag = tag;
             this.kind = kind;
+            Profile = profile;
             this.types = types ?? SocketTypeCatalog.Default;
             var boxes = new[] { new GridBox(0, -8, -28, 128, 52, 28) };
             var doors = new[] { Door(0, 0, 0, SocketFacing.West), Door(128, 0, 0, SocketFacing.East) };
@@ -39,6 +41,9 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public string Tag { get; }
         public int VersionCount => 1;
 
+        /// <summary>Koridorun kesiti (DESIGN.md bölüm 25); şablonun kimliğinden bellidir, yerleşim metnine yazılmaz.</summary>
+        public CorridorProfile Profile { get; }
+
         public GrowthShape GetVersion(int version) => sample;
 
         public GrowthShape Build(string layout)
@@ -47,7 +52,7 @@ namespace ProjectProceduralPlaytime.Core.Facility
 
             Parse(layout, out List<GridBox> boxes, out List<Socket> doors);
             var module = new ModuleDefinition(Id, boxes, doors);
-            shape = new ModuleGrowthShape(module, kind, types);
+            shape = new ModuleGrowthShape(module, kind, types, Profile);
             if (cache.Count >= CacheLimit) cache.Clear();
             cache.Add(layout, shape);
             return shape;

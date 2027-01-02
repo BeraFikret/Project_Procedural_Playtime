@@ -88,7 +88,15 @@ namespace ProjectProceduralPlaytime.Core.Kit
             bool trackway = info.Kind == FacilityPieceKind.Gallery || info.Kind == FacilityPieceKind.Link && IsLogisticsChannel(piece, cell);
             ulong stairDoor = entry.CellId == cell.Id && piece.Parent != null &&
                 (piece.Parent.Shape is FacilitySupportShape || piece.Parent.Shape.Kind == CellKind.Stairwell) ? piece.Entry.SocketId : 0;
-            return new KitCellContext(coverage, state, fromX, fromZ, valve, piece.CellIds[0], trackway, stairDoor);
+            return new KitCellContext(coverage, state, fromX, fromZ, valve, piece.CellIds[0], trackway && !HasTurn(piece), stairDoor,
+                piece.Shape is ModuleGrowthShape shape && shape.Profile != CorridorProfile.None ? shape.Profile : CorridorProfile.Plain);
+        }
+
+        // Dönen koridora ray döşenmez (ray kavis yapamaz).
+        private static bool HasTurn(GrowthPiece piece)
+        {
+            for (int i = 1; i < piece.Shape.Boxes.Count - 1; i++) if (FacilityPaths.IsTurn(piece.Shape.Boxes, i)) return true;
+            return false;
         }
 
         // Lojistik kanalı 5 × 4 m'lik en az 60 m'lik bağlantıdır; aynı kesitli bağlantı koridoru en çok 40 m'dir (FacilityCatalog).

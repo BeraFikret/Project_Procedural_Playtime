@@ -169,7 +169,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             {
                 int turn = SiteRandom.Pick(h, 2 * i, 4), at = t + SiteRandom.Pick(h, 2 * i + 1, 2 * M) - M;
                 Scatter.Extent(plan.AlongX, turn, 0, 1000, 0, out int t0, out int t1, out int s0, out int s1);
-                int across = Math.Max(WallGap - s0, Math.Min(plan.Width - WallGap - s1, s));
+                int across = Math.Max(WallGap + plan.Inset - s0, Math.Min(plan.Width - WallGap - plan.Inset - s1, s));
                 if (at + t0 < WallGap || at + t1 > plan.Length - WallGap) continue;
 
                 bool ok = true;
@@ -274,7 +274,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 int turn = isFixed ? turns : plan.WallTurns(side) + (item.X1 - item.X0 > 100 ? 2 * SiteRandom.Pick(h, draw + 1, 2) : SiteRandom.Pick(h, draw + 1, 4));
                 item.Extent(plan.AlongX, turn, yaw.Degrees, yaw.Cos, yaw.Sin, out int t0, out int t1, out int s0, out int s1);
                 // Işığın önü (ahead) kolonlara da değmesin.
-                int gap = ahead != 0 ? LightGap : WallGap, room = depth[side] - gap - (s1 - s0);
+                int gap = (ahead != 0 ? LightGap : WallGap) + plan.Inset, room = depth[side] - gap - (s1 - s0);
                 if (room < 0) continue;
 
                 int offset = gap + SiteRandom.Pick(h, draw + 2, Math.Min(room, M / 2) + 1);

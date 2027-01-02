@@ -194,7 +194,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         // Havalandırma kanalı: kirişlerin altında, yan duvardan 0.95 m; yıpranmışsa yarıda kopuk.
         private void AddDuct(ulong piece, ulong cell, int wear)
         {
-            if (plan.Height < DuctMinHeight || plan.HasCeilingHole || plan.CollapseAt >= 0 || SiteRandom.Pick(piece, 20, 100) >= rule.DuctPercent) return;
+            if (plan.IsBunker || plan.Height < DuctMinHeight || plan.HasCeilingHole || plan.CollapseAt >= 0 || SiteRandom.Pick(piece, 20, 100) >= rule.DuctPercent) return;
 
             int side = SiteRandom.Pick(piece, 21, 2);
             if (!DuctFits(side)) side = 1 - side;
@@ -306,7 +306,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private void AddFan(ulong hash, int middle)
         {
-            if (plan.Height < FanMinHeight || plan.InCollapse(middle, FanHalf + M)) return;
+            if (plan.IsBunker || plan.Height < FanMinHeight || plan.InCollapse(middle, FanHalf + M)) return;
 
             int first = SiteRandom.Pick(hash, 0, 2);
             for (int i = 0; i < 2; i++)
@@ -368,6 +368,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 PrismRoom room = cell.Rooms[portal.RoomIndex];
                 if (portal.Kind == EdgeState.Open && !portal.IsExtraOpening()) continue;
                 if (portal.IsExtraOpening() && room.ExtraOpenings[portal.Socket.OpeningIndex].IsHorizontal) continue;
+                if (portal.IsExtraOpening() && CorridorTurn.IsFullHeight(room, room.ExtraOpenings[portal.Socket.OpeningIndex])) continue;
 
                 DoorPlacement.Get(cell, portal, out Vec3 origin, out Vec3 forward, out _, out double width, out double height);
                 if (Math.Abs(forward.X) > 0.01 && Math.Abs(forward.Z) > 0.01) continue;
@@ -616,9 +617,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private bool IsBlocked(double t, double s)
         {
-            double width = KitPlanner.Meters(plan.Width);
+            double width = KitPlanner.Meters(plan.Width), gap = WallGap + KitPlanner.Meters(plan.Inset);
             if (plan.CollapseAt >= 0 && Math.Abs(t - KitPlanner.Meters(plan.CollapseAt)) < 2.9) return true;
-            if (t < WallGap || t > KitPlanner.Meters(plan.Length) - WallGap || s < WallGap || s > width - WallGap) return true;
+            if (t < WallGap || t > KitPlanner.Meters(plan.Length) - WallGap || s < gap || s > width - gap) return true;
 
             foreach ((int low, int high) in plan.FloorHoles) if (t > KitPlanner.Meters(low) - 0.3 && t < KitPlanner.Meters(high) + 0.3) return true;
             foreach (KitPlanner.Frame f in plan.Frames)

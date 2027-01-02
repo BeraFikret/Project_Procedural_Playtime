@@ -67,7 +67,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         /// <summary>Tavan oyuğu: (t, s)'ye en yakın sığan yer, en çok 1.2 m kayar.</summary>
         public bool TryAddCeiling(ulong h, int t, int s)
         {
-            if (plan.HasCeilingHole) return false;
+            if (plan.HasCeilingHole || plan.IsBunker) return false;
 
             int firstTurn = SiteRandom.Pick(h, 0, 2), firstPart = SiteRandom.Pick(h, 1, 2);
             for (int i = 0; i < 2; i++)
@@ -122,6 +122,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
         /// <summary>Duvar oyuğu: yan duvarda, t'ye en yakın sığan yer, en çok 1.2 m kayar.</summary>
         public bool TryAddWall(ulong h, int t, int side)
         {
+            if (plan.IsBunker) return false;
+
             int first = SiteRandom.Pick(h, 0, WallHeights.Length), s0 = side == 0 ? 0 : plan.Width - 14 * Cm, s1 = s0 + 14 * Cm;
             for (int i = 0; i <= Reach; i++)
             {

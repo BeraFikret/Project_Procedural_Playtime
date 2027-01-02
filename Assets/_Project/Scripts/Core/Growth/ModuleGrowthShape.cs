@@ -18,13 +18,19 @@ namespace ProjectProceduralPlaytime.Core.Growth
         private readonly int[] external;
         private readonly int[] openingIndex;
 
+        private readonly CorridorProfile profile;
+
         public ModuleDefinition Module => module;
 
-        public ModuleGrowthShape(ModuleDefinition module, CellKind kind, SocketTypeCatalog types = null)
+        /// <summary>Koridorun kesiti; None ise kutulara katı eklenmez.</summary>
+        public CorridorProfile Profile => profile;
+
+        public ModuleGrowthShape(ModuleDefinition module, CellKind kind, SocketTypeCatalog types = null, CorridorProfile profile = CorridorProfile.None)
         {
             this.module = module ?? throw new ArgumentNullException(nameof(module));
             this.types = types ?? SocketTypeCatalog.Default;
             this.kind = kind;
+            this.profile = profile;
             List<string> errors = module.Validate(this.types);
             if (errors.Count > 0) throw new ArgumentException(string.Join("\n", errors), nameof(module));
 
@@ -79,7 +85,7 @@ namespace ProjectProceduralPlaytime.Core.Growth
             for (int b = 0; b < rooms.Length; b++)
             {
                 PrismRoom room = rooms[b].MovedToExact(frame.WorldX(rooms[b].CenterX), frame.WorldZ(rooms[b].CenterZ));
-                cells[b] = new StructureCell(cellIds[b], kind, room, null, array);
+                cells[b] = new StructureCell(cellIds[b], kind, room, CorridorSolids.Create(room, profile), array);
             }
 
             return cells;

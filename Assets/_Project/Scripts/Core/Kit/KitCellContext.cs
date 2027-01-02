@@ -1,11 +1,15 @@
+using ProjectProceduralPlaytime.Core.Structures;
+
 namespace ProjectProceduralPlaytime.Core.Kit
 {
     /// <summary>Hücrenin planı için parçasından gelen bilgi.</summary>
     public readonly struct KitCellContext
     {
-        public KitCellContext(KitCoverage coverage, KitPieceState piece, double fromX, double fromZ, bool hasValve, ulong pieceId = 0, bool isTrackway = false, ulong stairDoor = 0)
+        public KitCellContext(KitCoverage coverage, KitPieceState piece, double fromX, double fromZ, bool hasValve, ulong pieceId = 0, bool isTrackway = false, ulong stairDoor = 0,
+            CorridorProfile profile = CorridorProfile.Plain)
         {
             PieceId = pieceId;
+            Profile = profile;
             IsTrackway = isTrackway;
             StairDoor = stairDoor;
             Coverage = coverage;
@@ -14,6 +18,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
             FromZ = fromZ;
             HasValve = hasValve;
         }
+
+        /// <summary>Koridorun kesiti (DESIGN.md bölüm 25).</summary>
+        public CorridorProfile Profile { get; }
 
         public KitCoverage Coverage { get; }
         public KitPieceState Piece { get; }

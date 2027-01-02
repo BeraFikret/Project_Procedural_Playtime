@@ -157,6 +157,12 @@ namespace ProjectProceduralPlaytime.Core.Kit
         private readonly List<(int Low, int High)> floorHoles = new List<(int, int)>(2);
         private KitDecorRule rule = KitDecorRule.None;
 
+        // Koridorun kesiti; sığınakta duvar dibindeki eğim ve kaburga kadar içeride kalınır (DESIGN.md bölüm 25).
+        private bool isBunker;
+        internal bool IsBunker => isBunker;
+        internal int Inset => isBunker ? BunkerInset : 0;
+        private const int BunkerInset = M * 45 / 100;
+
         // Parçanın bütün hücrelerinde tavan lambası aynı türdür: ya hepsi floresan ya hepsi ampul.
         private bool hasBulbs;
 
@@ -173,6 +179,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
             cables.Clear();
             rooms.Clear();
             CollapseAt = -1;
+            isBunker = context.Coverage == KitCoverage.Corridor && (context.Profile == CorridorProfile.Octagon || context.Profile == CorridorProfile.Vault);
             wear = context.Piece.Wear;
             rule = history.DecorOf(context.Piece.AreaId);
             hasBulbs = context.Coverage != KitCoverage.Stairs && SiteRandom.Pick(history.HashOf(context.PieceId, HashChannel.KitLampType), 0, 100) < rule.BulbPercent;
@@ -187,6 +194,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 {
                     AddRoomLamps(cell.Id);
                     rooms.Add(context.Piece.RoomSet, history.HashOf(cell.Id, HashChannel.KitRoomSet), wear);
+                }
+                else if (CorridorTurn.TryGet(cell.Rooms[0], out CorridorTurn turn))
+                {
+                    AddTurnLamp(cell.Id, turn);
+                    path = Meters(length);
                 }
                 else
                 {
@@ -356,9 +368,42 @@ namespace ProjectProceduralPlaytime.Core.Kit
             return false;
         }
 
+        // Dönüş kutusu: yalnızca orta çizginin ortasında bir tavan lambası.
+        private void AddTurnLamp(ulong cellId, in CorridorTurn turn)
+        {
+            Local(turn.Middle(0.5), out double t, out double s, out double _);
+            AddLamp((int)Math.Round(t * M), (int)Math.Round(s * M), SiteRandom.Pick(history.HashOf(cellId, HashChannel.KitLamps), 0, 10000) < LampChance(wear), 0, -1);
+        }
+
+        // Sığınak kesiti: kolon, kiriş, boru, tava, ızgara ve kablo yok (hepsi pahın içine girerdi); lambalar tavan ortasında,
+        // kaburgaların arasında.
+        private void AddBunker(StructureCell cell, in KitCellContext context)
+        {
+            frames.Clear();
+            ulong hash = history.HashOf(cell.Id, HashChannel.KitLamps);
+            int bays = CorridorSolids.BaysOf(Meters(length));
+            for (int i = 0; i < bays && length >= 2 * (LampHalf + LampToEnd); i++)
+            {
+                AddLamp((int)((2L * i + 1) * length / (2 * bays)), width / 2, SiteRandom.Pick(hash, 2 * i, 10000) < LampChance(wear), 0, -1);
+            }
+
+            decor.AddCorridor(cell.Id, context, rule, PreferredStart, WearShare(context));
+        }
+
+        private int WearShare(in KitCellContext context)
+        {
+            int areaWear = history.RuleOf(context.Piece.AreaId).Wear;
+            return areaWear <= 0 ? 100 : Math.Max(50, Math.Min(150, 100 * wear / areaWear));
+        }
+
         private void AddCorridor(StructureCell cell, in KitCellContext context)
         {
             detailHash = history.HashOf(cell.Id, HashChannel.KitDetails);
+            if (isBunker)
+            {
+                AddBunker(cell, context);
+                return;
+            }
             int start = PlaceFrames(out bool columnsFit, out bool beamsFit);
             RollDamage(cell.Id, columnsFit, beamsFit);
             for (int i = 0; i < frames.Count; i++) AddFrame(frames[i], i, beamsFit);
@@ -382,9 +427,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 AddBayDetails(t, bay, traySide, pipeSide);
             }
 
-            int areaWear = history.RuleOf(context.Piece.AreaId).Wear;
-            int share = areaWear <= 0 ? 100 : Math.Max(50, Math.Min(150, 100 * wear / areaWear));
-            decor.AddCorridor(cell.Id, context, rule, start, share);
+            decor.AddCorridor(cell.Id, context, rule, start, WearShare(context));
         }
 
         private void AddCorridorLamps(int t, ulong hash, int bay)

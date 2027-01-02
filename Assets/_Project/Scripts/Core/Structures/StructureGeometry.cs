@@ -26,6 +26,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
         /// <summary>Yalnızca çarpışan yüzler; hepsi yürünebilir katılardandır.</summary>
         public MeshBuffer CollisionOnly { get; } = new MeshBuffer();
 
+        /// <summary>Yalnızca çarpışan duvar yüzleri (SolidRole.Guard).</summary>
+        public MeshBuffer GuardWalls { get; } = new MeshBuffer();
+
         /// <summary>Ayrılmış korkuluklar (StructureGeometryBuilder.SeparateRails): çarpışır, çizimi açılıp kapatılabilir.</summary>
         public MeshBuffer RailWalls { get; } = new MeshBuffer();
 
@@ -53,7 +56,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         /// <summary>Görüntü ile çarpışma ayrışıyor mu (bu bölgede basamaklı merdiven var mı)?</summary>
         public bool HasSplitParts => VisualWalls.IndexCount > 0 || VisualPlates.IndexCount > 0 || CollisionOnly.IndexCount > 0 ||
-            RailWalls.IndexCount > 0 || hasHoles;
+            RailWalls.IndexCount > 0 || GuardWalls.IndexCount > 0 || hasHoles;
 
         private bool hasHoles;
         private readonly HoleCutter cutter = new HoleCutter();
@@ -94,6 +97,8 @@ namespace ProjectProceduralPlaytime.Core.Structures
             CollisionWalls.AppendIndices(Walls, 0, Walls.IndexCount, solidWalls);
             int solidRails = CollisionWalls.AppendVertices(RailWalls);
             CollisionWalls.AppendIndices(RailWalls, 0, RailWalls.IndexCount, solidRails);
+            int guards = CollisionWalls.AppendVertices(GuardWalls);
+            CollisionWalls.AppendIndices(GuardWalls, 0, GuardWalls.IndexCount, guards);
 
             int plates = RenderPlates.AppendVertices(Plates);
             int visualPlates = RenderPlates.AppendVertices(VisualPlates);
@@ -115,6 +120,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             VisualWalls.Clear();
             VisualPlates.Clear();
             CollisionOnly.Clear();
+            GuardWalls.Clear();
             RailWalls.Clear();
             hasHoles = false;
             PlateUpIndexCount = 0;

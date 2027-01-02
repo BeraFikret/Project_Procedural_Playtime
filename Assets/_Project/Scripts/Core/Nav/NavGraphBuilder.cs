@@ -195,8 +195,9 @@ namespace ProjectProceduralPlaytime.Core.Nav
                     if (s.CellId == cell && IsWalkable(s) && Math.Abs(StructureUnits.ToMeters(s.Y) - floor) <= MaxStep) cellFronts.Add(AddFront(piece, i, FrontInside));
                 }
 
+                int before = inner?.Count ?? 0;
                 if (module != null) AddInnerFronts(module, c, floor, inner);
-                AddFloor(cell, box, floor, isBlocked && cell == blockedCell, bx, bz);
+                if (!(module != null && piece.Shape is ModuleGrowthShape { Profile: not CorridorProfile.None } && AddTurn(module, c, cell, inner, before))) AddFloor(cell, box, floor, isBlocked && cell == blockedCell, bx, bz);
                 if (module != null) AddModuleNodes(module, c, box, start, aiNodes);
                 Graph.SetRange(cell, start, Graph.NodeCount - start);
             }
@@ -292,6 +293,36 @@ namespace ProjectProceduralPlaytime.Core.Nav
                 cellFronts.Add(node);
                 inner.Add((i, node));
             }
+        }
+
+        // Koridorun dönüş kutusu (iki dik tam kesit geçit): yol yayın orta çizgisinden geçer. Değilse false.
+        private bool AddTurn(ModulePlacement m, int box, ulong cell, List<(int Socket, int Node)> inner, int from)
+        {
+            const int Steps = 6;
+            if (inner.Count - from != 2 || cellFronts.Count != 2) return false;
+
+            (int sa, int na) = inner[from];
+            (int sb, int nb) = inner[from + 1];
+            Socket a = m.Module.Sockets[sa], b = m.Module.Sockets[sb];
+            if (a.Type != SocketTypeCatalog.Open || b.Type != SocketTypeCatalog.Open) return false;
+
+            Vec3 da = DirectionOf(Socket.Rotate(a.Facing, m.QuarterTurns)), db = DirectionOf(Socket.Rotate(b.Facing, m.QuarterTurns));
+            if (Math.Abs(Vec3.Dot(da, db)) > 0.5) return false;
+
+            // Yayın merkezi iki açık yüzün iç köşesidir.
+            Vec3 pa = InnerSocket(m, sa) - da * Wall, pb = InnerSocket(m, sb) - db * Wall;
+            Vec3 center = pa + db * Vec3.Dot(pb - pa, db);
+            double radius = Vec3.Dot(pb - pa, db);
+            int last = na;
+            for (int i = 1; i < Steps; i++)
+            {
+                int node = Graph.AddNode(CorridorTurn.OnArc(center, da, db, radius, i / (double)Steps), NavNodeKind.Point, cell);
+                Graph.Connect(last, node);
+                last = node;
+            }
+
+            Graph.Connect(last, nb);
+            return true;
         }
 
         private static Vec3 InnerSocket(ModulePlacement m, int socket)

@@ -92,6 +92,9 @@ namespace ProjectProceduralPlaytime.Core.Hashing
         KitPose = 58,
         KitRoomSet = 59,
 
+        /// <summary>Koridorun dönüş biçimi, kapısız ucu ve kesiti (DESIGN.md bölüm 25).</summary>
+        FacilityTurn = 60,
+
         // M6a şaft içi dolgu. Girdi: şaft kimliğinin iki yarısı; bant numarası SiteRandom.Draw ile karışır.
         ShaftInterior = 22,
     }

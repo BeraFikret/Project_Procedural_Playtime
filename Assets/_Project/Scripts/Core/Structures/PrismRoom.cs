@@ -404,7 +404,9 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
             long half = (long)GetEdgeLength(opening.Edge) * FineScale / 2;
             SpanOf(opening, out long low, out long high);
-            if (low < -half + CornerMargin || high > half - CornerMargin) return "açıklık kenarın köşelerine çok yakın";
+            // Zeminden tavana kapaksız geçit (koridorun tam kesiti) köşeye dayanabilir (DESIGN.md bölüm 25).
+            bool isFull = CorridorTurn.IsFullHeight(this, opening);
+            if (low < -half + CornerMargin && !(isFull && low == -half) || high > half - CornerMargin && !(isFull && high == half)) return "açıklık kenarın köşelerine çok yakın";
 
             // Kayar kapak açıkken duvarın içinde kalmalı: köşede (dikdörtgende dış yüz duvar kadar uzar) ve öbür
             // açıklıklara karşı. Tek kapak için iki yana da pay ayrılır (kayma yönüne bağlı kalmasın).

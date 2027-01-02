@@ -87,6 +87,34 @@ namespace ProjectProceduralPlaytime.Core.Geometry
             }
         }
 
+        /// <summary>
+        /// Eksenin (center, axis) çevresindeki yay yüzü: normaller eksenden hesaplanır (yumuşak). normal: yüzün düz normali
+        /// (yönü belirler). UV: eksen boyunca ve yay boyunca metre.
+        /// </summary>
+        internal void AddSmoothPolygon(Vec3[] points, int count, Vec3 normal, Vec3 origin, Vec3 center, Vec3 axis)
+        {
+            int first = VertexCount;
+            AddPolygon(points, count, normal, origin);
+            bool vertical = Math.Abs(axis.Y) > 0.5;
+
+            // Yayın düzlemi: dikey eksende (x, z), yatay eksende (yan, y). Açı, yüzün ortasına göre ölçülür (±π atlaması olmasın).
+            double flat = vertical ? Math.Atan2(normal.Z, normal.X) : Math.Atan2(normal.Y, normal.X * axis.Z - normal.Z * axis.X);
+            for (int i = 0; i < count; i++)
+            {
+                Vec3 d = points[i] - center;
+                d -= axis * Vec3.Dot(d, axis);
+                double radius = Math.Sqrt(Vec3.Dot(d, d));
+                Vec3 n = d * ((Vec3.Dot(d, normal) >= 0.0 ? 1.0 : -1.0) / radius);
+                double angle = vertical ? Math.Atan2(n.Z, n.X) : Math.Atan2(n.Y, n.X * axis.Z - n.Z * axis.X);
+                while (angle - flat > Math.PI) angle -= 2.0 * Math.PI;
+                while (angle - flat < -Math.PI) angle += 2.0 * Math.PI;
+                double arc = angle * radius;
+                MeshVertex v = vertices[first + i];
+                vertices[first + i] = new MeshVertex(v.X, v.Y, v.Z, (float)n.X, (float)n.Y, (float)n.Z,
+                    (float)(vertical ? arc : Vec3.Dot(points[i], axis)), (float)(vertical ? points[i].Y : arc));
+            }
+        }
+
         /// <summary>source'un bütün köşelerini sona ekler; eklenenlerin ilk sırasını döndürür.</summary>
         internal int AppendVertices(MeshBuffer source)
         {

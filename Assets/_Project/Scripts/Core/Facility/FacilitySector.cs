@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ProjectProceduralPlaytime.Core.Structures;
 
 namespace ProjectProceduralPlaytime.Core.Facility
 {
@@ -27,6 +28,12 @@ namespace ProjectProceduralPlaytime.Core.Facility
         public int Index { get; }
 
         public ulong Id => Plan.Id;
+
+        /// <summary>Koridorlarının kesiti (DESIGN.md bölüm 25). Kurulurken kayıttaki durumdan hesaplanır; kayda yazılmaz.</summary>
+        public CorridorProfile Profile { get; internal set; } = CorridorProfile.Plain;
+
+        /// <summary>Eski Lojistik hattı mı (sığınak kesitli)?</summary>
+        public bool IsOld => Profile != CorridorProfile.Plain;
 
         /// <summary>Kapısı açılmış oda sayısı (oda ve destekli oda kapıları; destek odası sayılmaz).</summary>
         public int RoomsAssigned { get; internal set; }
