@@ -27,6 +27,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         private const double Slack = 0.05;
         private static readonly int[] Seeds = { 12345, 0, -7, 1, 2, 3, 99, 2024, -12345, 777 };
 
+        // Eski Tesis 500 açılışta her seed'de çıkmaz: alan ortalamasına ardışık 10 seed daha katılır.
+        private static readonly int[] MoreSeeds = { 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009 };
+
         private KitSet kit;
         private Aabb[] bounds;
 
@@ -136,7 +139,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             GrowthCatalog catalog = SceneModules.LoadFacilityCatalog(out _);
             var sum = new Dictionary<string, (long Wear, int Count, int Corridors, int Trays, int Pipes)>();
-            foreach (int seed in Seeds)
+            foreach (int seed in Seeds.Concat(MoreSeeds))
             {
                 GrowthEngine engine = Grow(seed, catalog, Openings);
                 var history = new KitHistory(seed, engine.Ledger, kit.BuildTable());
@@ -309,6 +312,8 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 PrismRoom room = cell.Rooms[portal.RoomIndex];
                 if (portal.Kind == EdgeState.Open && !portal.IsExtraOpening()) continue;
                 if (portal.IsExtraOpening() && room.ExtraOpenings[portal.Socket.OpeningIndex].IsHorizontal) continue;
+                // Dönüş kutusuna tam kesit geçiş kapı değildir; koridorun kolonları yanında durabilir (bölüm 25).
+                if (portal.IsExtraOpening() && CorridorTurn.IsFullHeight(room, room.ExtraOpenings[portal.Socket.OpeningIndex])) continue;
 
                 DoorPlacement.Get(cell, portal, out Vec3 origin, out Vec3 forward, out _, out double width, out double height);
                 var side = new Vec3(forward.Z, 0, -forward.X);

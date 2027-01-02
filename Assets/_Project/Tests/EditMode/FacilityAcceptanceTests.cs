@@ -76,10 +76,21 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             Assert.That(total.ForbiddenTouching, Is.Zero, "yasak komşuyla değen sektör");
             Assert.That(total.TransitionsNotInTable, Is.Zero, "tabloda olmayan geçiş");
 
-            // Alan payları (bütün seed'ler): her alan %4-45, Eski Tesis en az %0.5.
+            // Alan payları (bütün seed'ler): her alan %4-45, Eski Tesis en az %0.5. Eski Tesis 500 açılışta her seed'de çıkmaz:
+            // payı ardışık 10 seed daha katılarak ölçülür.
+            var wide = new FacilityMetrics();
+            wide.Add(total);
+            for (int seed = 1000; seed < 1010; seed++)
+            {
+                GrowthEngine engine = Engine(seed, catalog);
+                var explorer = new FacilityExplorer(engine);
+                explorer.Open(Openings, false);
+                wide.Add(FacilityMetrics.Measure(engine.Ledger, explorer.Decisions));
+            }
+
             foreach (FacilityArea area in FacilityCatalog.Default.Areas)
             {
-                double share = total.AreaPercent(area.Id);
+                double share = (area.Id == FacilityCatalog.EskiTesis ? wide : total).AreaPercent(area.Id);
                 if (area.Id == FacilityCatalog.EskiTesis) Assert.That(share, Is.GreaterThanOrEqualTo(0.5), area.Name);
                 else Assert.That(share, Is.InRange(4.0, 45.0), area.Name);
             }

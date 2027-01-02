@@ -25,6 +25,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         private const double DoorClear = 1.5, Lane = 1.4, Eps = 1e-3;
         private static readonly int[] Seeds = { 12345, 0, -7, 1, 2, 3, 99, 2024, -12345, 777 };
 
+        // Yatak yalnızca Eski Tesis'te durur; o da 500 açılışta her seed'de çıkmaz: ardışık 10 seed daha denetlenir.
+        private static readonly int[] MoreSeeds = { 1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009 };
+
         private KitSet kit;
         private Aabb[] bounds;
         private GrowthCatalog catalog;
@@ -279,7 +282,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             var perPart = new int[bounds.Length];
             var byArea = new SortedDictionary<string, (double Meters, int Clutter, int Puddles, int Drips, int Corridors, int Projectors, int Fans)>();
             double meters = 0;
-            foreach (int seed in Seeds)
+            foreach (int seed in Seeds.Concat(MoreSeeds))
             {
                 WorldLedger ledger = Grow(seed, out _).Ledger;
                 var planner = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable()));
