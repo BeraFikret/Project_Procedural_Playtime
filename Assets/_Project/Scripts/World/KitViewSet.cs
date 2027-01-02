@@ -603,6 +603,42 @@ namespace ProjectProceduralPlaytime.World
             return count;
         }
 
+        /// <summary>
+        /// at'in (yatayda) range yakınındaki, görünen, sağlam ve şu an yanan lambaların fazları, yakından uzağa; sayısını döner.
+        /// </summary>
+        public int CollectNearLamps(Vector3 at, float range, float[] phases, float[] squares)
+        {
+            int count = 0;
+            if (!isEnabled) return 0;
+            for (int i = 0; i < shown.Count; i++)
+            {
+                if (!cache.TryGetValue(shown[i], out KitCellView view) || !view.Bounds.Contains(at + Vector3.up)) continue;
+                foreach (LampSlice slice in view.Slices)
+                {
+                    foreach (LampSource lamp in slice.Members)
+                    {
+                        if (lamp.Prop != null || lamp.Steady - lamp.SteadyB <= 0f) continue;
+                        Vector3 way = lamp.Position - at;
+                        float square = way.x * way.x + way.z * way.z;
+                        if (square > range * range || way.y < 0f || way.y > LampsAbove || count == phases.Length && square >= squares[count - 1]) continue;
+                        if (lamp.PowerAt(Outage, Palette.Areas[lamp.Tint], Time.time) <= 0f) continue;
+
+                        int slot = count < phases.Length ? count++ : count - 1;
+                        for (; slot > 0 && squares[slot - 1] > square; slot--)
+                        {
+                            squares[slot] = squares[slot - 1];
+                            phases[slot] = phases[slot - 1];
+                        }
+
+                        squares[slot] = square;
+                        phases[slot] = lamp.Phase;
+                    }
+                }
+            }
+
+            return count;
+        }
+
         /// <summary>Eşya fiziğe geçti (toplu çizimden çıkar) ya da yerleşti; son duruşu oturum boyunca hatırlanır.</summary>
         public void OnPropChanged(KitProp prop)
         {

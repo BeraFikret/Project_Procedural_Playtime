@@ -41,9 +41,12 @@ namespace ProjectProceduralPlaytime.World
             set => LampFlicker.IsReduced = value;
         }
 
+        /// <summary>Sayacın hız çarpanı (yakındaki takipçi yazar). Olayı başlatmaz; MinimumGap aynen geçerlidir.</summary>
+        public float Pace { get; set; } = 1f;
+
         /// <summary>Sonraki olaya kalan süre (saniye); bu alanda olay yoksa -1.</summary>
         public float SecondsToNext => !IsRunning && TryGetRow(out PowerEventData.Row row)
-            ? Mathf.Max((1f - progress) * Interval(row.Minutes, draw), settings.PowerEvent.MinimumGap - sinceEnd)
+            ? Mathf.Max((1f - progress) * Interval(row.Minutes, draw) / Pace, settings.PowerEvent.MinimumGap - sinceEnd)
             : -1f;
 
         public void Configure(AtmosphereSettings settings, ChunkStreamer3D streamer, Flashlight flashlight, Transform view)
@@ -129,7 +132,7 @@ namespace ProjectProceduralPlaytime.World
             sinceEnd += deltaTime;
             if (!streamer.IsLampLit || !TryGetRow(out PowerEventData.Row row)) return;
 
-            progress += deltaTime / Interval(row.Minutes, draw);
+            progress += deltaTime * Pace / Interval(row.Minutes, draw);
             if (progress >= 1f && sinceEnd >= data.MinimumGap)
             {
                 Begin(Range(data.Chaos));

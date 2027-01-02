@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 namespace ProjectProceduralPlaytime.World
 {
     /// <summary>
-    /// Takipçinin hata ayıklama görünümü (yalnızca Editor/debug build; Stalker ekler). T: ince kapsül çizgisi, kalan yolu ve
+    /// Takipçinin hata ayıklama görünümü (yalnızca Editor/debug build; Stalker ekler). T: her takipçi kendi renginde ince kapsül ve kalan yol ve
     /// sağ üstte durum kutusu. G'nin sonucu kapalıyken de birkaç saniye yazar.
     /// </summary>
     [DisallowMultipleComponent]
@@ -15,6 +15,10 @@ namespace ProjectProceduralPlaytime.World
     {
         private const float TextEvery = 0.25f, MessageSeconds = 5f, CapsuleHeight = 1.8f, CapsuleRadius = 0.3f;
         private const int Sides = 12;
+
+        // Kutudaki adı ve çizgisi aynı renktedir.
+        private static readonly string[] ColorNames = { "#FF4040", "#40C0FF", "#FFD040" };
+        private static readonly Color[] Colors = { new Color(1f, 0.25f, 0.25f), new Color(0.25f, 0.75f, 1f), new Color(1f, 0.82f, 0.25f) };
 
         private readonly StringBuilder builder = new StringBuilder(256);
         private readonly GUIContent content = new GUIContent();
@@ -81,19 +85,29 @@ namespace ProjectProceduralPlaytime.World
 
         private void AppendState()
         {
-            StalkerBrain brain = stalker.Brain;
-            if (brain == null)
+            StalkerPack pack = stalker.Pack;
+            if (pack == null)
             {
                 builder.Append("Takipçi: bu dünyada yok");
                 return;
             }
 
-            builder.Append("Takipçi: ").Append(!brain.IsPlaced ? "yer bekliyor" : brain.IsPaused ? "bekliyor" : NameOf(brain.State));
-            builder.Append("\nAğ mesafesi: ");
-            if (float.IsInfinity(brain.NetDistance)) builder.Append("yol yok");
-            else builder.Append(Mathf.RoundToInt(brain.NetDistance)).Append(" m");
+            builder.Append("Takipçi sayısı: ").Append(pack.Count);
+            for (int i = 0; i < StalkerPack.Most; i++)
+            {
+                StalkerBrain brain = pack[i];
+                if (!brain.IsActive) continue;
+
+                builder.Append("\n<color=").Append(ColorNames[i]).Append(">").Append(i + 1).Append("</color>  ");
+                builder.Append(!brain.IsPlaced ? "yer bekliyor" : brain.IsPaused ? "bekliyor" : NameOf(brain.State)).Append(", ");
+                if (float.IsInfinity(brain.NetDistance)) builder.Append("yol yok");
+                else builder.Append(Mathf.RoundToInt(brain.NetDistance)).Append(" m");
+                builder.Append(", ").Append(brain.Speed.ToString("F1")).Append(" m/sn");
+            }
+
+            builder.Append("\nOlay çarpanı: ").Append(stalker.EventPace.ToString("F2"));
             builder.Append("   Gerilim: ").Append(Mathf.RoundToInt(stalker.Tension.Value));
-            builder.Append("\nSon iz: ").Append(Stalker.NameOf(stalker.Tension.Last));
+            builder.Append("\nOrtak iz saati: ").Append(Stalker.NameOf(stalker.Tension.Last));
             float since = stalker.Clock.Now - stalker.Clock.LastAt;
             if (!float.IsInfinity(since)) builder.Append(", ").Append(Mathf.RoundToInt(since)).Append(" sn önce");
             float gap = stalker.Tension.WantedGap;
@@ -119,7 +133,7 @@ namespace ProjectProceduralPlaytime.World
 
             if (style == null)
             {
-                style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 14, wordWrap = true };
+                style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.UpperLeft, fontSize = 14, wordWrap = true, richText = true };
                 style.normal.textColor = Color.white;
             }
 
@@ -129,7 +143,7 @@ namespace ProjectProceduralPlaytime.World
 
         private void DrawLines(ScriptableRenderContext context, Camera rendered)
         {
-            if (!IsVisible || rendered != viewCamera || stalker.Brain == null || !stalker.Brain.IsPlaced) return;
+            if (!IsVisible || rendered != viewCamera || stalker.Pack == null) return;
 
             if (material == null)
             {
@@ -140,13 +154,19 @@ namespace ProjectProceduralPlaytime.World
                 material.SetInt("_Cull", (int)CullMode.Off);
             }
 
-            StalkerBrain brain = stalker.Brain;
             material.SetPass(0);
             GL.PushMatrix();
             GL.LoadProjectionMatrix(rendered.projectionMatrix);
             GL.modelview = rendered.worldToCameraMatrix;
             GL.Begin(GL.LINES);
-            GL.Color(Color.red);
+            for (int i = 0; i < StalkerPack.Most; i++) if (stalker.Pack[i].IsActive && stalker.Pack[i].IsPlaced) Draw(stalker.Pack[i], Colors[i]);
+            GL.End();
+            GL.PopMatrix();
+        }
+
+        private void Draw(StalkerBrain brain, Color color)
+        {
+            GL.Color(color);
             for (int i = 0; i < Sides; i++)
             {
                 Vector3 a = Around(i), b = Around(i + 1), up = Vector3.up * CapsuleHeight;
@@ -155,7 +175,6 @@ namespace ProjectProceduralPlaytime.World
                 if (i % 3 == 0) Line(brain.Position + a, brain.Position + a + up);
             }
 
-            GL.Color(Color.yellow);
             IReadOnlyList<int> path = brain.Path;
             NavGraph graph = stalker.Nav.Graph;
             Vector3 last = brain.Position, lift = Vector3.up * 0.15f;
@@ -165,9 +184,6 @@ namespace ProjectProceduralPlaytime.World
                 Line(last + lift, next + lift);
                 last = next;
             }
-
-            GL.End();
-            GL.PopMatrix();
         }
 
         private static Vector3 Around(int i)

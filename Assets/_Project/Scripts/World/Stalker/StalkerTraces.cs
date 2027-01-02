@@ -29,7 +29,8 @@ namespace ProjectProceduralPlaytime.World
 
         private readonly ChunkStreamer3D streamer;
         private readonly NavGraphBuilder nav;
-        private readonly StalkerBrain brain;
+        private StalkerBrain brain;
+        private StalkerBrain sensorBrain;
         private readonly TraceClock clock;
         private readonly ulong seed;
         private readonly float[] phases = new float[MaxLamps];
@@ -51,11 +52,10 @@ namespace ProjectProceduralPlaytime.World
             public float SeenAt;
         }
 
-        public StalkerTraces(ChunkStreamer3D streamer, NavGraphBuilder nav, StalkerBrain brain, TraceClock clock, int worldSeed)
+        public StalkerTraces(ChunkStreamer3D streamer, NavGraphBuilder nav, TraceClock clock, int worldSeed)
         {
             this.streamer = streamer;
             this.nav = nav;
-            this.brain = brain;
             this.clock = clock;
             seed = WorldHash.Mix64((ulong)(uint)worldSeed ^ 0x495AUL);
         }
@@ -74,8 +74,8 @@ namespace ProjectProceduralPlaytime.World
             KitViewSet kit = streamer.KitViews;
             if (sensorCell != 0UL)
             {
-                if (clock.Now > sensorUntil || brain.Cell != sensorCell || brain.IsPaused) sensorCell = 0UL;
-                else if (Vector3.Distance(brain.Position, view.Position) >= SensorFromPlayer) kit.TryTouchSensor(sensorCell, brain.Position, false);
+                if (clock.Now > sensorUntil || !sensorBrain.IsActive || sensorBrain.Cell != sensorCell || sensorBrain.IsPaused) sensorCell = 0UL;
+                else if (Vector3.Distance(sensorBrain.Position, view.Position) >= SensorFromPlayer) kit.TryTouchSensor(sensorCell, sensorBrain.Position, false);
             }
 
             if (clock.Now < nextScan) return;
@@ -110,8 +110,9 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>
         /// Oyun başında bir kez: iz yollarını etkisiz girdilerle çalıştırır (yöntemler o an derlenir), ilk izin karesi uzamasın.
         /// </summary>
-        public void Warm()
+        public void Warm(StalkerBrain any)
         {
+            brain = any;
             var nowhere = new Vector3(0f, -1e5f, 0f);
             var view = new StalkerView { Position = nowhere, Forward = Vector3.forward };
             KitViewSet kit = streamer.KitViews;
@@ -135,10 +136,11 @@ namespace ProjectProceduralPlaytime.World
             FindPlace(new FloorBox(0, 0, 4, 4), new Vector3(3f, 0f, 1f), 0f, 0.4f, out _);
         }
 
-        /// <summary>İzi bırakır; olmazsa nedeni, olursa null.</summary>
-        public string Try(StalkerTraceKind kind, in StalkerView view)
+        /// <summary>by'nin izini bırakır; olmazsa nedeni, olursa null.</summary>
+        public string Try(StalkerTraceKind kind, in StalkerView view, StalkerBrain by)
         {
-            if (!brain.IsPlaced) return "takipçi daha yerleşmedi";
+            brain = by;
+            if (!brain.IsActive || !brain.IsPlaced) return "takipçi daha yerleşmedi";
             if (brain.IsPaused) return "takipçi bekliyor";
 
             switch (kind)
@@ -157,6 +159,7 @@ namespace ProjectProceduralPlaytime.World
             if (Vector3.Distance(brain.Position, view.Position) < SensorFromPlayer) return "oyuncu yakın";
             if (!streamer.KitViews.TryTouchSensor(brain.Cell, brain.Position, true)) return "görünen sensörlü koridorda değil";
 
+            sensorBrain = brain;
             sensorCell = brain.Cell;
             sensorUntil = clock.Now + SensorSeconds;
             LastPosition = brain.Position;

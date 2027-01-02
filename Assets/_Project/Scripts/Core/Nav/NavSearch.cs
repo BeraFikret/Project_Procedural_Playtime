@@ -133,12 +133,15 @@ namespace ProjectProceduralPlaytime.Core.Nav
             return Math.Sqrt(Vec3.Dot(d, d));
         }
 
-        private void Reserve()
+        private void Reserve() => Reserve(graph.NodeCount);
+
+        /// <summary>Dizileri en az nodes düğüme büyütür (önceden çağrılırsa arama sırasında bellek ayrılmaz).</summary>
+        public void Reserve(int nodes)
         {
-            if (graph.NodeCount <= cost.Length) return;
+            if (nodes <= cost.Length) return;
 
             int size = Math.Max(256, cost.Length);
-            while (size < graph.NodeCount) size *= 2;
+            while (size < nodes) size *= 2;
             Array.Resize(ref cost, size);
             Array.Resize(ref priority, size);
             Array.Resize(ref parent, size);

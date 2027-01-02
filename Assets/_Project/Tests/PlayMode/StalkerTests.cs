@@ -10,6 +10,7 @@ using ProjectProceduralPlaytime.Core.Nav;
 using ProjectProceduralPlaytime.Core.Structures;
 using ProjectProceduralPlaytime.World;
 using UnityEngine;
+using UnityEngine.Profiling;
 using UnityEngine.TestTools;
 using UnityEngine.TestTools.Constraints;
 using Is = UnityEngine.TestTools.Constraints.Is;
@@ -49,7 +50,9 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 yield return Begin();
                 stalker.enabled = run == 1;
                 new FacilityExplorer(streamer.Growth).Open(200, true);
-                yield return LookFrom(new Vector3(0f, 1f, 0f), new Vector3(5f, 1f, 0f));
+                Assert.IsTrue(TryFindArea(FacilityCatalog.EskiTesis, out List<int> nodes) || TryFindArea(FacilityCatalog.Gizli, out nodes) || TryFindArea(FacilityCatalog.Lojistik, out nodes), "takipçili alan yok");
+                Vector3 at = PositionOf(nodes[0]) + Vector3.up;
+                yield return LookFrom(at, at + Vector3.right);
                 for (int i = 0; i < 400; i++)
                 {
                     if (run == 1) Advance(SubSteps);
@@ -57,7 +60,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     yield return null;
                 }
 
-                if (run == 1) Assert.IsTrue(stalker.Brain.IsPlaced, "takipçi hiç yerleşmedi");
+                if (run == 1) Assert.IsTrue(stalker.Pack[0].IsActive && stalker.Pack[0].IsPlaced, "takipçi hiç yerleşmedi");
                 var writer = new StringWriter();
                 streamer.Growth.Ledger.Write(writer);
                 texts[run] = writer.ToString();
@@ -77,6 +80,11 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             float sum = 0f, longest = 0f;
             int samples = 0, closed = 0;
             string slow = null;
+            float foreign = 0f;
+            int allocating = 0;
+            Recorder allocations = Recorder.Get("GC.Alloc");
+            allocations.enabled = false;
+            allocations.FilterToCurrentThread();
             float late = 0f;
             float last = float.NegativeInfinity;
             StalkerTraceKind lastKind = StalkerTraceKind.None;
@@ -92,18 +100,22 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 NavGraph graph = stalker.Nav.Graph;
                 int at = nodes[0];
                 yield return LookFrom(StalkerBrain.ToVector(graph.PositionOf(at)) + Vector3.up, StalkerBrain.ToVector(graph.PositionOf(at)) + Vector3.up + Vector3.right);
-                int count = stalker.TraceCount, relocations = stalker.Brain.Relocations;
+                int count = stalker.TraceCount, relocations = Relocations(), passing = stalker.PassingCount;
+                string steadyArea = null;
+                float steadyFrom = 0f, wrongCount = 0f, boosted = 0f;
+                var distances = new List<float>();
+                var before = new Vector3[StalkerPack.Most];
+                var had = new int[StalkerPack.Most];
                 float entered = stalker.Clock.Now, shortest = float.MaxValue, longestGap = 0f;
                 string heard = null;
                 var search = new NavSearch(graph);
                 var path = new List<int>();
                 int next = 0;
-                Vector3 before = stalker.Brain.Position;
                 ulong lastDoor = 0;
                 for (int frame = 0; frame < 1200; frame++) // 300 sn
                 {
-                    // 3 m/sn ile alanın düğümleri arasında; kapalı kapıyı geçerken açar.
-                    for (float left = 3f * SubStep * SubSteps; left > 0f;)
+                    // 5 m/sn ile alanın düğümleri arasında; kapalı kapıyı geçerken açar.
+                    for (float left = 5f * SubStep * SubSteps; left > 0f;)
                     {
                         if (next >= path.Count)
                         {
@@ -131,23 +143,46 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
                     for (int i = 0; i < SubSteps; i++)
                     {
-                        int had = stalker.Brain.Relocations;
-                        bool wasPlaced = stalker.Brain.IsPlaced;
-                        before = stalker.Brain.Position;
+                        for (int b = 0; b < StalkerPack.Most; b++)
+                        {
+                            before[b] = stalker.Pack[b].Position;
+                            had[b] = stalker.Pack[b].IsPlaced ? stalker.Pack[b].Relocations : -1;
+                        }
+
                         int collections = System.GC.CollectionCount(0);
+                        allocations.enabled = true;
                         Advance(1);
+                        allocations.enabled = false;
+                        int allocated = allocations.sampleBlockCount;
+                        bool isForeign = allocated == 0 && System.GC.CollectionCount(0) != collections;
+                        if (allocated > 0) allocating++;
                         sum += stalker.LastTickMs;
-                        if (stalker.LastTickMs > 0.3f) slow += $"\n  {area} kare {frame}: {stalker.LastTickMs:F2} ms, iz {(stalker.TraceCount != count ? stalker.Tension.Last.ToString() : "-")}, GC {System.GC.CollectionCount(0) - collections}";
-                        longest = Mathf.Max(longest, stalker.LastTickMs);
+                        if (stalker.LastTickMs > 0.3f) slow += $"\n  {area} kare {frame}: {stalker.LastTickMs:F2} ms, iz {(stalker.TraceCount != count ? stalker.Tension.Last.ToString() : "-")}, GC {System.GC.CollectionCount(0) - collections}, ayırma {allocated}";
+
+                        // Takipçi bellek ayırmadıysa o adıma denk gelen toplama arka plan iş parçacığınındır: ayrı yazılır.
+                        if (isForeign) foreign = Mathf.Max(foreign, stalker.LastTickMs);
+                        else longest = Mathf.Max(longest, stalker.LastTickMs);
                         if (stalker.Tension.Area != null && settings.TryGetArea(stalker.Tension.Area, out StalkerAreaData limits))
                         {
                             // Üst sınır ancak uygun yer varsa tutulabilir: aşım ölçülür, rapora yazılır.
                             float waited = Mathf.Min(stalker.Clock.Now - stalker.Clock.LastAt, stalker.Tension.SecondsInArea);
-                            late = Mathf.Max(late, waited - Mathf.Max(limits.Seconds.y, settings.QuietSeconds));
+                            late = Mathf.Max(late, waited - Mathf.Max(limits.Seconds.y, limits.QuietSeconds));
                         }
 
                         samples++;
-                        if (wasPlaced && had == stalker.Brain.Relocations) Assert.LessOrEqual(Vector3.Distance(before, stalker.Brain.Position), StalkerBrain.FastSpeed * SubStep + 1e-3f, "sıçradı");
+                        float time = stalker.Clock.Now;
+                        bool hasLimits = settings.TryGetArea(stalker.Tension.Area, out StalkerAreaData pace);
+                        for (int b = 0; b < StalkerPack.Most; b++)
+                        {
+                            StalkerBrain brain = stalker.Pack[b];
+                            if (hasLimits && brain.IsActive && brain.IsPlaced && had[b] == brain.Relocations) Assert.LessOrEqual(Vector3.Distance(before[b], brain.Position), pace.Speed.y * SubStep + 1e-3f, "sıçradı");
+                        }
+
+                        // Alanda 30 sn kalınca sayı tablodaki gibidir (fazlası görünen yerdeyse bekler: ölçülür).
+                        if (stalker.Tension.Area != steadyArea) (steadyArea, steadyFrom) = (stalker.Tension.Area, time);
+                        if (time - steadyFrom > 30f && stalker.Pack.Count != (hasLimits ? pace.Count : 0)) wrongCount += SubStep;
+                        if (stalker.Tension.Area == area && hasLimits) distances.Add(stalker.Pack.NearestDistance);
+                        if (stalker.EventPace > 1f) boosted += SubStep;
                         if (stalker.TraceCount == count) continue;
 
                         count = stalker.TraceCount;
@@ -156,7 +191,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                         float now = stalker.Clock.Now;
                         string here = stalker.Tension.Area; // Yürürken komşu alana geçmiş olabilir.
                         Assert.IsTrue(settings.TryGetArea(here, out StalkerAreaData row) && row.Allows(kind), $"{here}: {kind} izi olmamalıydı");
-                        Assert.GreaterOrEqual(stalker.Tension.SecondsInArea, 59.5f, $"{here}: ilk 60 saniyede iz");
+                        Assert.GreaterOrEqual(stalker.Tension.SecondsInArea, row.QuietSeconds - 0.5f, $"{here}: girişte iz");
                         Assert.AreNotEqual(lastKind, kind, "aynı tür art arda");
                         lastKind = kind;
                         if (!float.IsInfinity(last))
@@ -188,16 +223,21 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                     lastDoor = 0;
                 }
 
-                TestContext.WriteLine($"{area}: {nodes.Count} düğüm, durum {stalker.Brain.State}, uzaklık {stalker.Brain.NetDistance:F0} m, taşınma {stalker.Brain.Relocations - relocations}, ara {shortest:F0}-{longestGap:F0} sn, izler:{heard}");
+                distances.Sort();
+                float median = distances.Count > 0 ? distances[distances.Count / 2] : -1f;
+                TestContext.WriteLine($"{area}: {nodes.Count} düğüm, ortanca uzaklık {median:F0} m, taşınma {Relocations() - relocations}, sayı yanlış {wrongCount:F0} sn, geçerken lamba {stalker.PassingCount - passing}, olay sayacı hızlı {boosted:F0} sn, ara {shortest:F0}-{longestGap:F0} sn, izler:{heard}");
+                Assert.LessOrEqual(wrongCount, 15f, $"{area}: takipçi sayısı");
+                if (area == FacilityCatalog.Gizli || area == FacilityCatalog.EskiTesis) Assert.Less(median, 35f, $"{area}: oyuncudan koptu");
             }
 
+            allocations.CollectFromAllThreads();
             float mean = sum / samples;
-            TestContext.WriteLine($"{samples} adım, ortalama {mean:F4} ms, en uzun {longest:F3} ms; üst süre sınırı en çok {late:F0} sn aşıldı; sensör {kinds[0]}, kapı {kinds[1]}, lamba {kinds[2]}, eşya {kinds[3]}, yer {kinds[4]}; kapanan kapı {closed}; yavaşlar:{slow}");
+            TestContext.WriteLine($"{samples} adım, ortalama {mean:F4} ms, en uzun {longest:F3} ms (başka iş parçacığının toplamasına denk gelen {foreign:F1} ms); bellek ayıran adım {allocating}; üst süre sınırı en çok {late:F0} sn aşıldı; sensör {kinds[0]}, kapı {kinds[1]}, lamba {kinds[2]}, eşya {kinds[3]}, yer {kinds[4]}; kapanan kapı {closed}; yavaşlar:{slow}");
             Assert.Greater(kinds[0] + kinds[1] + kinds[2] + kinds[3] + kinds[4], 0, "hiç iz yok");
-            Assert.LessOrEqual(mean, 0.2f, "ortalama kare süresi");
+            Assert.LessOrEqual(mean, 0.3f, "ortalama kare süresi");
             Assert.LessOrEqual(longest, 1f, "en uzun kare");
 
-            // Dururken bellek ayrılmaz.
+            // Dururken bellek ayrılmaz (son alan: 3 takipçi).
             stalker.enabled = false;
             for (int i = 0; i < 200; i++) Advance(1);
             Assert.That(() => { for (int i = 0; i < 20; i++) stalker.Advance(0.016f); }, Is.Not.AllocatingGCMemory());
@@ -231,13 +271,14 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Advance(5);
 
             // a) Uzaktaki dilim karanlıktır, takipçi geçince yanar, 8 sn sonra söner.
-            stalker.Brain.PlaceAt(b);
+            StalkerBrain brain = stalker.Pack[0];
+            brain.PlaceAt(b);
             StalkerView view = new StalkerView { Position = player.transform.position, Forward = PositionOf(b) - PositionOf(a), Cell = cell.Id };
-            Assert.IsNull(stalker.Traces.Try(StalkerTraceKind.Sensor, view), "sensör");
+            Assert.IsNull(stalker.Traces.Try(StalkerTraceKind.Sensor, view, brain), "sensör");
             Assert.IsFalse(streamer.KitViews.TryTouchSensor(cell.Id, PositionOf(b), true), "dilim yanmadı");
 
             // c) En çok 3 lamba titrer, 2 sn içinde biter; elektrik olayıyla aynı anda olmaz.
-            string reason = stalker.Traces.Try(StalkerTraceKind.Lamp, view);
+            string reason = stalker.Traces.Try(StalkerTraceKind.Lamp, view, brain);
             Assert.IsNull(reason, reason);
             Assert.IsTrue(streamer.Outage.HasShiver(Time.time));
             Assert.IsFalse(streamer.Outage.HasShiver(Time.time + 2.01f), "2 sn'den uzun");
@@ -246,7 +287,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             Assert.IsTrue(streamer.KitViews.TryTouchSensor(cell.Id, PositionOf(b), true), "dilim sönmedi");
             var power = streamer.GetComponent<PowerEvent>();
             Assert.IsTrue(power.Begin(1f));
-            StringAssert.Contains("elektrik", stalker.Traces.Try(StalkerTraceKind.Lamp, view));
+            StringAssert.Contains("elektrik", stalker.Traces.Try(StalkerTraceKind.Lamp, view, brain));
             while (power.IsRunning) yield return null;
 
             // b) Oyuncunun açık bıraktığı uzak kapı: takipçi geçer, arkasından kapatır; oyuncu yeniden açabilir.
@@ -262,8 +303,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             Assert.IsTrue(found, "açılan uzak kapı yok");
             Assert.IsTrue(TryAddress(door, out DoorAddress address));
-            stalker.Brain.PassThrough(door.Node, 2f);
-            reason = stalker.Traces.Try(StalkerTraceKind.Door, view);
+            brain.PassThrough(door.Node, 2f);
+            reason = stalker.Traces.Try(StalkerTraceKind.Door, view, brain);
             Assert.IsNull(reason, reason);
             for (int i = 0; i < 60; i++) yield return null;
             Assert.AreEqual(DoorState.Closed, streamer.GetDoorState(address));
@@ -273,33 +314,79 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
 
             // Oyuncu 8 m'den yakınsa dokunmaz.
             view.Position = PositionOf(door.Node) + Vector3.up;
-            stalker.Brain.PassThrough(door.Node, 2f);
-            StringAssert.Contains("yakın", stalker.Traces.Try(StalkerTraceKind.Door, view));
+            brain.PassThrough(door.Node, 2f);
+            StringAssert.Contains("yakın", stalker.Traces.Try(StalkerTraceKind.Door, view, brain));
         }
 
         private Vector3 PositionOf(int node) => StalkerBrain.ToVector(stalker.Nav.Graph.PositionOf(node));
 
+        private int Relocations()
+        {
+            int sum = 0;
+            for (int i = 0; i < StalkerPack.Most; i++) sum += stalker.Pack[i].Relocations;
+            return sum;
+        }
+
         [UnityTest]
         [Timeout(900000)]
-        public IEnumerator Noclipte_Bekler_GTusuNedenYazar()
+        public IEnumerator Noclipte_Bekler_BitinceBirSaniyedeYaninda_OlayCarpani()
         {
             yield return Begin();
-            new FacilityExplorer(streamer.Growth).Open(200, true);
-            yield return LookFrom(new Vector3(0f, 1f, 0f), new Vector3(5f, 1f, 0f));
-            for (int i = 0; i < 200 && (!stalker.Brain.IsPlaced || stalker.Brain.IsPaused); i++)
+            new FacilityExplorer(streamer.Growth).Open(300, true);
+            FindCorridor(FacilityPieceKind.SideCorridor, FacilityCatalog.EskiTesis, 1.6f, 0, out _, out _, out _);
+            Assert.IsTrue(TryFindArea(FacilityCatalog.EskiTesis, out List<int> nodes));
+            Vector3 first = PositionOf(nodes[0]) + Vector3.up;
+            yield return LookFrom(first, first + Vector3.right);
+            for (int i = 0; i < 400 && stalker.Pack.Count < StalkerPack.Most; i++)
             {
                 Advance(SubSteps);
                 yield return null;
             }
 
-            Assert.IsTrue(stalker.Brain.IsPlaced, "takipçi yerleşmedi");
-            player.GetComponent<NoclipController>().SetActive(true);
-            Advance(1);
-            Vector3 at = stalker.Brain.Position;
-            for (int i = 0; i < 100; i++) Advance(1);
-            Assert.AreEqual(at, stalker.Brain.Position, "noclip'te yürüdü");
-            Assert.IsFalse(stalker.TryNow());
-            StringAssert.Contains("bekliyor", stalker.Message);
+            Assert.AreEqual(StalkerPack.Most, stalker.Pack.Count, "Eski Tesis'te 3 takipçi");
+            var fly = player.GetComponent<NoclipController>();
+            for (int trial = 1; trial <= 3; trial++)
+            {
+                fly.SetActive(true);
+                Advance(1);
+                Vector3 at = stalker.Pack[0].Position;
+                for (int i = 0; i < 100; i++) Advance(1);
+                Assert.AreEqual(at, stalker.Pack[0].Position, "noclip'te yürüdü");
+                Assert.IsFalse(stalker.TryNow());
+                StringAssert.Contains("bekliyor", stalker.Message);
+
+                Vector3 to = PositionOf(nodes[nodes.Count * trial / 4]) + Vector3.up;
+                yield return LookFrom(to, to + Vector3.right);
+                fly.SetActive(false);
+                float least = float.PositiveInfinity, took = 0f;
+                for (; took < 1f && least > 50f; took += 1f / 60f)
+                {
+                    stalker.Clock.Skip(1f / 60f);
+                    stalker.Advance(1f / 60f);
+                    least = stalker.Pack.NearestDistance;
+                }
+
+                TestContext.WriteLine($"noclip {trial}: {took:F2} sn sonra en yakın {least:F0} m, çarpan {stalker.EventPace}");
+                Assert.LessOrEqual(least, 50f, "noclip bitti, yanında kimse yok");
+            }
+
+            // Olay çarpanı yalnızca 20 m'den yakında; en büyük tek çarpan uygulanır.
+            bool wasNear = false;
+            stalker.Pack.Field.GetRange(10, 17, out int near, out int nearCount);
+            Assert.Greater(nearCount, 0, "yakında düğüm yok");
+            stalker.Pack[0].PlaceAt(stalker.Pack.Field.NodeAt(near));
+            stalker.Pack[1].PlaceAt(stalker.Pack.Field.NodeAt(near + nearCount - 1));
+            for (int i = 0; i < 4000; i++)
+            {
+                Advance(1);
+                float expected = stalker.Pack.NearestDistance < 20f ? 1.5f : 1f;
+                wasNear |= expected > 1f;
+                Assert.AreEqual(expected, stalker.EventPace, 1e-4f);
+                Assert.AreEqual(expected, streamer.GetComponent<PowerEvent>().Pace, 1e-4f);
+                if (i % 50 == 0) yield return null;
+            }
+
+            Assert.IsTrue(wasNear, "çarpan hiç işlemedi");
         }
 
         private void Advance(int steps)

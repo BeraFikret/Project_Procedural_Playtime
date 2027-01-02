@@ -13,36 +13,45 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     internal sealed class StalkerBrain
     {
-        public const float SlowSpeed = 1.6f, FastSpeed = 3.5f, RetreatRange = 12f, RelocateRange = 40f;
-        private const float FieldRange = 130f, FarRange = 110f, FarSeconds = 4f, FieldEvery = 0.25f, ReplanEvery = 2f, Jump = 5f;
-        private const int FieldNodes = 48, PathNodes = 64, GoalTries = 100, TrailSize = 256;
+        // Takip: bu kadar geriden; Önde: bu aralıkta; Olay: bundan yakın (metre).
+        private const float FollowRange = 24f, EventRange = 18f, ReplanEvery = 2f, TryLongerAfter = 0.5f, TryAnywhereAfter = 3f;
+        private const int PathNodes = 64, GoalTries = 100;
 
-        private readonly NavGraphBuilder nav;
         private readonly NavGraph graph;
+        private readonly StalkerField field;
+        private readonly StalkerSettings settings;
+        private readonly StalkerBrain[] all;
         private readonly Func<ulong, bool> isSeen;
         private readonly ulong seed;
         private readonly NavSearch search;
         private readonly List<int> path = new List<int>(64);
-        private readonly int[] trail = new int[TrailSize];
-        private readonly double[] trailAt = new double[TrailSize];
-        private NavSearch field, nextField;
         private ulong counter;
-        private int from = -1, to = -1, pathIndex, trailCount, failures;
-        private float along, edgeLength, idle, stateLeft, farFor, fieldWait, replan, speed;
-        private double walked;
-        private Vector3 lastPlayer;
-        private bool hasPlayer;
+        private int from = -1, to = -1, goalNode = -1, pathIndex, failures, breaks;
+        private float along, edgeLength, idle, stateLeft, farFor, replan, speed, placeWait;
+        private bool mustReturn;
+        private StalkerAreaData row;
 
-        public StalkerBrain(NavGraphBuilder nav, int worldSeed, Func<ulong, bool> isSeen)
+        /// <param name="all">Bütün takipçiler (bu dahil): hedefler ayrık kalır, aynı anda yalnızca biri Takip'tedir.</param>
+        public StalkerBrain(NavGraphBuilder nav, StalkerField field, StalkerSettings settings, ulong seed, Func<ulong, bool> isSeen, StalkerBrain[] all)
         {
-            this.nav = nav;
-            this.isSeen = isSeen;
             graph = nav.Graph;
-            seed = WorldHash.Mix64((ulong)(uint)worldSeed ^ 0x54414B4950UL);
+            this.field = field;
+            this.settings = settings;
+            this.seed = WorldHash.Mix64(seed);
+            this.isSeen = isSeen;
+            this.all = all;
             search = new NavSearch(graph);
-            field = new NavSearch(graph);
-            nextField = new NavSearch(graph);
+            search.Reserve(StalkerField.Capacity);
         }
+
+        /// <summary>Dünyada mı? Sayıyı StalkerPack belirler.</summary>
+        public bool IsActive { get; private set; }
+
+        /// <summary>Son adımın hızı (m/sn).</summary>
+        public float Speed { get; private set; }
+
+        /// <summary>Gittiği düğüm; durduğunda -1.</summary>
+        public int GoalNode => IsActive && IsPlaced && (search.State != NavSearchState.Idle || pathIndex < path.Count) ? goalNode : -1;
 
         public StalkerState State { get; private set; } = StalkerState.Uzak;
         public bool IsPlaced { get; private set; }
@@ -74,42 +83,64 @@ namespace ProjectProceduralPlaytime.World
         public int FromNode => from;
         public int ToNode => to;
 
+        public void SetActive(bool active)
+        {
+            IsActive = active;
+            IsPlaced = false;
+            IsPaused = true;
+            HasChosen = false;
+            mustReturn = false;
+            breaks = field.Breaks;
+            farFor = placeWait = Speed = 0f;
+            NetDistance = float.PositiveInfinity;
+            search.Cancel();
+            path.Clear();
+            pathIndex = 0;
+        }
+
         public void Tick(float deltaTime, in StalkerView view)
         {
             IsPaused = true;
             HasChosen = false;
-            if (view.IsPaused)
+            Speed = 0f;
+            row = view.Row;
+            if (view.IsPaused || !field.IsReady) return;
+
+            if (breaks != field.Breaks)
             {
-                hasPlayer = false;
-                return;
+                // Noclip, düşüş, ayak ya da ışınlanma bitti: eski yer artık kopuktur.
+                breaks = field.Breaks;
+                mustReturn = true;
+                placeWait = 0f;
             }
 
-            int player = graph.Nearest(view.Cell, ToVec(view.Position));
-            if (player < 0) return;
-
-            Record(player, view.Position);
-            UpdateField(player, deltaTime);
-            if (field.State != NavSearchState.Found) return;
-
-            if (!IsPlaced)
+            if (!IsPlaced || mustReturn)
             {
-                NetDistance = float.PositiveInfinity;
-                IsPaused = !TryPlace(view.Position);
+                NetDistance = IsPlaced ? DistanceTo(view) : float.PositiveInfinity;
+                placeWait += deltaTime;
+                IsPaused = !TryPlace(view.Position, mustReturn ? settings.ReturnRange : row.Placing);
                 return;
             }
 
             IsPaused = false;
             NetDistance = DistanceTo(view);
-            farFor = NetDistance > FarRange ? farFor + deltaTime : 0f;
-            if (farFor > FarSeconds && TryPlace(view.Position)) return;
+            farFor = NetDistance > settings.FarRange ? farFor + deltaTime : 0f;
+            placeWait = farFor > 0f ? placeWait + deltaTime : 0f;
+            if ((farFor > settings.FarSeconds || float.IsInfinity(NetDistance)) && TryPlace(view.Position, row.Placing)) return;
 
             UpdateState(deltaTime, view);
             if (search.State == NavSearchState.Running) search.Step(PathNodes);
             if (search.State == NavSearchState.Found) TakePath();
             else if (search.State == NavSearchState.Failed)
             {
+                // Yeni hedefe yol yok: durur, yeniden seçer (eski hedefi artık başkasının olabilir).
                 search.Cancel();
+                path.Clear();
+                pathIndex = 0;
                 idle = ++failures > 4 ? 2f : 0.1f;
+
+                // Çıkmazda köşeye sıkıştı: oyuncunun içinden geçmez, görünmeden taşınır.
+                if (State == StalkerState.Cekilme && failures > 2 && TryPlace(view.Position, row.Placing)) return;
             }
 
             if (pathIndex < path.Count)
@@ -118,47 +149,10 @@ namespace ProjectProceduralPlaytime.World
                 if (search.State == NavSearchState.Idle) Walk(deltaTime);
 
                 // Oyuncu yürürken hedef eskir: izleyen ve yaklaşan takipçi yolunu tazeler.
-                if (State != StalkerState.Takip && State != StalkerState.Olay || (replan -= deltaTime) > 0f || search.State != NavSearchState.Idle) return;
+                if (State != StalkerState.Takip && State != StalkerState.Olay || (replan -= deltaTime) > 0f || search.State != NavSearchState.Idle || view.MustWait) return;
                 ChooseGoal(view);
             }
-            else if (search.State == NavSearchState.Idle && (idle -= deltaTime) <= 0f) ChooseGoal(view);
-        }
-
-        // Oyuncunun geçtiği düğümler ve o ana kadar yürüdüğü yol.
-        private void Record(int node, Vector3 at)
-        {
-            float moved = hasPlayer ? Vector3.Distance(at, lastPlayer) : 0f;
-            if (!hasPlayer || moved > Jump)
-            {
-                trailCount = 0;
-                walked = 0.0;
-                moved = 0f;
-            }
-
-            hasPlayer = true;
-            lastPlayer = at;
-            walked += moved;
-            if (trailCount > 0 && trail[(trailCount - 1) % TrailSize] == node) return;
-
-            trail[trailCount % TrailSize] = node;
-            trailAt[trailCount % TrailSize] = walked;
-            trailCount++;
-        }
-
-        private void UpdateField(int player, float deltaTime)
-        {
-            fieldWait -= deltaTime;
-            if (nextField.State == NavSearchState.Running) nextField.Step(FieldNodes);
-            else if (fieldWait <= 0f && (field.State != NavSearchState.Found || field.Start != player || field.GraphVersion != graph.Version))
-            {
-                nextField.Begin(player, -1, FieldRange);
-                nextField.Step(FieldNodes);
-                fieldWait = FieldEvery;
-            }
-
-            if (nextField.State != NavSearchState.Found) return;
-            (field, nextField) = (nextField, field);
-            nextField.Cancel();
+            else if (search.State == NavSearchState.Idle && (idle -= deltaTime) <= 0f && !view.MustWait) ChooseGoal(view);
         }
 
         private float DistanceTo(in StalkerView view)
@@ -177,7 +171,7 @@ namespace ProjectProceduralPlaytime.World
                 return;
             }
 
-            if (NetDistance < RetreatRange)
+            if (NetDistance < row.Retreat)
             {
                 // Çekilirken de yaklaşılıyorsa iki saniyede bir yeni yol aranır.
                 if (State != StalkerState.Cekilme || stateLeft < 18f && field.DistanceTo(to) < field.DistanceTo(from)) Enter(StalkerState.Cekilme, 20f);
@@ -186,7 +180,7 @@ namespace ProjectProceduralPlaytime.World
 
             if (State == StalkerState.Cekilme)
             {
-                if (NetDistance >= RelocateRange || stateLeft <= 0f) ChooseState();
+                if (NetDistance >= row.Placing.x || stateLeft <= 0f) ChooseState();
                 return;
             }
 
@@ -204,10 +198,33 @@ namespace ProjectProceduralPlaytime.World
 
         private void ChooseState()
         {
-            float pick = Unit();
-            if (pick < 0.3f) Enter(StalkerState.Uzak, Range(20f, 50f));
-            else if (pick < 0.75f) Enter(StalkerState.Takip, Range(40f, 90f));
+            Vector2 shares = row.Shares;
+            float follow = IsFollowed() ? 0f : shares.y, pick = Unit() * (1f - shares.y + follow);
+            if (pick < follow) Enter(StalkerState.Takip, Range(40f, 90f));
+            else if (pick < follow + shares.x) Enter(StalkerState.Uzak, Range(20f, 50f));
             else Enter(StalkerState.Onde, Range(20f, 45f));
+        }
+
+        // Aynı anda en çok biri arkadan gelir.
+        private bool IsFollowed()
+        {
+            foreach (StalkerBrain other in all) if (other != this && other.IsActive && other.State == StalkerState.Takip) return true;
+            return false;
+        }
+
+        /// <summary>Öbür takipçilerin hedeflerinden (duruyorlarsa yerlerinden) yeterince uzak mı?</summary>
+        internal bool IsGoalFree(int node)
+        {
+            float spacing = settings.GoalSpacing;
+            Vector3 at = ToVector(graph.PositionOf(node));
+            foreach (StalkerBrain other in all)
+            {
+                if (other == this || !other.IsActive || !other.IsPlaced) continue;
+                int goal = other.GoalNode;
+                if ((at - (goal >= 0 ? ToVector(graph.PositionOf(goal)) : other.Position)).sqrMagnitude < spacing * spacing) return false;
+            }
+
+            return true;
         }
 
         private void Enter(StalkerState state, float seconds)
@@ -227,11 +244,12 @@ namespace ProjectProceduralPlaytime.World
         {
             HasChosen = true;
             replan = ReplanEvery;
-            int goal = view.IsTraceDue && State != StalkerState.Cekilme && State != StalkerState.Olay ? Find(RetreatRange + 2f, 40f, view, false, true) : -1;
+            float slow = row.Speed.x, fast = row.Speed.y;
+            int goal = view.IsTraceDue && State != StalkerState.Cekilme && State != StalkerState.Olay ? Find(row.Retreat + 2f, 40f, view, false, true) : -1;
             idle = Range(0.3f, 0.8f);
             if (goal >= 0)
             {
-                speed = Range(2f, 3f);
+                speed = Range(slow, Mathf.Lerp(slow, fast, 0.7f));
                 Begin(goal, view);
                 return;
             }
@@ -239,30 +257,31 @@ namespace ProjectProceduralPlaytime.World
             switch (State)
             {
                 case StalkerState.Uzak:
-                    goal = Find(40f, 80f, view, false);
-                    speed = Range(SlowSpeed, 2.2f);
+                    goal = Find(row.Placing.x, row.Placing.y, view, false);
+                    speed = Range(slow, Mathf.Lerp(slow, fast, 0.3f));
                     break;
                 case StalkerState.Takip:
-                    goal = NetDistance <= 24f ? -1 : TrailNode();
-                    speed = Mathf.Lerp(SlowSpeed, FastSpeed, (NetDistance - 20f) / 15f);
+                    goal = NetDistance <= FollowRange ? -1 : field.TrailNode(FollowRange, 18.0, this);
+                    speed = Mathf.Lerp(slow, fast, (NetDistance - 20f) / 15f);
                     if (goal < 0 && NetDistance > 35f) goal = Find(18f, 35f, view, false);
                     break;
                 case StalkerState.Onde:
                     goal = NetDistance >= 20f && NetDistance <= 40f && IsAhead(Position, view) ? -1 : Find(20f, 40f, view, true);
-                    speed = Range(2.5f, FastSpeed);
+                    speed = Range(Mathf.Lerp(slow, fast, 0.5f), fast);
                     break;
                 case StalkerState.Olay:
-                    goal = NetDistance <= 18f ? -1 : Find(13f, 18f, view, false);
-                    speed = FastSpeed;
+                    goal = NetDistance <= EventRange ? -1 : Find(row.Retreat + 1f, EventRange, view, false);
+                    speed = fast;
                     break;
                 default:
-                    goal = Find(RelocateRange, 90f, view, false);
+                    goal = Find(row.Placing.x, 90f, view, false);
                     if (goal < 0) goal = Find(NetDistance + 8f, 90f, view, false);
-                    speed = FastSpeed;
+                    speed = fast;
                     break;
             }
 
             if (goal >= 0) Begin(goal, view);
+            else if (State == StalkerState.Cekilme) failures++;
         }
 
         private void Begin(int goal, in StalkerView view)
@@ -271,22 +290,22 @@ namespace ProjectProceduralPlaytime.World
             bool isRetreat = State == StalkerState.Cekilme;
             int start = isRetreat && field.DistanceTo(from) > field.DistanceTo(to) ? from : to;
             if (goal == start && along >= edgeLength) return;
-            search.Begin(start, goal, 2f * FieldRange, ToVec(view.Position), isRetreat ? Mathf.Clamp(NetDistance, 4f, 10f) : RetreatRange);
+            goalNode = goal;
+            search.Begin(start, goal, 2f * StalkerField.Range, StalkerField.ToVec(view.Position), isRetreat ? Mathf.Clamp(NetDistance, 4f, row.Retreat - 2f) : row.Retreat);
             search.Step(PathNodes);
         }
 
         // Oyuncuya ağ uzaklığı [least, most] olan bir düğüm; arama rastgele bir yerden başlar.
         private int Find(float least, float most, in StalkerView view, bool mustBeAhead, bool mustBeSeen = false)
         {
-            int count = field.SettledCount;
+            field.GetRange(least, most, out int start, out int count);
             if (count == 0) return -1;
 
             int first = (int)(Next() % (ulong)count);
             for (int i = 0; i < count && i < GoalTries; i++)
             {
-                int node = field.SettledAt((first + i * 7) % count);
-                double distance = field.DistanceTo(node);
-                if (distance < least || distance > most || graph.KindOf(node) == NavNodeKind.Door) continue;
+                int node = field.NodeAt(start + (first + i) % count);
+                if (graph.KindOf(node) == NavNodeKind.Door || !IsGoalFree(node)) continue;
                 if (mustBeAhead && !IsAhead(ToVector(graph.PositionOf(node)), view) || mustBeSeen && !isSeen(graph.CellOf(node))) continue;
                 return node;
             }
@@ -299,18 +318,6 @@ namespace ProjectProceduralPlaytime.World
             Vector3 way = at - view.Position, forward = view.Forward;
             way.y = forward.y = 0f;
             return Vector3.Dot(way.normalized, forward.normalized) > 0.6f;
-        }
-
-        // Oyuncunun yaklaşık 24 m önce geçtiği düğüm.
-        private int TrailNode()
-        {
-            for (int i = trailCount - 1; i >= 0 && i > trailCount - TrailSize; i--)
-            {
-                int node = trail[i % TrailSize];
-                if (walked - trailAt[i % TrailSize] >= 24.0 && field.DistanceTo(node) >= 18.0) return node;
-            }
-
-            return -1;
         }
 
         private void TakePath()
@@ -328,7 +335,9 @@ namespace ProjectProceduralPlaytime.World
 
         private void Walk(float deltaTime)
         {
-            float left = Mathf.Clamp(speed, SlowSpeed, FastSpeed) * deltaTime;
+            // Geride kaldıysa alanın en yüksek hızıyla yetişir.
+            Speed = NetDistance > settings.HurryRange ? row.Speed.y : Mathf.Clamp(speed, row.Speed.x, row.Speed.y);
+            float left = Speed * deltaTime;
             SinceDoor += left;
             while (true)
             {
@@ -375,6 +384,9 @@ namespace ProjectProceduralPlaytime.World
         {
             from = to = node;
             along = edgeLength = 0f;
+            IsActive = true;
+            breaks = field.Breaks;
+            mustReturn = false;
             IsPlaced = true;
             IsPaused = false;
             Enter(StalkerState.Uzak, 30f);
@@ -388,31 +400,34 @@ namespace ProjectProceduralPlaytime.World
             SinceDoor = since;
         }
 
-        // Görünmeyen ve 40 m'den uzak bir düğüme taşınır (ilk yerleşme de böyledir).
-        private bool TryPlace(Vector3 player)
+        // Görünmeyen bir düğüme taşınır (ilk yerleşme de böyledir). Yer yoksa aralık önce biraz, sonra iyice genişler.
+        private bool TryPlace(Vector3 player, Vector2 range)
         {
-            int count = field.SettledCount;
+            if (placeWait > TryLongerAfter) range = new Vector2(Mathf.Max(row.Retreat + 5f, range.x - 7f), range.y + 5f);
+            if (placeWait > TryAnywhereAfter) range = new Vector2(row.Retreat + 5f, settings.FarRange);
+            field.GetRange(range.x, range.y, out int start, out int count);
             if (count == 0) return false;
 
+            float apart = Mathf.Max(row.Retreat + 2f, range.x * 0.5f);
             int first = (int)(Next() % (ulong)count);
             for (int i = 0; i < count && i < GoalTries; i++)
             {
-                int node = field.SettledAt((first + i) % count);
-                double distance = field.DistanceTo(node);
-                if (distance < RelocateRange + 2f || distance > 90.0 || graph.KindOf(node) == NavNodeKind.Door) continue;
+                int node = field.NodeAt(start + (first + i) % count);
+                if (graph.KindOf(node) == NavNodeKind.Door || !IsGoalFree(node)) continue;
 
                 Vector3 at = ToVector(graph.PositionOf(node));
-                if ((at - player).sqrMagnitude <= RelocateRange * RelocateRange || isSeen(graph.CellOf(node))) continue;
+                if ((at - player).sqrMagnitude <= apart * apart || isSeen(graph.CellOf(node))) continue;
 
                 from = to = node;
                 along = edgeLength = 0f;
                 PassedDoor = -1;
-                farFor = 0f;
+                farFor = placeWait = 0f;
+                mustReturn = false;
                 IsPlaced = true;
                 Relocations++;
                 Position = at;
-                NetDistance = (float)distance;
-                Enter(StalkerState.Uzak, Range(10f, 30f));
+                NetDistance = (float)field.DistanceTo(node);
+                ChooseState();
                 return true;
             }
 
@@ -420,8 +435,6 @@ namespace ProjectProceduralPlaytime.World
         }
 
         public static Vector3 ToVector(in Vec3 v) => new Vector3((float)v.X, (float)v.Y, (float)v.Z);
-
-        private static Vec3 ToVec(Vector3 v) => new Vec3(v.x, v.y, v.z);
 
         private float Range(float a, float b) => Mathf.Lerp(a, b, Unit());
 

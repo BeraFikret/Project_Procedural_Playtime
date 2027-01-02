@@ -39,13 +39,20 @@ namespace ProjectProceduralPlaytime.World
 
         public bool Allows(StalkerTraceKind kind) => hasRow && row.Allows(kind);
 
+        /// <summary>Oyuncunun alanının satırı; yoksa false (takipçi yok).</summary>
+        public bool TryGetRow(out StalkerAreaData current)
+        {
+            current = row;
+            return hasRow;
+        }
+
         /// <summary>Alana girileli geçen süre.</summary>
         public float SecondsInArea => clock.Now - enteredAt;
 
         /// <summary>Son izden beri istenen ara: gerilim arttıkça en kısaya iner, hep alanın sınırları içindedir.</summary>
         public float WantedGap => hasRow ? Mathf.Lerp(row.Seconds.y, row.Seconds.x, Mathf.Clamp01(Value / 100f * 0.7f + draw * 0.5f)) : float.PositiveInfinity;
 
-        public bool IsDue => hasRow && SecondsInArea >= settings.QuietSeconds && clock.Now - clock.LastAt >= WantedGap;
+        public bool IsDue => hasRow && SecondsInArea >= row.QuietSeconds && clock.Now - clock.LastAt >= WantedGap;
 
         public void Tick(float deltaTime, string area, int access, bool isEvent)
         {

@@ -9,7 +9,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 {
     /// <summary>
     /// Görünmez takipçiyi kurar (DESIGN.md bölüm 24): ayar varlığı ve streamer'ın üstündeki bileşen. Tekrar
-    /// çalıştırılabilir: var olan değerler ezilmez.
+    /// çalıştırılabilir: var olan değerler ezilmez (yalnızca eski biçimdeki varlığın alan satırları yenilenir).
     /// </summary>
     public static class StalkerSetupMenu
     {
@@ -30,6 +30,14 @@ namespace ProjectProceduralPlaytime.EditorTools
             {
                 if (!AssetDatabase.IsValidFolder("Assets/_Project/Settings")) AssetDatabase.CreateFolder("Assets/_Project", "Settings");
                 AssetDatabase.CreateAsset(ScriptableObject.CreateInstance<StalkerSettings>(), SettingsPath);
+                AssetDatabase.SaveAssets();
+            }
+
+            // Hız ve sayı alanları olmayan eski varlık yeni tabloya geçer; yeni biçimdeki değerler ezilmez.
+            var asset = AssetDatabase.LoadAssetAtPath<StalkerSettings>(SettingsPath);
+            if (asset.UpgradeAreas())
+            {
+                EditorUtility.SetDirty(asset);
                 AssetDatabase.SaveAssets();
             }
 
