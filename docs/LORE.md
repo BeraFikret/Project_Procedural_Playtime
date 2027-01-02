@@ -77,6 +77,7 @@ Sektör bağlantısı açılınca çevre okunur: yatayda 100 m, dikeyde 48 m. Ok
 | Lojistik yok | Çevrede hiç Lojistik yok | Lojistik x2 | Her yere mal taşınmalı. |
 | Yasak | Yasak alan yakında | o alan gelemez | Halka açık yer gizli bölümün yanında olamaz. |
 | Tıkanmama | Yakında 3'ten az açılmamış bağlantı kapısı | çıkmaz yasak; yeni sektör en az 2 bağlantı kapısı açar | Tesis hiç bitmez. |
+| Eski Lojistik | 100 m yatay, 48 m dikey içinde Gizli ya da Eski Tesis; yoksa 4+ kat derinde %60 | sığınak kesiti (sekizgen ya da tonoz); aşağı bağlantıda Gizli x3 | Hatlar 2. Dünya Savaşı sığınağından kalma; gizli bölüme onlar iner. |
 
 ## Bağlantılar
 

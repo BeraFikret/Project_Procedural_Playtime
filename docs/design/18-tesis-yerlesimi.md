@@ -27,6 +27,7 @@ Sektöre ilk kapı açılınca hash(seed, soket) ile karar verilir ve kayda yaz�
 - **Yan koridor** (iç 3 × 3 m): iki yanında 8 × 8 m oda yuvaları. **Koridor ucu** önce 40 m içinde bir uca bağlanır (halka), olmazsa oda.
 - **Odanın ikinci kapısı** (rol `Support`, odaların ~%25'i): sırayla 40 m içinde başka bir odanın/ucun kapısına bağlanma, destek odası/niş, yeni yan koridor.
 - **Yedek:** hiçbiri sığmazsa kısa koridor + oda; en son kilit.
+- **Koridor ucu:** kapının arkasına düz çıkmaz gelmez, uçların bir kısmı kapısız biter; dönüşler, S bağlantı ve eski Lojistik'in sığınak kesiti: bölüm 25.
 
 ### Bina kuralları (`FacilityBuildingRules`, `LoreAsset` → "Building")
 Tesis gerçek bir bina gibi okunur. Sayılar veridir; kuralı bozacak kapı baştan konmaz.
@@ -60,7 +61,7 @@ Bağlantı kapısı açılınca 32 m'lik uzamsal ızgaradan kapının çevresi o
 - yakında Lojistik yok → Lojistik ×2 (`lojistik-yok`);
 - yakında yasak alan var → o alan gelemez (kapının kendi alanı hariç);
 - başka alandan Eski Tesis'e dikey giriş en derin şaftla (`derin-giris`);
-- yakında 3'ten az açık bağlantı kapısı → çıkmaz yok ve yeni sektörde en az 2 bağlantı (`tikanmama`);
+- yakında 3'ten az açık bağlantı kapısı → çıkmaz yok ve yeni sektörde en az 2 bağlantı (`tikanmama`); dünyada 3 ya da daha az kaldıysa geri bağlanma da yeni daldan sonra denenir (bölüm 25);
 - kalabalık çevre (doluluk ≥ %28) → merdiven yerine şaft (`saft-kalabalik`).
 
 ### Bağlantı kapısının üç sonucu (sırayla)

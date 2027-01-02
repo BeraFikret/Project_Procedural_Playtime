@@ -13,7 +13,8 @@ Kit yalnızca tesis yerleşiminde (bölüm 18) çalışır, çünkü alanlara ba
 - `World/KitViewSet`: çizim, collider'lar, önbellek.
 
 **Nereye:** tam kit koridor türlerine, galeriye ve hole; yalnızca lamba odalara, desteğe, göbeğe, oyuğa ve giriş holüne.
-Prefab modülü olan hücreye hiçbir şey konmaz.
+Prefab modülü olan hücreye hiçbir şey konmaz. Dönüş kutusunda yalnızca bir tavan lambası, sığınak kesitinde yalnızca tavan
+lambaları ve alt eğimin dışındaki eşya vardır (bölüm 25).
 
 **Organik yıpranma** (`KitHistory`): %50 alanın temeli + %30 ebeveyn parça + %20 yakındaki (yatay 60 m, dikey 16 m)
 parçaların ortalaması, ±10. Yalnızca kayıtta kendinden önce gelen parçalara bakılır; bu yüzden sonradan açılan kapı eski bir
