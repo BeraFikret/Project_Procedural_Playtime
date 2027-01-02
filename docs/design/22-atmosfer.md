@@ -18,8 +18,9 @@ olayın tohumuna ve lambanın fazına bağlıdır (`LampOutage`); tüp, ışık 
 - **Fener** (`FlashlightBursts`): 0.4-3 sn arayla patlamalar; her birinde 2-7 kesinti (0.03-0.15 sn, parlaklık 0-0.5), bazen 0.5-1.5 sn 0.05'e
   iner. Olayın en az %55'inde tam yanar.
 - **Döner alarm** (`AlarmLightSet`, `Alarm_Govde` + `Alarm_Kafa`): yalnızca olayda. Kafa 1.6 sn'de bir döner (alarm başına ayrı faz), iki zıt
-  yöne 45°, 12 m'lik kırmızı koni atar. En yakın 6 alarm ışık verir, 2'si gölgelidir; olay bitince 1-2 sn'de söner. Kapı önünde
-  tavandadır; tavan yüksekse kapının yanında duvara yakın.
+  yöne 45°, 12 m'lik kırmızı koni atar. En yakın 6 alarm ışık verir, 2'si gölgelidir; olay bitince 1-2 sn'de söner. Tavan
+  alçaksa kapı önünde tavandadır; yüksekse duvarda, kapının üstünde (kenarından tavana en az 0.12 m), sığmazsa yanında (en çok 2.85 m
+  yüksekte). Duvardaki alarm duvara yatıktır: koniler ve kafa aynı eksende, duvara dik eksen çevresinde döner (`KitAlarm.ConeAt`).
 - "Titremeyi azalt": bütün değişimler 0.4 sn'lik ortak adımlara oturur (saniyede en çok 2.5).
 
 **Boyalı zemin** (`FloorPalette`): alan ve yıpranma basamağı başına bir malzeme. Renk alanın renginin koyu, soluk hâlidir (doygunluk %40).

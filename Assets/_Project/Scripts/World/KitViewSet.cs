@@ -24,6 +24,7 @@ namespace ProjectProceduralPlaytime.World
 
         private const int MaxInstancesPerCall = 1000;
         private const double PlanBudgetMs = 0.2;
+        private const int StartBuffer = 256; // Yürürken dizi büyütme (bellek ayırma) karesi olmasın.
         private const int MaxCachedCells = 2048;
         private const float SmallRange = 40f, NormalRange = 90f, LampRange = LampLightSet.FarRange;
 
@@ -110,8 +111,8 @@ namespace ProjectProceduralPlaytime.World
             {
                 KitPart part = key == MirrorKey ? KitPart.Korkuluk_Uc : key == HandrailMirrorKey ? KitPart.Tutamak_Uc : (KitPart)key;
                 ranges[key] = RangeOf(part);
-                buffers[key] = new Matrix4x4[64];
-                casters[key] = new Matrix4x4[64];
+                buffers[key] = new Matrix4x4[StartBuffer];
+                casters[key] = new Matrix4x4[StartBuffer];
                 shrinking[key] = new Matrix4x4[16];
                 casts[key] = CastsShadow(part);
                 if (!set.TryGet(part, out KitPartData data)) continue;
@@ -254,7 +255,7 @@ namespace ProjectProceduralPlaytime.World
         public float LastTickMs { get; private set; }
 
         /// <summary>Plan bekleyen iş kalmadı mı?</summary>
-        public bool IsIdle => nextUnplanned >= unplanned.Count && !isDirty;
+        public bool IsIdle => nextUnplanned >= unplanned.Count && !isDirty && !(isEnabled && needsColliderSet);
 
         public int ColliderCount { get; private set; }
 
@@ -342,7 +343,7 @@ namespace ProjectProceduralPlaytime.World
             while (nextUnplanned < unplanned.Count)
             {
                 worked = true;
-                if (planner.History.CatchUp(4))
+                if (planner.History.CatchUp(1))
                 {
                     // İki adım: önce plan, sonra görünüm (uzun hücrede ikisi bir kareye sığmaz).
                     StructureCell cell = unplanned[nextUnplanned];
@@ -720,7 +721,7 @@ namespace ProjectProceduralPlaytime.World
 
             for (int key = 0; key < KeyCount; key++) InstanceCount += counts[key] + casterCounts[key];
             Shrink();
-            UpdateColliderSet();
+            needsColliderSet = true;
         }
 
         private void Collect(int key, Matrix4x4[] source, int from, int to)
@@ -1064,9 +1065,18 @@ namespace ProjectProceduralPlaytime.World
             }
         }
 
+        // Liste yenilendi: çarpışan hücreler bir sonraki karede seçilir (iki iş aynı kareye binmesin).
+        private bool needsColliderSet;
+
         // Karede en çok bir avuç kutu konur.
         private void UpdateColliders()
         {
+            if (needsColliderSet)
+            {
+                needsColliderSet = false;
+                UpdateColliderSet();
+            }
+
             const int PerFrame = 24;
             int placed = 0;
             for (int i = 0; i < solid.Count && placed < PerFrame; i++)
