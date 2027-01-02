@@ -41,3 +41,4 @@ $process.ExitCode
 - Compile check only: replace the `-runTests ... -testResults ...` part with `-quit` and search the log for `error CS`.
 - Run `git status` afterwards. Only `.meta` files of newly added files may appear; if anything else changed, ask before committing.
 
+Known unstable (2 Jan 2027): `LampLodTests.YakinHucreler` counts opened doors (16-74 from run to run, limit 20; it also fails with the stalker off). `KitWalkTests.KitKaresi` is over its 0.5 ms limit (about 0.6 ms).
