@@ -53,7 +53,25 @@ namespace ProjectProceduralPlaytime.Core.Structures
 
         /// <summary>Görüntü ile çarpışma ayrışıyor mu (bu bölgede basamaklı merdiven var mı)?</summary>
         public bool HasSplitParts => VisualWalls.IndexCount > 0 || VisualPlates.IndexCount > 0 || CollisionOnly.IndexCount > 0 ||
-            RailWalls.IndexCount > 0;
+            RailWalls.IndexCount > 0 || hasHoles;
+
+        private bool hasHoles;
+        private readonly HoleCutter cutter = new HoleCutter();
+
+        /// <summary>
+        /// Kopukların deliklerini yalnızca çizilen yüzlerde açar (konumlar origin'e göre); çarpışma yüzleri aynı kalır. Delikleri
+        /// kapatan dörtgenler korkuluklarla aynı aralıktadır: kit kapalıyken (gri görünüm) duvar ve tavan bütün görünür.
+        /// </summary>
+        public void CutHoles(System.Collections.Generic.IReadOnlyList<Kit.KitHole> holes, Aabb bounds)
+        {
+            if (!HoleCutter.HasAny(holes, bounds)) return;
+
+            hasHoles = true;
+            ComposeSplit();
+            RenderWallIndexCount = cutter.Cut(RenderWalls, RenderWallIndexCount, holes, bounds, false);
+            cutter.Cut(RenderPlates, RenderPlates.IndexCount, holes, bounds, true);
+            cutter.AddPlugs(RenderWalls, holes, bounds);
+        }
 
         /// <summary>Bu bölgede hiç yüz yok; chunk için hiçbir obje gerekmez.</summary>
         public bool IsEmpty => Walls.IndexCount == 0 && Plates.IndexCount == 0 && !HasSplitParts;
@@ -98,6 +116,7 @@ namespace ProjectProceduralPlaytime.Core.Structures
             VisualPlates.Clear();
             CollisionOnly.Clear();
             RailWalls.Clear();
+            hasHoles = false;
             PlateUpIndexCount = 0;
             ClearSplit();
         }

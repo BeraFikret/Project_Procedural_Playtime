@@ -17,6 +17,7 @@ namespace ProjectProceduralPlaytime.EditorTools
     {
         private const string ModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti.fbx";
         private const string SecondModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti_2.fbx";
+        private const string ThirdModelPath = "Assets/_Project/Models/Kit/Koridor_Kiti_3.fbx";
         private const string KitPath = "Assets/_Project/Models/Kit/Koridor_Kiti.asset";
         private const string HaloShaderPath = "Assets/_Project/Shaders/LampHalo.shader";
         private const string WaterShaderPath = "Assets/_Project/Shaders/Water.shader";
@@ -25,7 +26,14 @@ namespace ProjectProceduralPlaytime.EditorTools
         private const string ScenePath = "Assets/_Project/Scenes/SampleScene.unity";
         private const string MirrorSuffix = "_Ayna";
         private const string Fallback = "Gri";
-        private const string Glowing = "Lamba_Tup", Bulb = "Ampul", Emergency = "Acil";
+        private const string Glowing = "Lamba_Tup", Bulb = "Ampul", Emergency = "Acil", Xray = "Rontgen";
+
+        // Motorun tavan ve duvar malzemesiyle çizilen yüzeyler (kopuklar).
+        private static readonly Dictionary<string, string> Surfaces = new Dictionary<string, string>
+        {
+            { "Tavan_Yuzey", MaterialsRoot + "/Ceiling.mat" },
+            { "Duvar_Yuzey", MaterialsRoot + "/Wall.mat" },
+        };
 
         // FBX malzeme adı -> renk (LINEAR).
         private static readonly Dictionary<string, Color> Colors = new Dictionary<string, Color>
@@ -53,6 +61,15 @@ namespace ProjectProceduralPlaytime.EditorTools
             { Bulb, new Color(1f, .86f, .62f) },
             { Emergency, new Color(.85f, .06f, .04f) },
             { "Sari", new Color(.85f, .60f, .05f) },
+            { "Cekirdek", new Color(.13f, .12f, .11f) },
+            { "Celik", new Color(.40f, .42f, .43f) },
+            { "Emaye", new Color(.62f, .64f, .58f) },
+            { "Deri", new Color(.16f, .07f, .05f) },
+            { "Perde", new Color(.45f, .55f, .48f) },
+            { "Cam", new Color(.25f, .34f, .33f) },
+            { "Ekran", new Color(.02f, .05f, .04f) },
+            { Xray, new Color(.75f, .88f, .95f) },
+            { "Pas", new Color(.26f, .13f, .07f) },
             { Fallback, new Color(.42f, .42f, .40f) },
         };
 
@@ -73,7 +90,10 @@ namespace ProjectProceduralPlaytime.EditorTools
             var second = AssetDatabase.LoadAssetAtPath<GameObject>(SecondModelPath);
             if (second == null) throw new InvalidOperationException($"İkinci kit modeli yok: {SecondModelPath}");
 
-            KitPartData[] parts = ReadParts(model, second);
+            var third = AssetDatabase.LoadAssetAtPath<GameObject>(ThirdModelPath);
+            if (third == null) throw new InvalidOperationException($"Üçüncü kit modeli yok: {ThirdModelPath}");
+
+            KitPartData[] parts = ReadParts(model, second, third);
             Mesh mirror = UpdateMirror(set, parts, KitPart.Korkuluk_Uc);
             set.UseHandrailMirror(UpdateMirror(set, parts, KitPart.Tutamak_Uc));
             set.Configure(parts, mirror, false);
@@ -93,6 +113,7 @@ namespace ProjectProceduralPlaytime.EditorTools
 
             if (set.AreaCount == 0) set.FillDefaultAreas();
             if (set.DecorCount == 0) set.FillDefaultDecor();
+            set.UpgradeDecor();
             set.FillMissingLighting();
             set.UseWater(GetOrCreateWater());
             set.UseHaloShader(AssetDatabase.LoadAssetAtPath<Shader>(HaloShaderPath));
@@ -193,6 +214,8 @@ namespace ProjectProceduralPlaytime.EditorTools
 
         private static Material GetOrCreateMaterial(string fbxName)
         {
+            if (Surfaces.TryGetValue(fbxName, out string surface)) return AssetDatabase.LoadAssetAtPath<Material>(surface) ?? throw new InvalidOperationException($"Malzeme yok: {surface}");
+
             string name = Colors.ContainsKey(fbxName) ? fbxName : Fallback;
             string path = $"{MaterialsFolder}/{name}.mat";
             var existing = AssetDatabase.LoadAssetAtPath<Material>(path);
@@ -208,7 +231,7 @@ namespace ProjectProceduralPlaytime.EditorTools
             // _BaseColor sRGB, _EmissionColor (HDR) ise LINEAR saklanır.
             Color color = Colors[name].gamma;
             color.a = 1f;
-            ProjectSetupMenu.MakeMatte(material, color, name == Glowing || name == Bulb || name == Emergency ? Colors[name] : Color.black);
+            ProjectSetupMenu.MakeMatte(material, color, name == Glowing || name == Bulb || name == Emergency || name == Xray ? Colors[name] : Color.black);
             AssetDatabase.CreateAsset(material, path);
             return material;
         }

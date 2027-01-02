@@ -24,6 +24,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
         {
             GrowthCatalog catalog = SceneModules.LoadFacilityCatalog(out int moduleCount);
             var total = new FacilityMetrics();
+            var building = new FacilityBuildingMetrics();
             var errors = new List<string>();
             int failures = 0, layeredSeeds = 0, compactSeeds = 0;
             foreach (int seed in Seeds)
@@ -39,12 +40,21 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 if (m.DistinctFloors >= 5 && m.MaxFloorPercent <= 40.0) layeredSeeds++;
                 if (m.AspectRatio <= 3.0) compactSeeds++;
                 total.Add(m);
+                building.Add(FacilityBuildingMetrics.Measure(engine.Ledger));
             }
 
             TestContext.WriteLine($"TOPLAM ({moduleCount} modül kütüphanede): {total}\n   {total.LayoutText()}");
             TestContext.WriteLine($"   ≥5 kat ve hiçbir kat %40'ı geçmiyor: {layeredSeeds}/10; en-boy ≤ 3: {compactSeeds}/10");
             foreach (KeyValuePair<string, int> r in total.LockReasons.OrderByDescending(r => r.Value).Take(8)) TestContext.WriteLine($"  kilit {r.Value}: {r.Key}");
+            TestContext.WriteLine($"   bina: {building}");
             Assert.That(errors, Is.Empty, "hata");
+            Assert.That(building.StairToRoom, Is.Zero, "merdiven/şaft kapısının arkasında oda, destek ya da niş");
+            Assert.That(building.StairToOther, Is.Zero, "merdiven/şaft kapısının arkasında koridor olmayan parça");
+            Assert.That(building.WeakFloorCorridors, Is.Zero, "kesiti, boyu ya da oda yuvası yetmeyen kat koridoru");
+            Assert.That(building.NichesOffMain, Is.Zero, "yan koridor ya da oda dışından açılan niş/destek");
+            Assert.That(building.LongDeadEnds, Is.Zero, "15 m'den uzun boş çıkmaz");
+            Assert.That(building.NarrowFeedsWide, Is.Zero, "dar koridorun beslediği geniş koridor");
+            Assert.That(building.SingleExitSectors, Is.Zero, "tek çıkışlı 7+ odalı sektör");
             Assert.That(failures, Is.Zero, "kurulamayan şablon");
             Assert.That(total.Collisions, Is.Zero, "çarpışma");
             Assert.That(total.LockPercent, Is.LessThanOrEqualTo(3.0), "kilit oranı");

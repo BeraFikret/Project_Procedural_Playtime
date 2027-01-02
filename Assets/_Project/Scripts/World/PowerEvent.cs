@@ -117,7 +117,7 @@ namespace ProjectProceduralPlaytime.World
                 if (flashlight != null) flashlight.Level = outage.FlashlightLevel(Time.time);
                 if (Time.time < outage.EndTime) return;
 
-                outage.Stop();
+                outage.Stop(Time.time);
                 if (flashlight != null) flashlight.Level = 1f;
                 progress = 0f;
                 sinceEnd = 0f;
@@ -187,7 +187,7 @@ namespace ProjectProceduralPlaytime.World
         {
             if (outage == null) return;
 
-            outage.Stop();
+            outage.Stop(Time.time);
             outage.StopSmall();
             if (flashlight != null) flashlight.Level = 1f;
         }

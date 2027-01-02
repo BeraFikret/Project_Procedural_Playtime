@@ -1,5 +1,5 @@
-// Zemindeki su (DESIGN.md bölüm 22): koyu, ayna gibi, düzensiz kenarlı. Kaplama köşelerden (uv.x) ve gürültüden gelir;
-// uv.y kenarın yumuşaklığıdır (birikinti 0, film 1). Lamba ve fenerin parlaması gerçek ışıklardan; yansıma ekran
+// Zemindeki su (DESIGN.md bölüm 22): koyu, ayna gibi, düzensiz kenarlı. uv.x noktanın kenara oranıdır (1: son boyun
+// kenarı); _Growth birikintinin şu anki boyu (0.35-1); _Drip damlanın yeri ve aralığı (w saniye, 0: yok). Lamba ve fenerin parlaması gerçek ışıklardan; yansıma ekran
 // uzayından (SSR) ya da düzlemsel dokudan (_WaterPlanar) gelir.
 Shader "ProjectProceduralPlaytime/Water"
 {
@@ -7,6 +7,8 @@ Shader "ProjectProceduralPlaytime/Water"
     {
         _BaseColor("Renk", Color) = (0.05, 0.055, 0.06, 1)
         _Smoothness("Pürüzsüzlük", Range(0, 1)) = 0.93
+        [HideInInspector] _Growth("Boy", Float) = 1
+        [HideInInspector] _Drip("Damla", Vector) = (0, 0, 0, 0)
         _Reflection("Yansıma: dik ve yatık bakışta", Vector) = (0.18, 0.85, 0, 0)
     }
 
@@ -22,6 +24,8 @@ Shader "ProjectProceduralPlaytime/Water"
             half4 _BaseColor;
             half _Smoothness;
             half4 _Reflection;
+            float _Growth;
+            float4 _Drip;
         CBUFFER_END
 
         struct Attributes
@@ -65,8 +69,24 @@ Shader "ProjectProceduralPlaytime/Water"
         {
             float2 p = i.positionWS.xz;
             float n = 0.6 * Noise(p * 3.1) + 0.4 * Noise(p * 9.7);
-            float wet = i.uv.x + (n - 0.5) * 0.34;
-            return smoothstep(0.24, lerp(0.29, 0.95, i.uv.y), wet);
+            float wet = 1.0 - i.uv.x / max(_Growth, 0.01) + (n - 0.5) * 0.34;
+            return smoothstep(0.24, 0.29, wet);
+        }
+
+        // Damla halkası: eğim (xz) ve parlaklık (z). Aralık her damlada biraz değişir.
+        float3 Ring(float3 positionWS)
+        {
+            if (_Drip.w <= 0.0) return 0.0;
+
+            float t = _Time.y / _Drip.w + frac(_Drip.x * 7.3 + _Drip.z * 3.1), n = floor(t);
+            float age = (t - n) * _Drip.w - Hash(float2(n, _Drip.z)) * 0.3 * _Drip.w;
+            float2 way = positionWS.xz - _Drip.xz;
+            float d = length(way);
+            if (age < 0.0 || age > 1.6 || d > 1.2) return 0.0;
+
+            float radius = 0.02 + age * 0.55, fade = saturate(1.0 - age / 1.6) * saturate(1.0 - d / 1.2);
+            float x = (d - radius) / 0.045, wave = sin(x * 3.1) * exp(-x * x) * fade;
+            return float3(way / max(d, 1e-3) * wave, exp(-x * x) * fade);
         }
         ENDHLSL
 
@@ -106,7 +126,8 @@ Shader "ProjectProceduralPlaytime/Water"
 
                 // Çok hafif dalga: parlama tam nokta olmasın.
                 float2 w = float2(Noise(i.positionWS.xz * 2.3 + 11.0), Noise(i.positionWS.xz * 2.3 + 47.0)) - 0.5;
-                input.normalWS = normalize(float3(w.x * 0.02, 1.0, w.y * 0.02));
+                float3 ring = Ring(i.positionWS);
+                input.normalWS = normalize(float3(w.x * 0.02 + ring.x * 0.35, 1.0, w.y * 0.02 + ring.y * 0.35));
                 input.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.positionCS);
                 input.shadowMask = 1;
                 input.fogCoord = InitializeInputDataFog(float4(i.positionWS, 1.0), ComputeFogFactor(i.positionCS.z));
@@ -121,7 +142,7 @@ Shader "ProjectProceduralPlaytime/Water"
 
                 half grazing = pow(1.0 - saturate(dot(input.normalWS, input.viewDirectionWS)), 3.0);
                 half strength = lerp(_Reflection.x, _Reflection.y, grazing);
-                half4 mirror = GetScreenSpaceReflection(input.normalizedScreenSpaceUV, i.positionWS, 1.0 - _Smoothness);
+                half4 mirror = GetScreenSpaceReflection(input.normalizedScreenSpaceUV + ring.xy * 0.02, i.positionWS, 1.0 - _Smoothness);
                 color += (mirror.rgb * mirror.a + SampleSH(half3(0, 0.3, 0)) * (1.0 - mirror.a)) * strength;
                 color = MixFog(color, input.fogCoord);
                 return half4(color, alpha * lerp(0.84, 1.0, grazing)); // Dik bakışta zemin hafifçe görünür.

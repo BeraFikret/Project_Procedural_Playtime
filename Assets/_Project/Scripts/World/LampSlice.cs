@@ -10,13 +10,17 @@ namespace ProjectProceduralPlaytime.World
     /// </summary>
     internal sealed class LampSlice
     {
-        private LampSlice(LampSource[] members, LampSource merged)
+        private LampSlice(LampSource[] members, LampSource merged, Bounds cell)
         {
+            Cell = cell;
             Members = members;
             Merged = merged;
         }
 
         public LampSource[] Members { get; }
+
+        /// <summary>Lambaların hücresi.</summary>
+        public Bounds Cell { get; }
 
         /// <summary>Üyelerin güçle ağırlıklı ortası ve ortalama yönü (Steady/Flickering: toplam).</summary>
         public LampSource Merged { get; }
@@ -29,7 +33,7 @@ namespace ProjectProceduralPlaytime.World
             int own = -1;
             foreach (LampSource s in sources)
             {
-                // Acil lamba, projektör ve fan başka ışıkla birleşmez: biçimleri ayrıdır.
+                // Projektör ve fan başka ışıkla birleşmez: biçimleri ayrıdır.
                 if (s.Kind > KitLampKind.Bulb)
                 {
                     groups.Add(own--, new List<LampSource> { s });
@@ -49,7 +53,7 @@ namespace ProjectProceduralPlaytime.World
             }
 
             var result = new List<LampSlice>();
-            foreach (List<LampSource> group in groups.Values) result.Add(new LampSlice(group.ToArray(), Merge(group)));
+            foreach (List<LampSource> group in groups.Values) result.Add(new LampSlice(group.ToArray(), Merge(group), cell));
             return result.ToArray();
         }
 

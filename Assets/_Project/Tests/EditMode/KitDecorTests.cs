@@ -53,6 +53,10 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                 var without = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable(_ => KitDecorRule.None)));
                 foreach (StructureCell cell in CellsOf(ledger))
                 {
+                    // Ameliyathane ve işkence odasının tavan lambaları takımındır (bölüm 23).
+                    KitRoomSet set = with.History.ContextOf(cell).Piece.RoomSet;
+                    if (set == KitRoomSet.Surgery || set == KitRoomSet.Torture) continue;
+
                     KitPlan a = without.Plan(cell), b = with.Plan(cell);
                     cells++;
 
@@ -60,8 +64,9 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     List<string> kit1 = b.Placements.Where(p => p.Part <= KitPart.Korkuluk_Uc || p.Part == KitPart.Ampul_Ciplak)
                         .Select(p => p.Part == KitPart.Ampul_Ciplak ? new KitPlacement(KitPart.Lamba_Floresan, p.Position, p.Turns).ToString() : p.ToString()).ToList();
                     bulbs += b.Placements.Count(p => p.Part == KitPart.Ampul_Ciplak);
-                    Assert.That(kit1, Is.EqualTo(a.Placements.Select(p => p.Part == KitPart.Lamba_Floresan ? Plain(p, b) : p.ToString())), $"seed {seed} {cell}");
-                    Assert.That(b.Colliders.Take(a.Colliders.Count), Is.EqualTo(a.Colliders), $"seed {seed} {cell}: kutular");
+                    Assert.That(kit1, Is.EqualTo(a.Placements.Where(p => p.Part <= KitPart.Korkuluk_Uc).Select(p => p.Part == KitPart.Lamba_Floresan || p.Part == KitPart.Lamba_Tavan_Bozuk ? Plain(p, b) : p.ToString())), $"seed {seed} {cell}");
+                    bool isCollapsed = a.Placements.Any(p => p.Part >= KitPart.Cokme_3x3 && p.Part <= KitPart.Cokme_5x4); // Yıkıntının kutuları (bölüm 23) en sondadır.
+                    if (!isCollapsed) Assert.That(b.Colliders.Take(a.Colliders.Count), Is.EqualTo(a.Colliders), $"seed {seed} {cell}: kutular");
                     Assert.That(b.Lamps.Take(a.Lamps.Count).Select(l => l.State), Is.EqualTo(a.Lamps.Select(l => l.State)), $"seed {seed} {cell}: lamba durumları");
                     Assert.That(a.Waters, Is.Empty);
                 }
@@ -83,12 +88,115 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             return p.ToString();
         }
 
+        // Bölüm 1 kuralları: parçada tek lamba türü, üst üste su yok, fan kanalla aynı duvarda değil, projektörün önü açık.
+        [Test]
+        public void TenSeeds_LampTypeWaterFanProjectorAndAlarmRules()
+        {
+            var problems = new List<string>();
+            var corridors = new SortedDictionary<string, (int All, int Bulb)>();
+            int shapes = 0, merged = 0, drips = 0, fans = 0, projectors = 0, alarms = 0, onWall = 0, tracks = 0, sensors = 0;
+            foreach (int seed in Seeds)
+            {
+                WorldLedger ledger = Grow(seed, out _).Ledger;
+                var planner = new KitPlanner(new KitHistory(seed, ledger, kit.BuildTable()));
+                foreach (GrowthPiece piece in ledger.Pieces.Where(p => !(p.Shape is FacilitySupportShape)))
+                {
+                    int tubes = 0, bulbs = 0;
+                    string area = null;
+                    bool? sensor = null;
+                    foreach (StructureCell cell in piece.Cells)
+                    {
+                        KitPlan plan = planner.Plan(cell);
+                        KitCellContext context = planner.History.ContextOf(cell);
+                        string where = $"seed {seed} {cell}";
+                        foreach (KitPlacement p in plan.Placements.Where(p => p.Part == KitPart.Alarm_Govde))
+                        {
+                            alarms++;
+                            if (p.Position.Y < cell.Rooms[0].FloorYMeters + cell.Rooms[0].HeightMeters - 0.01) onWall++;
+                        }
+
+                        if (context.Coverage != KitCoverage.Corridor) continue;
+
+                        area = context.Piece.AreaId;
+                        bulbs += plan.Placements.Count(p => p.Part == KitPart.Ampul_Ciplak);
+                        tubes += plan.Placements.Count(p => p.Part == KitPart.Lamba_Floresan || p.Part == KitPart.Lamba_Tavan_Bozuk);
+                        if (plan.Placements.Any(p => p.Part == KitPart.Ray_Duz))
+                        {
+                            if (sensor == null) { tracks++; if (plan.HasSensor) sensors++; }
+                            else if (sensor != plan.HasSensor) problems.Add($"{where}: sensör parçada değişiyor");
+                            sensor = plan.HasSensor;
+                        }
+                        else if (plan.HasSensor) problems.Add($"{where}: raysız sensör");
+
+                        CheckWater(plan, where, problems);
+                        shapes += plan.Waters.Count;
+                        merged += plan.Waters.Count(w => w.Blobs.Count > 1);
+                        drips += plan.Waters.Count(w => w.Drip.HasValue);
+                        Aabb inner = InnerOf(cell);
+                        bool alongX = inner.Max.X - inner.Min.X >= inner.Max.Z - inner.Min.Z;
+                        double Side(Vec3 p) => alongX ? p.Z - (inner.Min.Z + inner.Max.Z) / 2 : p.X - (inner.Min.X + inner.Max.X) / 2;
+                        List<KitPlacement> ducts = plan.Placements.Where(p => p.Part == KitPart.Kanal_Duz).ToList();
+                        foreach (KitPlacement fan in plan.Placements.Where(p => p.Part == KitPart.Fan_Govde))
+                        {
+                            fans++;
+                            if (ducts.Count > 0 && Side(ducts[0].Position) * Side(fan.Position) > 0) problems.Add($"{where}: fan kanalla aynı duvarda");
+                        }
+
+                        foreach (KitLamp lamp in plan.Lamps.Where(l => l.Kind == KitLampKind.Projector && Math.Abs(l.Facing.Y) < 0.5))
+                        {
+                            projectors++;
+                            Vec3 a = lamp.Position, b = a + lamp.Facing * 5.9;
+                            var beam = Aabb.Union(new Aabb(a, a), new Aabb(b, b));
+                            if (!Contains(inner.Expanded(0.3), beam)) problems.Add($"{where}: projektörün önünde 6 m yok");
+                            foreach (Aabb box in plan.Colliders) if (!Contains(box.Expanded(0.06), new Aabb(a, a)) && WorldLedger.Intersect(box, beam.Expanded(0.05), Eps)) // Projektörün kendi kutusu sayılmaz.
+                                problems.Add($"{where}: projektörün önü kapalı: ışık {beam}, kutu {box}");
+                        }
+                    }
+
+                    if (tubes > 0 && bulbs > 0) problems.Add($"seed {seed} parça {piece.Index}: {tubes} floresan ve {bulbs} ampul");
+                    if (area == null || tubes + bulbs == 0) continue;
+                    corridors.TryGetValue(area, out var row);
+                    corridors[area] = (row.All + 1, row.Bulb + (bulbs > 0 ? 1 : 0));
+                }
+            }
+
+            foreach (var row in corridors) TestContext.WriteLine($"{row.Key}: {row.Value.All} koridor, %{100.0 * row.Value.Bulb / row.Value.All:F0} ampullü");
+            TestContext.WriteLine($"{shapes} su şekli ({merged} birleşik, {drips} damlayan), {fans} fan, {projectors} projektör, {alarms} alarm ({onWall} duvar yanında), raylı {tracks}, sensörlü {sensors}");
+            Assert.That(problems, Is.Empty, $"{problems.Count} sorun:\n" + string.Join("\n", problems.Take(20)));
+            Assert.That(merged, Is.GreaterThan(0));
+            Assert.That(drips, Is.GreaterThan(0));
+            Assert.That(alarms, Is.GreaterThan(0));
+            Assert.That(fans * projectors, Is.GreaterThan(0));
+            Assert.That(100.0 * sensors / tracks, Is.InRange(30.0, 70.0), "raylı koridorların yarısı sensörlü");
+        }
+
+        // Aynı noktada iki su yüzeyi olmaz: bir şeklin içindeki hiçbir nokta başka şeklin içinde değildir.
+        private static void CheckWater(KitPlan plan, string where, List<string> problems)
+        {
+            for (int i = 0; i < plan.Waters.Count; i++)
+            {
+                for (int k = i + 1; k < plan.Waters.Count; k++)
+                {
+                    KitWater a = plan.Waters[i], b = plan.Waters[k];
+                    for (double x = Math.Max(a.Area.Min.X, b.Area.Min.X); x <= Math.Min(a.Area.Max.X, b.Area.Max.X); x += 0.04)
+                    {
+                        for (double z = Math.Max(a.Area.Min.Z, b.Area.Min.Z); z <= Math.Min(a.Area.Max.Z, b.Area.Max.Z); z += 0.04)
+                        {
+                            if (a.Ratio(x, z) >= 1.0 || b.Ratio(x, z) >= 1.0) continue;
+                            problems.Add($"{where}: iki su yüzeyi üst üste ({x:F2}, {z:F2})");
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+
         [Test]
         public void TenSeeds_ClutterKeepsDoorsLaneAndPartsClear()
         {
             var problems = new List<string>();
             var perPart = new int[bounds.Length];
-            var byArea = new SortedDictionary<string, (double Meters, int Clutter, int Puddles, int Films, int Corridors, int Projectors, int Fans)>();
+            var byArea = new SortedDictionary<string, (double Meters, int Clutter, int Puddles, int Drips, int Corridors, int Projectors, int Fans)>();
             double meters = 0;
             foreach (int seed in Seeds)
             {
@@ -107,7 +215,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                     List<(KitPlacement P, Aabb Box)> floor = plan.Placements.Where(p => IsFloorItem(p.Part)).Select(p => (p, p.BoundsOf(bounds[(int)p.Part]))).ToList();
                     byArea.TryGetValue(context.Piece.AreaId, out var row);
                     byArea[context.Piece.AreaId] = (row.Meters + length, row.Clutter + floor.Count(f => f.P.Part != KitPart.Ray_Tampon && f.P.Part != KitPart.Projektor),
-                        row.Puddles + plan.Waters.Count(w => !w.IsFilm), row.Films + plan.Waters.Count(w => w.IsFilm), row.Corridors + 1,
+                        row.Puddles + plan.Waters.Count, row.Drips + plan.Waters.Count(w => w.Drip.HasValue), row.Corridors + 1,
                         row.Projectors + plan.Lamps.Count(l => l.Kind == KitLampKind.Projector), row.Fans + plan.Lamps.Count(l => l.Kind == KitLampKind.Fan));
 
                     string where = $"seed {seed} {context.Piece.AreaId} {cell}";
@@ -136,14 +244,14 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             foreach (var row in byArea)
             {
                 TestContext.WriteLine($"{row.Key}: {row.Value.Meters:F0} m, {row.Value.Clutter} eşya, {row.Value.Puddles} birikinti (bölme başına %{400.0 * row.Value.Puddles / row.Value.Meters:F1}), " +
-                    $"{row.Value.Films}/{row.Value.Corridors} ince su, {row.Value.Projectors} projektör, {row.Value.Fans} fan");
+                    $"{row.Value.Drips} damlayan su, {row.Value.Corridors} koridor, {row.Value.Projectors} projektör, {row.Value.Fans} fan");
             }
 
             for (int i = (int)KitPart.Tutamak_Duz; i < perPart.Length; i++) TestContext.WriteLine($"  {(KitPart)i}: {perPart[i]}");
             TestContext.WriteLine($"{meters:F0} m koridor, yatak {perPart[(int)KitPart.Yatak]}");
             Assert.That(problems, Is.Empty, $"{problems.Count} sorun:\n" + string.Join("\n", problems.Take(20)));
             Assert.That(perPart[(int)KitPart.Yatak] * 300.0, Is.LessThanOrEqualTo(meters), "300 m'de en çok bir yatak");
-            for (int i = (int)KitPart.Tutamak_Duz; i < perPart.Length; i++) Assert.That(perPart[i], Is.GreaterThan(0), $"{(KitPart)i} hiç yok");
+            for (int i = (int)KitPart.Tutamak_Duz; i <= (int)KitPart.Duvar_Krater; i++) Assert.That(perPart[i], Is.GreaterThan(0), $"{(KitPart)i} hiç yok");
         }
 
         [Test]
@@ -173,15 +281,13 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             {
                 KitPlan plan = planner.Plan(cell);
                 return $"{cell.Id:X}: " + string.Join(" | ", plan.Placements) + " # " + string.Join(" ", plan.Colliders) + " # " +
-                    string.Join(",", plan.Lamps.Select(l => $"{l.Kind} {l.State} {l.Position}")) + " # " + string.Join(" ", plan.Waters.Select(Describe));
+                    string.Join(",", plan.Lamps.Select(l => $"{l.Kind} {l.State} {l.Position}")) + " # " + string.Join(" ", plan.Waters.Select(Describe)) + " # " + string.Join(" ", plan.Holes);
             }).ToList();
         }
 
-        private static string Describe(KitWater water) => water.IsFilm
-            ? $"ince {water.Area} {string.Join(",", water.Sills)}"
-            : $"{water.Center} {string.Join(",", water.Rim)}";
+        private static string Describe(KitWater water) => $"{string.Join(" ", water.Blobs.Select(b => $"{b.Center} {string.Join(",", b.Rim)}"))} damla {water.Drip}";
 
-        private static bool IsFloorItem(KitPart part) => part >= KitPart.Moloz_Yigin && part <= KitPart.Yatak || part == KitPart.Projektor || part == KitPart.Ray_Tampon;
+        private static bool IsFloorItem(KitPart part) => part >= KitPart.Moloz_Yigin && part <= KitPart.Yatak && part != KitPart.Moloz_Serpinti || part == KitPart.Kova || part == KitPart.Gaz_Tupu || part == KitPart.Projektor || part == KitPart.Ray_Tampon;
 
         // Lane çapındaki bir daire koridorun bir ucundan öbürüne gidebiliyor mu (5 cm ızgara)?
         private static bool HasLane(in Aabb inner, List<Aabb> obstacles)

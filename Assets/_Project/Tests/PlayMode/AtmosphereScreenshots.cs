@@ -74,11 +74,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return Begin();
             foreach (string area in new[] { FacilityCatalog.EskiTesis, FacilityCatalog.Gizli })
             {
-                StructureCell cell = WetCell(area, false);
+                StructureCell cell = WetCell(area);
                 yield return ShootWater($"su-{area}", cell);
             }
 
-            yield return ShootWater("su-film", WetCell(FacilityCatalog.EskiTesis, true));
         }
 
         private IEnumerator ShootWater(string name, StructureCell cell)
@@ -106,7 +105,7 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
             yield return ShootPart("kit2-4-galeri-ray", KitPart.Ray_Tampon, (info, _) => info.Kind == FacilityPieceKind.Gallery, 7f, 0.5f, true);
             yield return ShootPart("kit2-5-fan", KitPart.Fan_Govde, null, 4f, 0f, false);
             yield return ShootPart("kit2-5b-fan-golge", KitPart.Fan_Govde, null, 3.5f, -1.8f, false, false, true);
-            yield return ShootPart("kit2-6-acil", KitPart.Acil_Lamba, (info, _) => info.Kind != FacilityPieceKind.Stair, 4f, -0.6f, false);
+            yield return ShootPart("kit2-6-alarm", KitPart.Alarm_Govde, (info, _) => info.Kind != FacilityPieceKind.Stair, 4f, -0.6f, false);
             Assert.IsTrue(streamer.GetComponent<PowerEvent>().Begin(4f));
             for (float end = Time.time + 0.1f; Time.time < end;) yield return null;
             Save("kit2-6b-acil-olayda");

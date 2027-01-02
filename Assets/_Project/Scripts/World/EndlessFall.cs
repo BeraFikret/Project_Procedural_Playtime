@@ -260,8 +260,9 @@ namespace ProjectProceduralPlaytime.World
         // Son geçişte sis taşınma derinliğinden bu kadar önce yerine oturur (en hızlı fizik adımı 1.2 m).
         private const float LastPassMargin = 16f;
 
-        // Sis taşınmadan ancak bu kadar sonra değişmeye başlar (varış karesinde iki yanda tam aynı sis; adım payı 1.2 m).
-        private const float TopMargin = 2f;
+        // Sis taşınmadan ancak bu kadar sonra değişmeye başlar (varış karesinde iki yanda tam aynı sis). Pay iki fizik
+        // adımıdır (2 × 1.2 m): sınırın aşılması ve taşınma karesinin kendi adımı.
+        private const float TopMargin = 2.5f;
 
         private void OnDisable()
         {

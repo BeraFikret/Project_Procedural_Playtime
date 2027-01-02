@@ -104,6 +104,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         {
             this.history = history ?? throw new ArgumentNullException(nameof(history));
             decor = new KitDecorPlanner(this);
+            rooms = new KitRoomPlanner(this);
         }
 
         public KitHistory History => history;
@@ -130,13 +131,34 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         internal void Add(in KitPlacement placement) => placements.Add(placement);
 
+        // Denenip sığmayan kümenin geri alınması.
+        internal int Mark() => placements.Count * 65536 + colliders.Count;
+
+        internal void Revert(int mark)
+        {
+            placements.RemoveRange(mark / 65536, placements.Count - mark / 65536);
+            colliders.RemoveRange(mark % 65536, colliders.Count - mark % 65536);
+        }
+
+        private readonly KitRoomPlanner rooms;
+
+        /// <summary>Koridoru kapatan yıkıntının ortası (t); yoksa eksi.</summary>
+        internal int CollapseAt { get; private set; } = -1;
+
+        /// <summary>Yıkıntının bölgesi yarı boyu: parçalar ona girmez.</summary>
+        internal const int CollapseHalf = M * 31 / 10;
+
+        internal bool InCollapse(int t, int half) => CollapseAt >= 0 && Math.Abs(t - CollapseAt) < CollapseHalf + half;
+
         // Yerel +X'i artan (ya da azalan) t yönüne bakan parçanın çeyrek turu.
         internal int TurnsAlong(bool forward) => alongX ? (forward ? 0 : 2) : (forward ? 3 : 1);
 
         private readonly List<(int T, int Side)> cables = new List<(int, int)>(16);
         private readonly List<(int Low, int High)> floorHoles = new List<(int, int)>(2);
         private KitDecorRule rule = KitDecorRule.None;
-        private ulong bulbHash;
+
+        // Parçanın bütün hücrelerinde tavan lambası aynı türdür: ya hepsi floresan ya hepsi ampul.
+        private bool hasBulbs;
 
         public KitPlan Plan(StructureCell cell)
         {
@@ -149,9 +171,11 @@ namespace ProjectProceduralPlaytime.Core.Kit
             lampStates.Clear();
             decor.Clear();
             cables.Clear();
+            rooms.Clear();
+            CollapseAt = -1;
             wear = context.Piece.Wear;
             rule = history.DecorOf(context.Piece.AreaId);
-            bulbHash = history.HashOf(cell.Id, HashChannel.KitDecorLamps);
+            hasBulbs = context.Coverage != KitCoverage.Stairs && SiteRandom.Pick(history.HashOf(context.PieceId, HashChannel.KitLampType), 0, 100) < rule.BulbPercent;
             double path = -1.0;
             if (context.Coverage == KitCoverage.Stairs)
             {
@@ -159,9 +183,14 @@ namespace ProjectProceduralPlaytime.Core.Kit
             }
             else if (SetFrame(cell))
             {
-                if (context.Coverage == KitCoverage.LampsOnly) AddRoomLamps(cell.Id);
+                if (context.Coverage == KitCoverage.LampsOnly)
+                {
+                    AddRoomLamps(cell.Id);
+                    rooms.Add(context.Piece.RoomSet, history.HashOf(cell.Id, HashChannel.KitRoomSet), wear);
+                }
                 else
                 {
+                    if (history.TryGetCollapse(cell, out double cx, out double cz)) CollapseAt = (int)Math.Round((alongX ? cx - minX : cz - minZ) * M);
                     AddCorridor(cell, context);
                     path = Meters(length);
                 }
@@ -172,9 +201,21 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 lampStates.Apply(lamps, history.HashOf(cell.Id, HashChannel.KitLampState), history.RuleOf(context.Piece.AreaId).Lighting, path);
             }
 
-            if (rule.HasEmergency) decor.AddEmergency(cell, context);
+            if (rooms.IsDark)
+            {
+                for (int i = 0; i < lamps.Count; i++) if (!lamps[i].IsBroken) lamps[i] = lamps[i].With(KitLampState.Dark);
+            }
+
+            if (rooms.Bulb.HasValue)
+            {
+                placements.Add(new KitPlacement(KitPart.Ampul_Ciplak, rooms.Bulb.Value, alongX ? 0 : 3));
+                lamps.Add(new KitLamp(rooms.Bulb.Value - new Vec3(0, BulbDrop, 0), new Vec3(0, -1, 0), new Vec3(0, -1, 0), KitLampState.Lit, -1, KitLampKind.Bulb));
+            }
+
+            if (rule.HasEmergency) decor.AddAlarms(cell, context);
+            lamps.AddRange(rooms.Lamps);
             lamps.AddRange(decor.Lamps);
-            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray(), decor.Waters);
+            return placements.Count == 0 ? KitPlan.Empty : new KitPlan(placements.ToArray(), colliders.ToArray(), lamps.ToArray(), decor.Waters, decor.HasSensor, decor.Breaches.Holes.ToArray());
         }
 
         /// <summary>Bozuk lamba olasılığı, on binde.</summary>
@@ -285,15 +326,16 @@ namespace ProjectProceduralPlaytime.Core.Kit
 
         private void AddLamp(int t, int s, bool isBroken, int row, int pair)
         {
-            if (HitsHole(t, LampHalf)) return;
+            if (HitsHole(t, LampHalf) || InCollapse(t, LampHalf)) return;
 
             Vec3 at = At(Meters(t), Meters(s), Meters(height));
 
-            // Floresanın yerine çıplak ampul: karşılıklı çift birlikte değişir; lambanın durumu aynı kalır.
-            if (!isBroken && SiteRandom.Pick(bulbHash, pair >= 0 ? 5000 + pair : lamps.Count, 100) < rule.BulbPercent)
+            // Floresanın yerine çıplak ampul; lambanın durumu (kırık dahil) aynı kalır.
+            if (hasBulbs)
             {
                 placements.Add(new KitPlacement(KitPart.Ampul_Ciplak, at, alongX ? 0 : 3));
-                lamps.Add(new KitLamp(at - new Vec3(0, BulbDrop, 0), new Vec3(0, -1, 0), new Vec3(0, -1, 0), KitLampState.Lit, pair, KitLampKind.Bulb));
+                lamps.Add(new KitLamp(at - new Vec3(0, BulbDrop, 0), new Vec3(0, -1, 0), new Vec3(0, -1, 0),
+                    isBroken ? KitLampState.Broken : KitLampState.Lit, pair, KitLampKind.Bulb));
                 lampStates.Add(row, Meters(t));
                 return;
             }
@@ -390,7 +432,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         }
 
         private bool FrameFits(int t) =>
-            t - ColumnHalf >= ColumnToEnd && t + ColumnHalf <= length - ColumnToEnd && !HitsHole(t, ColumnHalf);
+            t - ColumnHalf >= ColumnToEnd && t + ColumnHalf <= length - ColumnToEnd && !HitsHole(t, ColumnHalf) && !InCollapse(t, ColumnHalf);
 
         private bool ColumnFits(int side, int t)
         {
@@ -573,6 +615,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
         // Bölme başına ızgara (%10) ve yıpranmaya göre sarkan kablo. middle: bölmenin ortası.
         private void AddBayDetails(int middle, int bay, int traySide, int pipeSide)
         {
+            if (InCollapse(middle, FrameSpacing / 2)) return;
             int draw = 1000 + 16 * bay;
             int grilleSide = -1, grilleT = 0;
             if (SiteRandom.Pick(detailHash, draw, 100) < GrillePercent)

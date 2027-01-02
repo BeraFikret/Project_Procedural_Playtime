@@ -26,6 +26,8 @@ namespace ProjectProceduralPlaytime.World
         [Tooltip("Alan başına ikinci kit satırı: su, tutamak, havalandırma, ray, eşya, ışıklı parçalar.")]
         [SerializeField] private KitDecorRuleData[] decor = Array.Empty<KitDecorRuleData>();
 
+        [SerializeField, HideInInspector] private int decorVersion;
+
         [Tooltip("Tutamak_Uc'un X'te aynası; menü üretir.")]
         [SerializeField] private Mesh mirroredHandrailEnd;
 
@@ -79,6 +81,17 @@ namespace ProjectProceduralPlaytime.World
         public void FillDefaultDecor()
         {
             decor = Array.ConvertAll(DefaultIds, id => new KitDecorRuleData(id, KitDecorRule.DefaultOf(id)));
+            decorVersion = DecorVersion;
+        }
+
+        private const int DecorVersion = 2;
+
+        /// <summary>Eski satırlara sonradan gelen sayıları ekler (menü çağırır); öbür değişiklikler kalır.</summary>
+        public void UpgradeDecor()
+        {
+            if (decorVersion < 1) foreach (KitDecorRuleData row in decor) row.UpgradeFloorAndLamps();
+            if (decorVersion < 2) foreach (KitDecorRuleData row in decor) row.UpgradeRoomSets();
+            decorVersion = DecorVersion;
         }
 
         /// <summary>Işık sayıları boş olan alan satırlarını doldurur (menü çağırır).</summary>
@@ -164,15 +177,24 @@ namespace ProjectProceduralPlaytime.World
             Check(errors, KitPart.Lamba_Tavan_Bozuk, 0, -0.6f, 0.6f);
             Check(errors, KitPart.Lamba_Tavan_Bozuk, 1, -0.05f, 0.05f);
             Check(errors, KitPart.Lamba_Tavan_Bozuk, 2, -0.53f, 0f);
+            Check(errors, KitPart.Tavan_Krater_A, 0, -0.8f, 0.8f);
+            Check(errors, KitPart.Tavan_Krater_A, 1, -0.45f, 0.2f);
+            Check(errors, KitPart.Tavan_Krater_A, 2, -0.6f, 0.6f);
+            Check(errors, KitPart.Duvar_Krater, 0, -0.6f, 0.6f);
+            Check(errors, KitPart.Duvar_Krater, 1, -0.45f, 0.45f);
+            Check(errors, KitPart.Duvar_Krater, 2, -0.13f, 0.16f);
+            Check(errors, KitPart.Cokme_5x4, 0, -2.5f, 2.5f, 0.06f);
+            Check(errors, KitPart.Cokme_5x4, 1, 0f, 4f);
+            Check(errors, KitPart.Cokme_5x4, 2, -2.9f, 2.9f, 0.12f);
             return errors;
         }
 
-        private void Check(List<string> errors, KitPart part, int axis, float min, float max)
+        private void Check(List<string> errors, KitPart part, int axis, float min, float max, float margin = Margin)
         {
             if (!TryGet(part, out _)) return;
 
             Bounds b = BoundsOf(part);
-            if (Mathf.Abs(b.min[axis] - min) <= Margin && Mathf.Abs(b.max[axis] - max) <= Margin) return;
+            if (Mathf.Abs(b.min[axis] - min) <= margin && Mathf.Abs(b.max[axis] - max) <= margin) return;
             errors.Add($"{part}: {"xyz"[axis]} {b.min[axis]:F3}..{b.max[axis]:F3}, beklenen {min}..{max} m.");
         }
     }

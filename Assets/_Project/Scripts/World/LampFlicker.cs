@@ -11,6 +11,10 @@ namespace ProjectProceduralPlaytime.World
         /// <summary>Ara parlaklık.</summary>
         public const float Half = 0.35f;
 
+        /// <summary>Sensörlü koridorda bekleyen lambanın kademesi ve parlaklığı.</summary>
+        public const int Dim = 3;
+        private const float DimLevel = 0.06f;
+
         /// <summary>Kapalıyken titreyen lamba hep tam yanar (parlaklık ölçümleri).</summary>
         public static bool IsOn { get; set; } = true;
 
@@ -36,7 +40,7 @@ namespace ProjectProceduralPlaytime.World
             return pick < 0.3f ? 0 : pick < 0.5f ? 1 : 2;
         }
 
-        public static float Level(int index) => index == 0 ? 0f : index == 1 ? Half : 1f;
+        public static float Level(int index) => index == 0 ? 0f : index == 1 ? Half : index == Dim ? DimLevel : 1f;
 
         internal static float Noise(uint seed, int step)
         {

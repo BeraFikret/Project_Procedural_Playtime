@@ -17,6 +17,7 @@ namespace ProjectProceduralPlaytime.World
         private const float SmallFlicker = 0.5f;
 
         private readonly HashSet<string> areas = new HashSet<string>();
+        private readonly FlashlightBursts bursts = new FlashlightBursts();
         private uint seed;
         private float start, blackout, chaos, dark, restore, intensity;
         private float smallPhase = -1f, smallStart, smallEnd;
@@ -27,7 +28,7 @@ namespace ProjectProceduralPlaytime.World
         public bool HasSmall => smallPhase >= 0f;
 
         /// <summary>Yanan lambaların parlaklığı şu an her kare sorulmalı mı?</summary>
-        public bool IsLive => IsActive || HasSmall;
+        public bool IsLive => IsActive || HasSmall || IsAlarmOn(Time.time);
 
         /// <summary>Olayın sonu (oyun zamanı); reduced kipte bir adım daha sürer.</summary>
         public float EndTime => start + blackout + chaos + dark + restore + (LampFlicker.IsReduced ? LampFlicker.ReducedStep : 0f);
@@ -50,6 +51,9 @@ namespace ProjectProceduralPlaytime.World
             this.dark = dark;
             this.restore = restore;
             this.intensity = Mathf.Clamp01(intensity);
+            bursts.Build(seed + 101u, chaos);
+            if (!IsAlarmOn(time)) alarmFrom = time;
+            alarmStop = float.PositiveInfinity;
             IsActive = true;
         }
 
@@ -62,7 +66,33 @@ namespace ProjectProceduralPlaytime.World
             blackout = chaos = dark = 0f;
         }
 
-        public void Stop() => IsActive = false;
+        /// <summary>Olay biter; alarmlar AlarmSlowSeconds içinde durup söner.</summary>
+        public void Stop(float time)
+        {
+            if (IsActive) alarmStop = time;
+            IsActive = false;
+        }
+
+        /// <summary>Alarm: 1.6 sn'de bir tur; olay bitince bu kadar sürede durup söner.</summary>
+        public const float AlarmTurnSeconds = 1.6f, AlarmSlowSeconds = 1.5f;
+        private const float AlarmFadeIn = 0.25f;
+        private float alarmFrom, alarmStop = float.NegativeInfinity;
+
+        public bool IsAlarmOn(float time) => time < alarmStop + AlarmSlowSeconds;
+
+        public float AlarmLevel(float time)
+        {
+            if (!IsAlarmOn(time)) return 0f;
+            float on = Mathf.Clamp01((time - alarmFrom) / AlarmFadeIn);
+            return time <= alarmStop ? on : on * (1f - (time - alarmStop) / AlarmSlowSeconds);
+        }
+
+        /// <summary>Olayın başından beri dönülen açı (derece).</summary>
+        public float AlarmDegrees(float time)
+        {
+            float running = Mathf.Max(0f, Mathf.Min(time, alarmStop) - alarmFrom), slowing = Mathf.Clamp(time - alarmStop, 0f, AlarmSlowSeconds);
+            return (running + slowing - slowing * slowing / (2f * AlarmSlowSeconds)) * (360f / AlarmTurnSeconds) % 360f;
+        }
 
         public void BeginSmall(float phase, float time, float seconds)
         {
@@ -106,14 +136,12 @@ namespace ProjectProceduralPlaytime.World
 
         public float Level(string areaId, bool steady, float phase, float time) => LampFlicker.Level(Index(areaId, steady, phase, time));
 
-        /// <summary>Fenerin payı: çılgın aşamada kısa kesintiler, hiçbir zaman tam sönmez.</summary>
+        /// <summary>Fenerin payı: çılgın aşamada düzensiz patlamalar (FlashlightBursts); öbür aşamalarda tam yanar.</summary>
         public float FlashlightLevel(float time)
         {
             time = LampFlicker.Quantize(time);
             float t = time - start;
-            if (!IsActive || t < 0f || t >= blackout + chaos) return 1f;
-            if (!IsCommonCut(time) && LampFlicker.Noise(seed + 101u, Mathf.FloorToInt(time / 0.11f)) >= 0.12f * intensity) return 1f;
-            return 0.18f;
+            return IsActive && t >= blackout && t < blackout + chaos ? Mathf.Lerp(1f, bursts.Level(t - blackout), intensity) : 1f;
         }
 
         // Bazen bütün lambalar birden düşer.

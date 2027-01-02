@@ -111,6 +111,7 @@ namespace ProjectProceduralPlaytime.World
             plateMesh = ChunkMesh.Create(
                 plate, "StructurePlates", ShadowCastingMode.TwoSided, floorMaterial, ceilingMaterial);
             plateRenderer = plate.GetComponent<MeshRenderer>();
+            plateMaterials = new[] { floorMaterial, ceilingMaterial };
             if (hasColliders)
             {
                 plateCollider = plate.AddComponent<MeshCollider>();
@@ -146,6 +147,17 @@ namespace ProjectProceduralPlaytime.World
         }
 
         private uint lightLayer;
+
+        /// <summary>Hücrenin zemin malzemesi (FloorPalette); tavanınki aynı kalır.</summary>
+        internal void SetFloor(Material floor)
+        {
+            if (floor == null || plateMaterials[0] == floor) return;
+
+            plateMaterials[0] = floor;
+            plateRenderer.sharedMaterials = plateMaterials;
+        }
+
+        private readonly Material[] plateMaterials;
 
         internal void Begin(CellPart part, Vector3 position, bool isShown, uint layer)
         {

@@ -17,6 +17,7 @@ Oyuncunun hissedeceği şey:
 - Erişim arttıkça (personel → üst düzey → gizli) yerler kararır; her artan geçişte kontrol noktası vardır.
 - Bölümler aynı seviyede yan yana dizilmez: farklı kat ve yüksekliklerde, merdiven, şaft ve koridorlarla iç içe geçer. Lojistik kanalları uzun ve geniştir, araya girer.
 - Eski Tesis'e yalnızca gizli bölümden, aşağı doğru inilir.
+- Odalar alanın işini anlatır: Personel'de ofis ve soyunma odası, Üst Düzey'de ofis ve arşiv, Lojistik'te depo, Gizli'de ve Eski Tesis'te ameliyathane, koğuş ve işkence odası. Aşağı indikçe bina çöker: kopuklar ve koridoru kapatan yıkıntılar artar (DESIGN.md, bölüm 23).
 
 Düzen fikri: gerçek bir tesis (büyük bir fabrika, hastane). **Sektörler** küçük ve çoğunlukla tek katlıdır; içi bir ağaçtır: ana koridor → yan koridor → oda → (bazen) iç oda. Sektörler arasında yatay koridorlar, merdivenler ve kare şaftlar vardır. Yeni sektör, çevresinde o ana kadar oluşmuş şeylere bakılarak seçilir: yalnız kalan bölüm büyür, kalabalık bölüm başka bölüme geçer, yasak komşular yan yana gelmez.
 
@@ -81,8 +82,9 @@ Sektör bağlantısı açılınca çevre okunur: yatayda 100 m, dikeyde 48 m. Ok
 
 - Bütün katlar 8 m'lik ızgaradadır. Bağlantı üç türlüdür: **yatay** koridor (8-40 m; Lojistik'e giden geniş kanal 60-120 m), **merdiven** (1-3 kat) ve **kare şaft** (4-8 kat).
 - Alan değişimi çoğunlukla merdiven ya da şaftla olur; yönü komşuluk tablosu söyler. Çevre kalabalıksa merdiven yerine şaft gelir.
+- Sahanlık kapısı her zaman bir **kat koridoruna** açılır (en az 3 × 3 m, 16-32 m, yanlarında oda yerleri); yer yoksa o sahanlıkta kapı da yoktur. Niş ve destek odası yalnızca yan koridordan ya da odadan açılır.
 - Merdivenin ve şaftın uç katındaki sahanlık yeni sektöre açılır; ara katlardaki sahanlıkların bir kısmı (~%40) başka sektörlere açılan bağlantı kapısıdır.
-- Bağlantı kapısı açılınca sırayla: (a) **geri bağlanma**: yakındaki açılmamış bir bağlantı kapısına koridorla (kat farkı varsa koridor + merdiven + koridor) ulaşılır; (b) **çıkmaz**: kısa koridor, niş ya da depo (kilitli kapı değildir, gezilir); çevre doldukça olasılığı artar; (c) **yeni dal**: yeni sektör.
+- Bağlantı kapısı açılınca sırayla: (a) **geri bağlanma**: yakındaki açılmamış bir bağlantı kapısına koridorla (kat farkı varsa koridor + merdiven + koridor) ulaşılır; (b) **çıkmaz**: en çok 15 m'lik koridor ya da ucunda depo (kilitli kapı değildir, gezilir); çevre doldukça olasılığı artar; (c) **yeni dal**: yeni sektör.
 - Odaların çoğu (%75) tek kapılıdır. İkinci kapı aynı üç sonucu küçük ölçekte dener: yakındaki açılmamış bir kapıya bağlanır, destek odasına ya da nişe açılır, ya da yeni bir yan koridor başlar.
 
 ## Taşıyıcı ayak

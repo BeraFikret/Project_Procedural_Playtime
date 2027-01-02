@@ -85,15 +85,21 @@ namespace ProjectProceduralPlaytime.Core.Kit
             ulong hash = HashOf(piece.CellIds[0], HashChannel.KitServices);
             bool valve = coverage == KitCoverage.Corridor && state.HasPipe && SiteRandom.Pick(hash, 4, 100) < ValvePercent &&
                 SiteRandom.Pick(hash, 5, piece.CellIds.Length) == index;
-            bool trackway = info.Kind == FacilityPieceKind.Gallery || info.Kind == FacilityPieceKind.Link && IsLogisticsChannel(cell);
+            bool trackway = info.Kind == FacilityPieceKind.Gallery || info.Kind == FacilityPieceKind.Link && IsLogisticsChannel(piece, cell);
             ulong stairDoor = entry.CellId == cell.Id && piece.Parent != null &&
                 (piece.Parent.Shape is FacilitySupportShape || piece.Parent.Shape.Kind == CellKind.Stairwell) ? piece.Entry.SocketId : 0;
             return new KitCellContext(coverage, state, fromX, fromZ, valve, piece.CellIds[0], trackway, stairDoor);
         }
 
-        // Lojistik kanalı 5 × 4 m'lik tek bağlantı türüdür (FacilityCatalog).
-        private static bool IsLogisticsChannel(StructureCell cell)
+        // Lojistik kanalı 5 × 4 m'lik en az 60 m'lik bağlantıdır; aynı kesitli bağlantı koridoru en çok 40 m'dir (FacilityCatalog).
+        private const double ChannelMeters = 52.0;
+
+        private static bool IsLogisticsChannel(GrowthPiece piece, StructureCell cell)
         {
+            double total = 0.0;
+            foreach (Aabb box in piece.Boxes) total += Math.Max(box.Max.X - box.Min.X, box.Max.Z - box.Min.Z);
+            if (total < ChannelMeters) return false;
+
             PrismRoom room = cell.Rooms[0];
             return Math.Min(room.HalfWidth, room.HalfDepth) * 2 == 5 * StructureUnits.PerMeter && room.Height == 4 * StructureUnits.PerMeter;
         }
@@ -114,6 +120,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 case FacilityPieceKind.DeadEnd:
                 case FacilityPieceKind.Passage:
                 case FacilityPieceKind.Gallery:
+                case FacilityPieceKind.FloorCorridor:
                 case FacilityPieceKind.Hall:
                     return cell == CellKind.Stairwell ? KitCoverage.Stairs : KitCoverage.Corridor;
                 case FacilityPieceKind.Room:
@@ -173,7 +180,9 @@ namespace ProjectProceduralPlaytime.Core.Kit
             // Tava ve boru yalnızca tam kitli parçada; ebeveynde varsa olasılığı artar ve aynı yanda sürer.
             if (!hasInfo || piece.ModulePlacement != null || CoverageOf(info.Kind, piece.Shape.Kind) != KitCoverage.Corridor)
             {
-                return new KitPieceState(area, wear, false, false, parent.LeftSide);
+                KitRoomSet set = KitRoomSet.None;
+                if (hasInfo && piece.ModulePlacement == null && (info.Kind == FacilityPieceKind.Room || info.Kind == FacilityPieceKind.Support)) set = PickRoomSet(piece, info.Sector, area);
+                return new KitPieceState(area, wear, false, false, parent.LeftSide, set);
             }
 
             ulong hash = HashOf(piece.CellIds[0], HashChannel.KitServices);
@@ -181,6 +190,42 @@ namespace ProjectProceduralPlaytime.Core.Kit
             bool pipe = SiteRandom.Pick(hash, 1, 1000) < Chance(rule.PipePercent, piece.Parent != null, parent.HasPipe);
             bool left = parent.HasTray || parent.HasPipe ? parent.LeftSide : SiteRandom.Pick(hash, 2, 2) == 0;
             return new KitPieceState(area, wear, tray, pipe, left);
+        }
+
+        private readonly Dictionary<ulong, KitRoomSet> lastSets = new Dictionary<ulong, KitRoomSet>();
+
+        // Alanın paylarından; sektörde bir önce kurulan odanın takımı yeniden gelmez (ikinci zar, yine aynıysa boş oda).
+        private KitRoomSet PickRoomSet(GrowthPiece piece, ulong sector, string area)
+        {
+            int[] shares = table.Decor(area).RoomSets;
+            ulong hash = HashOf(piece.CellIds[0], HashChannel.KitRoomSet);
+            lastSets.TryGetValue(sector, out KitRoomSet last);
+            KitRoomSet chosen = KitRoomSet.None;
+            for (int k = 0; k < 2; k++)
+            {
+                int pick = SiteRandom.Pick(hash, k, 100);
+                chosen = KitRoomSet.None;
+                for (int i = 0; i < shares.Length; i++)
+                {
+                    pick -= shares[i];
+                    if (pick >= 0) continue;
+                    chosen = (KitRoomSet)(i + 1);
+                    break;
+                }
+
+                if (chosen == KitRoomSet.None || chosen != last) break;
+                chosen = KitRoomSet.None;
+            }
+
+            if (chosen != KitRoomSet.None) lastSets[sector] = chosen;
+            return chosen;
+        }
+
+        /// <summary>Hücrede koridoru kapatan yıkıntı var mı? Dünyadaki yeri (x, z) döner.</summary>
+        public bool TryGetCollapse(StructureCell cell, out double x, out double z)
+        {
+            x = z = 0.0;
+            return ledger.TryGetPiece(cell.Id, out GrowthPiece piece) && FacilityCollapse.TryFind(ledger.Facility, piece, out ulong id, out x, out z) && id == cell.Id;
         }
 
         // Binde olasılık: ebeveynde varsa 1.5 katı, yoksa 0.6 katı.

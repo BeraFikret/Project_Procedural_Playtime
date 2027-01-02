@@ -9,13 +9,19 @@ namespace ProjectProceduralPlaytime.Core.Kit
         /// <summary>Sallanan çıplak ampul (floresanın yerine).</summary>
         Bulb,
 
-        /// <summary>Acil lamba: kırmızı, elektrik olayında da yanar.</summary>
-        Emergency,
+        /// <summary>Döner alarm: yalnızca elektrik olayında, iki zıt yöne kırmızı.</summary>
+        Alarm,
 
         /// <summary>Yerdeki projektör: koridor boyunca alçaktan vurur.</summary>
         Projector,
 
         /// <summary>Duvar fanının arkasındaki ışık: dönen kanat gölgesi düşürür.</summary>
         Fan,
+
+        /// <summary>Ameliyat lambası: masaya inen geniş koni.</summary>
+        Surgical,
+
+        /// <summary>Röntgen panosunun zayıf soğuk ışığı.</summary>
+        Xray,
     }
 }

@@ -132,8 +132,8 @@ namespace ProjectProceduralPlaytime.World
 
         private void LateUpdate()
         {
-            // Su görünmüyorsa yansıma hesaplanmaz.
-            if (reflection != null) reflection.weight = streamer.VisibleWaterCount > 0 ? 0f : 1f;
+            // Su ya da parlak zemin yoksa yansıma hesaplanmaz.
+            if (reflection != null) reflection.weight = streamer.HasReflection ? 0f : 1f;
             if (!IsOn) return;
 
             Adapt(Time.deltaTime);

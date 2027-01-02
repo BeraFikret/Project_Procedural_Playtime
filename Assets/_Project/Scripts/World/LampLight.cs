@@ -25,7 +25,10 @@ namespace ProjectProceduralPlaytime.World
         // Işıklı parçalar (bölüm 22). Fanın ışığı duvarın arkasındadır; yakın düzlem duvarı atlar, kanatları atlamaz.
         private const float ProjectorOuter = 70f, ProjectorInner = 25f, ProjectorRange = 32f;
         private const float FanOuter = 105f, FanInner = 80f, FanRange = 12f, FanNear = 0.3f, Near = 0.1f;
-        private const float EmergencyRange = 4.5f, BulbGlowRange = 3.5f;
+
+        // Ameliyat lambası geniş ve kısa, röntgen panosu zayıf ve yakın.
+        private const float SurgicalOuter = 125f, SurgicalInner = 70f, SurgicalRange = 6f, XrayOuter = 140f, XrayInner = 60f, XrayRange = 4f;
+        private const float BulbGlowRange = 3.5f;
 
         private LampSource source;
 
@@ -95,8 +98,7 @@ namespace ProjectProceduralPlaytime.World
                 var outward = new Vector3(source.Direction.x, 0f, source.Direction.z);
                 Vector3 away = outward.sqrMagnitude > 0.01f ? outward.normalized : Vector3.down;
                 float drop = source.Kind == KitLampKind.Tube ? GlowDrop : 0f, range = GlowRange;
-                if (source.Kind == KitLampKind.Emergency) range = EmergencyRange;
-                else if (source.Kind == KitLampKind.Bulb) range = BulbGlowRange;
+                if (source.Kind == KitLampKind.Bulb) range = BulbGlowRange;
                 light.transform.position = source.Position + away * (source.IsPair ? PairGlowDrop : drop);
                 light.range = source.IsPair ? PairGlowRange : range;
             }
@@ -104,9 +106,10 @@ namespace ProjectProceduralPlaytime.World
             {
                 light.transform.SetPositionAndRotation(source.Position, Quaternion.LookRotation(source.Direction, Mathf.Abs(source.Direction.y) > 0.99f ? Vector3.forward : Vector3.up));
                 bool isProjector = source.Kind == KitLampKind.Projector, isFan = source.Kind == KitLampKind.Fan;
-                light.range = isProjector ? ProjectorRange : isFan ? FanRange : source.Height + ExtraRange;
-                light.spotAngle = isProjector ? ProjectorOuter : isFan ? FanOuter : OuterAngle;
-                light.innerSpotAngle = isProjector ? ProjectorInner : isFan ? FanInner : InnerAngle;
+                bool isSurgical = source.Kind == KitLampKind.Surgical, isXray = source.Kind == KitLampKind.Xray;
+                light.range = isSurgical ? SurgicalRange : isXray ? XrayRange : isProjector ? ProjectorRange : isFan ? FanRange : source.Height + ExtraRange;
+                light.spotAngle = isSurgical ? SurgicalOuter : isXray ? XrayOuter : isProjector ? ProjectorOuter : isFan ? FanOuter : OuterAngle;
+                light.innerSpotAngle = isSurgical ? SurgicalInner : isXray ? XrayInner : isProjector ? ProjectorInner : isFan ? FanInner : InnerAngle;
                 light.shadowNearPlane = isFan ? FanNear : Near;
             }
 
@@ -136,6 +139,13 @@ namespace ProjectProceduralPlaytime.World
                 Quaternion sway = KitMover.Sway(source.Phase, time);
                 Vector3 hook = Vector3.up * (float)KitPlanner.BulbDrop;
                 light.transform.SetPositionAndRotation(source.Position + hook - sway * hook, sway * Quaternion.LookRotation(Vector3.down, Vector3.forward));
+            }
+
+            // Devrilen projektörün ışığı da onunla döner.
+            if (source.Prop != null && source.Prop.IsLive)
+            {
+                Vector3 way = source.Direction;
+                light.transform.SetPositionAndRotation(source.Position, Quaternion.LookRotation(way, Mathf.Abs(way.y) > 0.99f ? Vector3.forward : Vector3.up));
             }
 
             float power = Weight * Power * scale * (Kind == LampLightKind.Glow ? GlowPower : SpotPower);

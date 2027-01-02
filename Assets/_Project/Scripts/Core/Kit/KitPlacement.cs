@@ -43,6 +43,13 @@ namespace ProjectProceduralPlaytime.Core.Kit
             az = az * c + x * s;
         }
 
+        /// <summary>Duruşla birlikte modelin üç ekseni dünyada.</summary>
+        public void GetBasis(out Vec3 x, out Vec3 y, out Vec3 z)
+        {
+            GetAxes(out Vec3 ax, out Vec3 az);
+            KitItem.GetBasis(Mount, ax, az, out x, out y, out z);
+        }
+
         /// <summary>Yerel +X'in dünyadaki yönü.</summary>
         public static Vec3 AxisX(int turns)
         {
@@ -67,9 +74,8 @@ namespace ProjectProceduralPlaytime.Core.Kit
             x *= ScaleX;
             y += x * Slope;
             GetAxes(out Vec3 ax, out Vec3 az);
-            return Mount == KitMount.Upright
-                ? Position + ax * x + new Vec3(0, y, 0) + az * z
-                : Position + ax * x + new Vec3(0, z, 0) - az * y;
+            KitItem.GetBasis(Mount, ax, az, out Vec3 bx, out Vec3 by, out Vec3 bz);
+            return Position + bx * x + by * y + bz * z;
         }
 
         /// <summary>Modelin sınır kutusunun dünyadaki sınırı.</summary>
