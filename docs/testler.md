@@ -43,4 +43,4 @@ $process.ExitCode
 - Compile check only: replace the `-runTests ... -testResults ...` part with `-quit` and search the log for `error CS`.
 - Run `git status` afterwards. Only `.meta` files of newly added files may appear; if anything else changed, ask before committing.
 
-Known unstable (2 Jan 2027): `LampLodTests.YakinHucreler` counts opened doors (16-74 from run to run, limit 20; it also fails with the stalker off). `KitWalkTests.KitKaresi` is over its 0.5 ms limit (about 0.6 ms).
+Known unstable (2 Jan 2027): `LampLodTests.YakinHucreler` counts opened doors (16-74 from run to run, limit 20; it also fails with the stalker off). `KitWalkTests.KitKaresi` is over its 0.5 ms limit (about 0.6 ms). `LampLodTests.YakinHucreler` can also find two touching cells on one light layer (7 layers; seen on `feature/stalker-tuning` and `feature/corridor-shapes`). Single-frame spikes, p99 well under the limit: `StalkerTests.OtuzDakika` (1.3-38 ms, both branches) and `LampLightTests.Isiklar_AtlasaSigar_SureVeBellek` (median of worst frames 0.56-0.81 ms against 0.3; failed 3 of 3 on `feature/corridor-shapes`, passed on `feature/stalker-tuning`).

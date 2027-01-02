@@ -184,7 +184,8 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 Assert.That(pooled.Position.y, Is.EqualTo(over.y).Within(0.05f), "beton zeminde durmadı");
 
                 pooled.End();
-                pooled.Begin(new KitProp(3UL, KitPart.Koli, cell.Id, Matrix4x4.Translate(over)), box, null, 4f, players);
+                // Kısa kenarı oyuncuya: uzun kenarından itilen koli devrilir, koridorun yönü sonucu değiştirmesin.
+                pooled.Begin(new KitProp(3UL, KitPart.Koli, cell.Id, Matrix4x4.TRS(over, Quaternion.LookRotation(along), Vector3.one)), box, null, 4f, players);
                 Physics.SyncTransforms();
                 body.position = over - along * 1.3f + Vector3.up * Eye;
                 body.isKinematic = false;

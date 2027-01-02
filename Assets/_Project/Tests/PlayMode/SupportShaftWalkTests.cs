@@ -122,9 +122,10 @@ namespace ProjectProceduralPlaytime.Tests.PlayMode
                 growth.Ledger.DeferUnreadyCells = false;
                 var explorer = new FacilityExplorer(growth);
                 FacilitySupport leg = null;
-                for (int opened = 0; opened < 2000 && leg == null; opened += 25)
+                // Birer birer: ayak aynı partide hem planlanıp hem kurulursa kurulmamış hâli kaçar.
+                for (int opened = 0; opened < 2000 && leg == null; opened++)
                 {
-                    explorer.Open(25, false);
+                    explorer.Open(1, false);
                     foreach (FacilitySupport s in growth.Ledger.Facility.Supports) if (!s.IsBuilt) leg = s;
                 }
 
