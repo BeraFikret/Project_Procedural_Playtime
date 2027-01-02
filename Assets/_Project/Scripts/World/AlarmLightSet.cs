@@ -12,7 +12,7 @@ namespace ProjectProceduralPlaytime.World
     {
         public const int MaxAlarms = 6, MaxShadowed = 2;
 
-        private const float Angle = 45f, Inner = 22f, Range = 12f, SearchRange = 45f, Power = 26f, DownDegrees = 11f;
+        private const float Angle = 45f, Inner = 22f, Range = 12f, SearchRange = 45f, Power = 26f;
         private static readonly Color Red = new Color(1f, 0.05f, 0.03f);
 
         private readonly KitViewSet kit;
@@ -87,7 +87,7 @@ namespace ProjectProceduralPlaytime.World
                     if (i >= ActiveCount) continue;
 
                     KitAlarm alarm = alarms[nearest[i]];
-                    light.transform.SetPositionAndRotation(alarm.Position, Quaternion.Euler(DownDegrees, alarm.Yaw + degrees + 90f + 180f * k, 0f));
+                    light.transform.SetPositionAndRotation(alarm.Position, alarm.ConeAt(degrees, k));
                     light.intensity = level;
                     if (i >= MaxShadowed) data[2 * i + k].renderingLayers = layers.Of(alarm.CellId);
                 }

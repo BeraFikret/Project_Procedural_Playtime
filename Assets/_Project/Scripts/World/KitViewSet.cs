@@ -418,8 +418,8 @@ namespace ProjectProceduralPlaytime.World
                     if (part != KitPart.Rontgen_Panosu) moving.Add(new KitMover(part, MatrixOf(placements[i]) * modelTurn, isAlarm ? tint : Palette.TintOf(area, own.Kind), own.State, PhaseOf(own), null, prop));
                     if (isAlarm)
                     {
-                        Vector3 axis = KitCellView.ToVector(own.Facing);
-                        alarms.Add(new KitAlarm(cell.Id, KitCellView.ToVector(own.Position), Mathf.Atan2(-axis.z, axis.x) * Mathf.Rad2Deg + PhaseOf(own) * 360f));
+                        placements[i].GetBasis(out Vec3 start, out Vec3 axis, out _);
+                        alarms.Add(new KitAlarm(cell.Id, KitCellView.ToVector(own.Position), KitCellView.ToVector(axis), KitCellView.ToVector(start), PhaseOf(own) * 360f));
                     }
                 }
 
