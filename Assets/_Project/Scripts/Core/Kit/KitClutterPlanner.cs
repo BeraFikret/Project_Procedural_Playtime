@@ -293,7 +293,7 @@ namespace ProjectProceduralPlaytime.Core.Kit
                 taken.Add((t + t0 - Spacing, t + t1 + Spacing, s + s0 - Spacing, s + s1 + Spacing));
                 placed = new KitPlacement(item.Part, plan.At(KitPlanner.Meters(t), KitPlanner.Meters(s), item.Lift / 100.0), turn, mount: item.Mount, yaw: yaw.Degrees);
                 plan.Add(placed);
-                if (item.Height > ColliderFrom && !KitItem.IsMovable(item.Part))
+                if (item.Height > ColliderFrom && !KitItem.IsMovable(item.Part) && !KitItem.IsRubble(item.Part))
                 {
                     plan.AddBox(plan.At(KitPlanner.Meters(t + t0), KitPlanner.Meters(s + s0), 0), plan.At(KitPlanner.Meters(t + t1), KitPlanner.Meters(s + s1), item.Height / 100.0));
                 }

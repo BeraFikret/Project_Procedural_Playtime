@@ -88,12 +88,77 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             return p.ToString();
         }
 
+        // Tavandaki alarm dik ve tavana bitişik; duvardaki yatay, tabanı bir kapı duvarının yüzünde, camı odaya bakar.
+        private static double Far(Vec3 a, Vec3 b) => Math.Sqrt(Vec3.Dot(a - b, a - b));
+
+        private static void CheckAlarm(StructureCell cell, KitPlan plan, KitPlacement p, string where, List<string> problems)
+        {
+            p.GetBasis(out Vec3 x, out Vec3 axis, out _);
+            KitPlacement head = plan.Placements.First(h => h.Part == KitPart.Alarm_Kafa && Far(h.Position, p.Position) < 1e-9);
+            if (head.Mount != p.Mount || head.Turns != p.Turns) problems.Add($"{where}: kafa gövdeden farklı duruyor");
+            if (!plan.Lamps.Any(l => l.Kind == KitLampKind.Alarm && Far(l.Position, p.Position - axis * 0.1) < 1e-6)) problems.Add($"{where}: ışık kafada değil");
+            if (p.Mount == KitMount.Upright)
+            {
+                if (axis.Y < 0.9999 || !cell.Rooms.Any(r => Math.Abs(r.FloorYMeters + r.HeightMeters - p.Position.Y) < 1e-6)) problems.Add($"{where}: alarm tavana bitişik değil");
+                return;
+            }
+
+            bool isMounted = false;
+            foreach (CellPortal portal in cell.Portals)
+            {
+                if (portal.IsExtraOpening() && cell.Rooms[portal.RoomIndex].ExtraOpenings[portal.Socket.OpeningIndex].IsHorizontal) continue;
+
+                DoorPlacement.Get(cell, portal, out Vec3 origin, out Vec3 f, out _, out double width, out double height);
+                PrismRoom room = cell.Rooms[portal.RoomIndex];
+                Vec3 off = p.Position - (origin - f * room.WallMeters);
+                double gap = Math.Abs(off.X * f.X + off.Z * f.Z), along = Math.Abs(off.X * f.Z - off.Z * f.X);
+                double angle = Math.Acos(Math.Min(1.0, axis.X * f.X + axis.Y * f.Y + axis.Z * f.Z)) * 180 / Math.PI;
+                bool isAbove = along < 1e-6 && Math.Abs(off.Y - height - 0.25) < 1e-6, isBeside = Math.Abs(along - width / 2 - 0.35) < 1e-6 && off.Y > 1.5;
+                if (gap <= 0.01 && angle < 1.0 && (isAbove || isBeside) && off.Y <= room.FloorYMeters + room.HeightMeters - origin.Y - 0.12 - 0.1 + 1e-6) isMounted = true;
+            }
+
+            if (!isMounted) problems.Add($"{where}: duvardaki alarm yerinde değil: {p}");
+        }
+
+        // Işık ile kafanın modeli aynı açıda; iki koni takılan yüzeyden uzağa eğik.
+        [Test]
+        public void AlarmCones_TurnWithHead_AndLeanAwayFromMount([Values(KitMount.Upright, KitMount.Back)] KitMount mount, [Values(0, 1, 2, 3)] int turns)
+        {
+            var placement = new KitPlacement(KitPart.Alarm_Kafa, new Vec3(1, 2, 3), turns, mount: mount);
+            placement.GetBasis(out Vec3 x, out Vec3 y, out Vec3 z);
+            UnityEngine.Vector3 V(Vec3 v) => new UnityEngine.Vector3((float)v.X, (float)v.Y, (float)v.Z);
+            const float Phase = 0.3f;
+            var alarm = new KitAlarm(1UL, V(placement.Position), V(y), V(x), Phase * 360f);
+            var mover = new KitMover(KitPart.Alarm_Kafa, KitViewSet.MatrixOf(placement), 0, KitLampState.Lit, Phase);
+            float tilt = mount == KitMount.Upright ? 11f : 15f;
+            for (float degrees = 0f; degrees < 360f; degrees += 37f)
+            {
+                UnityEngine.Vector3 a = alarm.ConeAt(degrees, 0) * UnityEngine.Vector3.forward, b = alarm.ConeAt(degrees, 1) * UnityEngine.Vector3.forward;
+                Assert.That(UnityEngine.Vector3.Angle(a, b), NUnit.Framework.Is.EqualTo(180f - 2f * tilt).Within(0.05f));
+                Assert.That(UnityEngine.Vector3.Angle(a, -alarm.Axis), NUnit.Framework.Is.EqualTo(90f - tilt).Within(0.05f), "yüzeyden uzağa eğilmeli");
+                UnityEngine.Vector3 head = mover.At(0f, degrees).GetColumn(0);
+                Assert.That(UnityEngine.Vector3.Angle(head, UnityEngine.Vector3.ProjectOnPlane(a, alarm.Axis)), NUnit.Framework.Is.LessThan(0.1f), "ışık ile kafa ayrı açıda");
+                if (mount != KitMount.Upright) continue;
+
+                // Tavandakinin eski formülü.
+                float yaw = UnityEngine.Mathf.Atan2(-(float)x.Z, (float)x.X) * UnityEngine.Mathf.Rad2Deg + Phase * 360f;
+                Assert.That(UnityEngine.Quaternion.Angle(alarm.ConeAt(degrees, 0), UnityEngine.Quaternion.Euler(11f, yaw + degrees + 90f, 0f)), NUnit.Framework.Is.LessThan(0.1f));
+            }
+        }
+
         // Bölüm 1 kuralları: parçada tek lamba türü, üst üste su yok, fan kanalla aynı duvarda değil, projektörün önü açık.
         [Test]
         public void TenSeeds_LampTypeWaterFanProjectorAndAlarmRules()
         {
             var problems = new List<string>();
             var corridors = new SortedDictionary<string, (int All, int Bulb)>();
+            Bounds solid = kit.SolidBoundsOf(KitPart.Projektor);
+            var projector = new Aabb(new Vec3(solid.min.x, solid.min.y, solid.min.z), new Vec3(solid.max.x, solid.max.y, solid.max.z));
+            Assert.That(solid.min.x, Is.EqualTo(-0.21f).Within(0.01f));
+            Assert.That(solid.max.x, Is.EqualTo(0.21f).Within(0.01f));
+            Assert.That(solid.max.y, Is.EqualTo(0.43f).Within(0.01f));
+            Assert.That(Mathf.Max(-solid.min.z, solid.max.z), Is.EqualTo(0.23f).Within(0.01f));
+            var poses = new SortedDictionary<KitMount, int>();
             int shapes = 0, merged = 0, drips = 0, fans = 0, projectors = 0, alarms = 0, onWall = 0, tracks = 0, sensors = 0;
             foreach (int seed in Seeds)
             {
@@ -112,7 +177,22 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
                         foreach (KitPlacement p in plan.Placements.Where(p => p.Part == KitPart.Alarm_Govde))
                         {
                             alarms++;
-                            if (p.Position.Y < cell.Rooms[0].FloorYMeters + cell.Rooms[0].HeightMeters - 0.01) onWall++;
+                            if (p.Mount != KitMount.Upright) onWall++;
+                            CheckAlarm(cell, plan, p, where, problems);
+                        }
+
+                        foreach (KitPlacement p in plan.Placements.Where(p => p.Part == KitPart.Projektor))
+                        {
+                            // Çarpışma kutusu (kablosuz) her duruşta zemine oturur.
+                            poses[p.Mount] = poses.TryGetValue(p.Mount, out int n) ? n + 1 : 1;
+                            double low = p.BoundsOf(projector).Min.Y - cell.Rooms[0].FloorYMeters;
+                            if (Math.Abs(low) > 0.02) problems.Add($"{where}: projektör ({p.Mount}) zeminden {low:F3} m");
+                        }
+
+                        foreach (KitPlacement p in plan.Placements.Where(p => p.Part == KitPart.Moloz_Yigin))
+                        {
+                            Aabb pile = p.BoundsOf(bounds[(int)p.Part]);
+                            if (plan.Colliders.Any(c => c.Min.Y < pile.Min.Y + 0.1 && c.Max.Y < pile.Min.Y + 0.7 && Contains(pile.Expanded(0.1), c))) problems.Add($"{where}: moloz yığınının kutusu var");
                         }
 
                         if (context.Coverage != KitCoverage.Corridor) continue;
@@ -161,6 +241,7 @@ namespace ProjectProceduralPlaytime.Tests.EditMode
             }
 
             foreach (var row in corridors) TestContext.WriteLine($"{row.Key}: {row.Value.All} koridor, %{100.0 * row.Value.Bulb / row.Value.All:F0} ampullü");
+            TestContext.WriteLine("projektör duruşları: " + string.Join(", ", poses.Select(p => $"{p.Key} {p.Value}")));
             TestContext.WriteLine($"{shapes} su şekli ({merged} birleşik, {drips} damlayan), {fans} fan, {projectors} projektör, {alarms} alarm ({onWall} duvar yanında), raylı {tracks}, sensörlü {sensors}");
             Assert.That(problems, Is.Empty, $"{problems.Count} sorun:\n" + string.Join("\n", problems.Take(20)));
             Assert.That(merged, Is.GreaterThan(0));

@@ -1221,7 +1221,7 @@ namespace ProjectProceduralPlaytime.World
             {
                 kitViews = new KitViewSet(transform, new Core.Kit.KitPlanner(new Core.Kit.KitHistory(worldSeed, growth.Ledger, kit.BuildTable())), kit);
                 geometryBuilder.SeparateRails = true;
-                props = new KitPropSet(transform, kitViews, kit, IsCellBuilt, worldSeed);
+                props = new KitPropSet(transform, kitViews, kit, IsCellBuilt, worldSeed, target.GetComponentsInChildren<Collider>(true));
                 lampLights = new LampLightSet(transform, kitViews, layers);
                 alarmLights = new AlarmLightSet(transform, kitViews, layers);
                 floors = new FloorPalette(growth.Ledger, kitViews.History, floorMaterial);

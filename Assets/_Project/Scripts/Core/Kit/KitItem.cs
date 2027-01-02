@@ -21,15 +21,22 @@ namespace ProjectProceduralPlaytime.Core.Kit
         /// <summary>Duruşta modelin başlangıç noktasının yerden yüksekliği (cm).</summary>
         public readonly int Lift;
 
-        /// <summary>Aynı eşya başka duruşta: sınırlar dönmüş, en alt noktası yerde.</summary>
+        // Projektörün kablosuz gövdesi: çarpışma kutusuyla aynı. Yerden yükseklik bundan gelir, kablo zemine girebilir.
+        private static readonly KitItem ProjectorBody = new KitItem(KitPart.Projektor, -21, 21, -23, 23, 43);
+
+        /// <summary>Küçük moloz: yeri ayrılır ama oyuncuyu durdurmaz (çarpışma kutusu yoktur).</summary>
+        public static bool IsRubble(KitPart part) => part == KitPart.Moloz_Yigin || part == KitPart.Moloz_Serpinti;
+
+        /// <summary>Aynı eşya başka duruşta: sınırlar dönmüş, katı gövdesinin en alt noktası yerde.</summary>
         public KitItem Posed(KitMount mount)
         {
+            KitItem body = Part == KitPart.Projektor ? ProjectorBody : this;
             switch (mount)
             {
-                case KitMount.Ceiling: return new KitItem(Part, X0, X1, -Height, 0, Z1 - Z0, mount, -Z0);
-                case KitMount.Back: return new KitItem(Part, X0, X1, 0, Height, Z1 - Z0, mount, Z1);
-                case KitMount.Side: return new KitItem(Part, -Height, 0, Z0, Z1, X1 - X0, mount, -X0);
-                case KitMount.Flipped: return new KitItem(Part, -X1, -X0, Z0, Z1, Height, mount, Height);
+                case KitMount.Ceiling: return new KitItem(Part, X0, X1, -Height, 0, Z1 - Z0, mount, -body.Z0);
+                case KitMount.Back: return new KitItem(Part, X0, X1, 0, Height, Z1 - Z0, mount, body.Z1);
+                case KitMount.Side: return new KitItem(Part, -Height, 0, Z0, Z1, X1 - X0, mount, -body.X0);
+                case KitMount.Flipped: return new KitItem(Part, -X1, -X0, Z0, Z1, Height, mount, body.Height);
                 default: return this;
             }
         }
